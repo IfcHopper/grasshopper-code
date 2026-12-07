@@ -1,6 +1,7 @@
 # Building and contributing
 
-Build and test (needs the .NET 10 SDK and .NET 8/10 runtimes for tests):
+Build and test (needs the .NET 10 SDK, and the .NET 8/10 runtimes and, on Windows, .NET Framework 4.8 for tests;
+elsewhere, select a modern target with `dotnet test IfcHopper.sln -f net8.0` and `-f net10.0`):
 
 ```sh
 dotnet build IfcHopper.sln
@@ -13,13 +14,39 @@ The plugin and SampleBuilder explicitly reference McNeel's Grasshopper SDK
 published 8.20 SDK package; NuGet marks it unlisted and labels it `-rc`, so keep the
 explicit pin rather than choosing the latest listed package. Visual Studio restores
 these references through NuGet; installing the full Rhino 8.20 application is not
-required to compile. The plugin targets `net8.0;net10.0`. Core stays `net8.0`; its tests execute under both runtimes.
+required to compile. The plugin targets `net8.0;net10.0;net48` and Core `net8.0;net48`; Core tests execute on
+.NET 8, .NET 10 and .NET Framework 4.8. The net48 targets compile the same source at the C# language level of the
+net8.0 build, so new code must avoid APIs missing from .NET Framework (for example `Math.Clamp`, `double.IsFinite`,
+default interface implementations); the net48 build reports them as compile errors.
 
 Compiling against this SDK checks the 8.20 API baseline. It does not establish host
 loading or platform compatibility: run the plugin/package in an actual Rhino 8.20
 installation for that. `RHINO_SYSTEM_DIR` can point SampleBuilder at a separate
-installation; current local host regressions use Rhino 8.37. For Rhino on Windows,
-use `SetDotNetRuntime` and restart if the host has been switched to .NET Framework.
+installation; current local host regressions use Rhino 8.37.
+
+### .NET Framework mode (Rhino 8 on Windows)
+
+Rhino 8 on Windows can run on .NET Framework 4.8 instead of modern .NET. Some
+Trimble Tekla Live Link setups require it, as Trimble documents for
+[Tekla Structures](https://support.tekla.com/ja/help/tekla-structures/not-version-specific/grasshopperteklalink)
+and [Tekla Structural Designer](https://support.tekla.com/cs/node/96668). Rhino then
+loads IfcHopper's `net48` folder. To switch, run the `SetDotNetRuntime` command in
+Rhino 8, choose .NET Framework and restart Rhino; run it again to switch back. For a
+single session, start Rhino 8 with the `/netfx` command-line switch instead. Rhino 9
+and macOS have no .NET Framework mode.
+
+In this mode every plugin shares one AppDomain and Rhino.exe.config has no binding
+redirects. A second copy of a shared library such as System.Memory or
+System.Threading.Tasks.Extensions breaks type identity, and whether one loads
+depended on load order in testing. The net48 build therefore ships none of the
+libraries Rhino 8 provides in its System folder (`RhinoProvidedFrameworkAssemblies`
+in IfcHopper.csproj), and `RhinoFrameworkAssemblies` binds every requested version
+of them to Rhino's copy. IfcHopper still ships xBIM, ManagedEsent and the
+Microsoft.Extensions libraries xBIM uses. Rhino resolves those by name, so a plugin
+that loaded a different version first, such as Tekla Live Link, decides which copy
+both plugins get. Check IfcHopper together with the other plugins actually used,
+and report the Rhino service release, the other plugins and their versions with
+any loading error.
 
 The build produces `IfcHopper.gha` in `IfcHopper/bin/<Configuration>/net8.0/`; add that folder to the Grasshopper library paths to load it. The first build automatically downloads the pinned buildingSMART templates in the [developer reference](DEVELOPMENT.md#reference-ifc-43-add2-specification) and verifies their SHA-256 checksum before extraction. No local reference files or manual template setup are required; subsequent builds reuse the ignored cache.
 
@@ -38,7 +65,8 @@ Contributions are licensed under the same licence as the project.
 Rhino 9 development uses IfcHopper/bin/<Configuration>/net10.0/ and the Rhino 9
 launch profile. Select the corresponding target framework before debugging.
 SampleBuilder requires -f net8.0-windows for Rhino 8 or -f net10.0-windows
-for Rhino 9. Keep both framework folders together in distribution packages.
+for Rhino 9. Keep all framework folders (net8.0, net10.0, net48) together in
+distribution packages.
 See [packaging](../tools/Package/README.md).
 
 ### VS Code launch profiles
@@ -80,4 +108,8 @@ To compile just one host target from a terminal, use:
 ```sh
 dotnet build IfcHopper/IfcHopper.csproj -f net8.0
 dotnet build IfcHopper/IfcHopper.csproj -f net10.0
+dotnet build IfcHopper/IfcHopper.csproj -f net48
 ```
+
+To load the net48 build during development, start Rhino 8 with `/netfx` and set
+RHINO_PACKAGE_DIRS to bin/<Configuration> (Rhino selects net48) or to its net48 folder.

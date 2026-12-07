@@ -1,12 +1,13 @@
 IfcHopper {version}
 Grasshopper plugin for openBIM: create, read, update and delete data in native IFC files.
 
-Requirements: Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10, depending on the host runtime) or Rhino 9 (.NET 10), Windows/macOS. .NET Framework mode is not supported.
+Requirements: Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10, depending on the host runtime) or Rhino 9 (.NET 10), Windows/macOS.
+On Windows, Rhino 8 in .NET Framework mode (SetDotNetRuntime), which some Tekla Live Link setups require, uses the net48 build.
 
 Install
 1. On Windows, unblock the zip before unzipping it: right-click the zip > Properties > tick Unblock.
 2. In Grasshopper, choose File > Special Folders > Components Folder.
-3. Copy this IfcHopper folder into that folder. Keep net8.0 and net10.0 and all their files together; Rhino selects the matching build.
+3. Copy this IfcHopper folder into that folder. Keep net8.0, net10.0 and net48 and all their files together; Rhino selects the matching build.
 4. Restart Rhino. The components are in the IfcHopper tab.
 
 Update: close Rhino and replace the folder. Uninstall: delete the folder.

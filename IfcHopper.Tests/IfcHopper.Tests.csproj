@@ -1,9 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <!-- net48 runs Core on .NET Framework, as loaded by the plugin's Rhino 8 Framework-mode build (#37). -->
+    <TargetFrameworks>net8.0;net10.0;net48</TargetFrameworks>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- Keep the language level of the net8.0 build so every target compiles the same source. -->
+    <LangVersion>12.0</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>

@@ -44,7 +44,7 @@ namespace IfcHopper.Components
         // Measured from Rhino 8.37's annotation ZUI renderer (IOComponents.ZuiComponent):
         // radius 1.5 at/above distance 9, linear growth down to distance 3, then radius 3.
         // The renderer is private to IOComponents.gha, so do not depend on it or reflect into it at runtime.
-        internal static float ButtonRadius(float distance) => Math.Clamp(3.75f - distance * 0.25f, 1.5f, 3f);
+        internal static float ButtonRadius(float distance) => Math.Min(3f, Math.Max(1.5f, 3.75f - distance * 0.25f)); // Math.Clamp is unavailable on .NET Framework.
 
         public CollapsibleComponentAttributes(CollapsibleComponent component) : base(component) => _component = component;
 

@@ -29,7 +29,8 @@ namespace IfcHopper.Core.Backends.Xbim
                     return entry.Model;
 
                 var model = MemoryModel.OpenRead(info.FullName);
-                Paths.AddOrUpdate(model, info.FullName);
+                // A freshly opened model is never already in the table; Add is also available on .NET Framework.
+                Paths.Add(model, info.FullName);
                 Cache[info.FullName] = new Entry(info.LastWriteTimeUtc, info.Length, model);
                 return model;
             }

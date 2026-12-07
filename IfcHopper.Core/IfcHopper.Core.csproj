@@ -2,8 +2,14 @@
 
   <PropertyGroup>
     <!-- Grasshopper- and Rhino-independent: IFC model, IO contracts and backends. -->
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- net48 serves the plugin's Windows .NET Framework build (Rhino 8 in Framework mode, e.g. for Tekla Live Link, #37). -->
+    <TargetFrameworks>net8.0;net48</TargetFrameworks>
     <RootNamespace>IfcHopper.Core</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- Keep the language level of the net8.0 build so both targets compile the same source. -->
+    <LangVersion>12.0</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>

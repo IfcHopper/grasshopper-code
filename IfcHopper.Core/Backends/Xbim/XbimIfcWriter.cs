@@ -80,7 +80,14 @@ namespace IfcHopper.Core.Backends.Xbim
             var temp = path + ".tmp";
             using (var stream = File.Create(temp))
                 ifc.SaveAsStep21(stream);
+#if NETFRAMEWORK
+            // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
+            // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
+#else
             File.Move(temp, path, true);
+#endif
         }
 
         private static IReadOnlyList<string> WriteNew(IfcHopperModel model, string path, IfcSchema schema)
@@ -200,7 +207,7 @@ namespace IfcHopper.Core.Backends.Xbim
                         s.ContextIdentifier = sub.Identifier;
                         s.ContextType = context.ContextType;
                         s.ParentContext = ifcContext;
-                        s.TargetView = Enum.Parse<IfcGeometricProjectionEnum>(sub.TargetView);
+                        s.TargetView = (IfcGeometricProjectionEnum)Enum.Parse(typeof(IfcGeometricProjectionEnum), sub.TargetView);
                         if (sub.UserDefinedTargetView != null) s.UserDefinedTargetView = sub.UserDefinedTargetView;
                         if (sub.TargetScale.HasValue) s.TargetScale = new IfcPositiveRatioMeasure(sub.TargetScale.Value);
                     });
@@ -1445,7 +1452,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 {
                     u.UnitType = type;
                     u.Name = name;
-                    if (prefix != null) u.Prefix = Enum.Parse<IfcSIPrefix>(prefix);
+                    if (prefix != null) u.Prefix = (IfcSIPrefix)Enum.Parse(typeof(IfcSIPrefix), prefix);
                 });
 
             private IIfcOwnerHistory _ownerHistory;

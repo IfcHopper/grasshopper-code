@@ -16,7 +16,8 @@ $stage = Join-Path $artifacts ('zip-stage-' + [guid]::NewGuid().ToString('N'))
 $folder = Join-Path $stage 'IfcHopper'
 New-Item -ItemType Directory -Force $folder | Out-Null
 
-foreach ($framework in @('net8.0', 'net10.0')) {
+# net48 serves Rhino 8 on Windows in .NET Framework mode (e.g. for Tekla Live Link); Rhino picks the folder for its runtime.
+foreach ($framework in @('net8.0', 'net10.0', 'net48')) {
     $output = Join-Path $root "IfcHopper/bin/$Configuration/$framework"
     if (-not (Test-Path -LiteralPath (Join-Path $output 'IfcHopper.gha'))) { throw "Missing $framework build." }
     $target = Join-Path $folder $framework

@@ -28,7 +28,7 @@ namespace IfcHopper.Tests
             var opening = Assert.Single(wall.Openings);
             Assert.IsType<Opening>(opening);
             Assert.Equal(("Hole", "IfcOpeningElement", "OPENING"), (opening.Name, opening.IfcClass, opening.PredefinedType));
-            Assert.All(opening.Placement.Origin.Zip(new[] { 2.0, 0, 0 }), c => Assert.Equal(c.Second, c.First, 9));
+            Assert.All(opening.Placement.Origin.Zip(new[] { 2.0, 0, 0 }, (actual, expected) => (actual, expected)), c => Assert.Equal(c.expected, c.actual, 9));
             Assert.Single(opening.Geometry);
             Assert.Empty(opening.Openings);
 
