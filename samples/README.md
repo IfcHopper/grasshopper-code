@@ -41,7 +41,7 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs # c
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-large-coordinates # synthetic survey IFCs, definitions and precision checks
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-custom-preview # native material override, plain geometry and bake-style regressions
 
-dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-runtime-messages # partial-success warnings, total failures and repeated solves
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-runtime-messages # partial-success warnings, total failures, repeated solves and null child items in modify components
 
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-class-colours # colour/tree correspondence, overrides, fallback and repeated solves
 ```
