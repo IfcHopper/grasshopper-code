@@ -43,8 +43,13 @@ namespace IfcHopper.Components
             if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
             DA.GetData(2, ref elevation);
+            if (double.IsNaN(elevation) || double.IsInfinity(elevation))
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Elevation must be finite.");
+                return;
+            }
 
-            var storey = new Storey(name, DocumentUnits.For(this).ToMetres(elevation)) { Description = description };
+            var storey = new Storey(name, DocumentUnits.For(this).ToMetres(elevation)) { Description = ComponentInputs.NormalizeText(description) };
             storey.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 3));
             storey.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 4));
             if (!ApplyIdentityAndMetadata(DA, storey, 7, 5)) return;

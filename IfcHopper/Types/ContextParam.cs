@@ -8,7 +8,7 @@ namespace IfcHopper.Types
     public class ContextParam : IfcPersistentParam<ContextGoo>
     {
         public ContextParam()
-          : base("Context", "Cx", "IfcHopper representation context.", GH_Exposure.secondary)
+          : base("Context", "Cx", "IfcHopper representation context. Connect a value from the Context component, then internalise it to save it on this parameter.", GH_Exposure.secondary)
         {
         }
 

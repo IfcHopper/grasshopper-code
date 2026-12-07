@@ -36,8 +36,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 var select = old.Source is IPersistEntity own && own.Model == _ifc ? own : InFile(old.Source);
                 foreach (var rel in entity.HasAssociations.OfType<IIfcRelAssociatesClassification>().Where(r => r.RelatingClassification == select).ToList())
                 {
-                    rel.RelatedObjects.Remove(entity);
-                    if (!rel.RelatedObjects.Any()) Delete(rel);
+                    RemoveRelated(rel, rel.RelatedObjects, entity, Delete);
                 }
             }
             if (added.Count > 0) Builder.Classify(entity, added);
@@ -55,7 +54,11 @@ namespace IfcHopper.Core.Backends.Xbim
                 switch (definition, InFile(definition.Source))
                 {
                     case (Material material, IIfcMaterial entity):
-                        if (material.Name != entity.Name) entity.Name = material.Name ?? "";
+                        if (material.Name != entity.Name)
+                        {
+                            entity.Name = material.Name ?? "";
+                            _builder?.MaterialRenamed();
+                        }
                         if (!ifc2x3 && material.Description != entity.Description) entity.Description = material.Description == null ? (IfcText?)null : new IfcText(material.Description);
                         if (!ifc2x3 && material.Category != entity.Category) entity.Category = material.Category == null ? (IfcLabel?)null : new IfcLabel(material.Category);
                         if (Equals(material.Colour, XbimMaterials.ColourOf(entity))) break;
@@ -98,8 +101,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             foreach (var rel in entity.HasAssociations.OfType<IIfcRelAssociatesMaterial>().ToList())
             {
-                rel.RelatedObjects.Remove(entity);
-                if (!rel.RelatedObjects.Any()) DeleteMaterialRelation(rel);
+                RemoveRelated(rel, rel.RelatedObjects, entity, DeleteMaterialRelation);
             }
             Builder.AssociateMaterial(entity, material);
         }
@@ -286,13 +288,19 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 if (!(rel.RelatingPropertyDefinition is IIfcPropertySetDefinition))
                     throw new NotSupportedException($"'{set.Name}' of '{entity.Name}' is defined together with other sets (IfcPropertySetDefinitionSet); editing it in place is not supported.");
-                rel.RelatedObjects.Remove(entity);
-                if (!rel.RelatedObjects.Any()) Delete(rel);
+                RemoveRelated(rel, rel.RelatedObjects, entity, Delete);
             }
             if (set.DefinesOccurrence.Any() || set.DefinesType.Any()) return;
             var items = Items(set).ToList();
             Delete(set);
             foreach (var item in items) DeleteUnused(item);
+        }
+
+        private static void RemoveRelated<TRelation, TItem>(TRelation relation, ICollection<TItem> related,
+            TItem item, Action<TRelation> delete)
+        {
+            related.Remove(item);
+            if (related.Count == 0) delete(relation);
         }
 
         /// <summary>Deletes a property or quantity that no set uses any more.</summary>

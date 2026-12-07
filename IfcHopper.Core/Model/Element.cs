@@ -27,9 +27,11 @@ namespace IfcHopper.Core.Model
         public MaterialDefinition OwnMaterial => base.Material;
 
         /// <summary>Material of the element, or of its type if it has no direct assignment.</summary>
+        /// <remarks>First access loads the element's material and, when absent, its assigned type and that type's material.</remarks>
         public override MaterialDefinition Material => OwnMaterial ?? Type?.Material;
 
         /// <summary>True when the material is inherited from the element's type. Can load the material and type on first access.</summary>
+        /// <remarks>May load material and type data from the source file on first access.</remarks>
         public bool MaterialFromType => OwnMaterial == null && Material != null;
 
         private Lazy<ElementType> _type = new Lazy<ElementType>(() => null);

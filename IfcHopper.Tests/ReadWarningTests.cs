@@ -45,6 +45,8 @@ namespace IfcHopper.Tests
             Assert.Contains("IfcStructuralCurveMember: 2", warning);
             Assert.Contains("re-export", warning);
             Assert.Same(read.ReadWarnings, IfcBackend.Reader.Read(path).ReadWarnings);
+            Assert.Same(read.ReadWarnings, ModelEdits.Apply(read, Array.Empty<ModelObject>(), out _).ReadWarnings);
+            Assert.Same(read.ReadWarnings, ModelEdits.ApplyMaterials(read, Array.Empty<MaterialDefinition>(), out _).ReadWarnings);
         }
 
         [Theory]

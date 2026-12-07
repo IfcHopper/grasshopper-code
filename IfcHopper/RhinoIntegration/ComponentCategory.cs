@@ -1,4 +1,4 @@
-namespace IfcHopper.Components
+namespace IfcHopper
 {
     /// <summary>
     /// Grasshopper tab and panel names. Numbered so Grasshopper sorts the panels in order.

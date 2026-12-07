@@ -159,7 +159,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         internal static bool SetEnum(object entity, string property, string value)
         {
-            var info = entity.GetType().GetProperty(property);
+            var info = WriteProperty(entity, property);
             if (info == null || !info.CanWrite) return false;
             var enumType = Nullable.GetUnderlyingType(info.PropertyType) ?? info.PropertyType;
             if (!enumType.IsEnum) return false;
@@ -168,9 +168,10 @@ namespace IfcHopper.Core.Backends.Xbim
                 info.SetValue(entity, null);
                 return true;
             }
-            var name = Enum.GetNames(enumType).FirstOrDefault(n => n.Equals(value, StringComparison.OrdinalIgnoreCase));
-            if (name == null) return false;
-            info.SetValue(entity, Enum.Parse(enumType, name));
+            var values = EnumValues.GetOrAdd(enumType, type => Enum.GetNames(type)
+                .ToDictionary(name => name, name => Enum.Parse(type, name), StringComparer.OrdinalIgnoreCase));
+            if (!values.TryGetValue(value, out var parsed)) return false;
+            info.SetValue(entity, parsed);
             return true;
         }
 

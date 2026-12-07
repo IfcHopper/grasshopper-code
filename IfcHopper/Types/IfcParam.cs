@@ -1,7 +1,7 @@
 using System.Collections.Generic;
+using System.Windows.Forms;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
@@ -31,6 +31,10 @@ namespace IfcHopper.Types
         }
 
         public override GH_Exposure Exposure => _exposure;
+        // These values come from IfcHopper components; the Rhino pickers have nothing to collect.
+        protected override void Menu_AppendPromptOne(ToolStripDropDown menu) { }
+        protected override void Menu_AppendPromptMore(ToolStripDropDown menu) { }
+
         protected override GH_GetterResult Prompt_Singular(ref TGoo value) => GH_GetterResult.cancel;
         protected override GH_GetterResult Prompt_Plural(ref List<TGoo> values) => GH_GetterResult.cancel;
     }

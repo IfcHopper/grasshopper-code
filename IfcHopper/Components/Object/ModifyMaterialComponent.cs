@@ -51,7 +51,7 @@ namespace IfcHopper.Components
                 definition.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
             }
             if (ComponentInputs.TryReadChange(this, DA, 2, out string description))
-                definition.Description = string.IsNullOrWhiteSpace(description) ? null : description;
+                definition.Description = ComponentInputs.NormalizeText(description);
 
             var colour = ComponentGeometry.ReadColour(DA, 4);
             var hasCategory = ComponentInputs.TryReadChange(this, DA, 3, out string category);

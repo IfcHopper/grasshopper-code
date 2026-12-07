@@ -17,7 +17,7 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         private readonly Dictionary<string, Type> _elements;
         private readonly Dictionary<string, Type> _types;
-        private readonly Dictionary<string, string[]> _predefinedTypes = new Dictionary<string, string[]>();
+        private readonly Dictionary<string, string[]> _predefinedTypes = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (Type Type, ValueKind Kind)> _valueTypes;
         private readonly ExpressMetaData _metadata;
         private readonly Dictionary<string, IReadOnlyList<AttributeInfo>> _attributes = new Dictionary<string, IReadOnlyList<AttributeInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -126,15 +126,14 @@ namespace IfcHopper.Core.Backends.Xbim
 
         public IReadOnlyList<string> GetPredefinedTypes(string elementClass)
         {
-            var name = FindElementClass(elementClass);
-            if (name == null && elementClass != null && _types.TryGetValue(elementClass.Trim(), out var typeClass)) name = typeClass.Name;
-            if (name == null) return null;
+            var name = elementClass?.Trim();
+            if (string.IsNullOrEmpty(name)) return null;
 
             lock (_predefinedTypes)
             {
                 if (!_predefinedTypes.TryGetValue(name, out var values))
                 {
-                    var property = (_elements.TryGetValue(name, out var type) ? type : _types[name]).GetProperty("PredefinedType");
+                    var property = _metadata.ExpressType(name.ToUpperInvariant())?.Type.GetProperty("PredefinedType");
                     var enumType = property == null ? null : Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
                     values = enumType != null && enumType.IsEnum
                         ? Enum.GetNames(enumType).Where(v => v != "USERDEFINED" && v != "NOTDEFINED").ToArray()

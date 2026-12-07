@@ -27,6 +27,7 @@ namespace IfcHopper.Components
         };
 
         private bool _expanded;
+        private bool[] _configuredParameters;
         private readonly Dictionary<Guid, bool> _visibility = new Dictionary<Guid, bool>();
 
         protected CollapsibleComponent(string name, string nickname, string description, string category, string subcategory)
@@ -138,7 +139,7 @@ namespace IfcHopper.Components
                     parameter.Reverse = controls.Reverse;
                     parameter.Simplify = controls.Simplify;
                 }
-            Attributes.ExpireLayout();
+            Attributes?.ExpireLayout();
             // Only unused parameters have their controls reset; do not solve or retrigger Write IFC.
             OnObjectChanged(GH_ObjectEventType.Layout);
         }
@@ -290,7 +291,11 @@ namespace IfcHopper.Components
         protected override void AfterSolveInstance()
         {
             base.AfterSolveInstance();
-            Attributes.ExpireLayout();
+            var configured = Params.Input.Where(IsAdvancedInput).Select(InputConfigured)
+                .Concat(Params.Output.Where(IsAdvancedOutput).Select(p => p.Recipients.Count > 0)).ToArray();
+            if (_configuredParameters != null && configured.SequenceEqual(_configuredParameters)) return;
+            _configuredParameters = configured;
+            Attributes?.ExpireLayout();
         }
 
         protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)

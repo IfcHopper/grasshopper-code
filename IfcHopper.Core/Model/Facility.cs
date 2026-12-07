@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using IfcHopper.Core.IO;
 
 namespace IfcHopper.Core.Model
 {
@@ -17,16 +18,6 @@ namespace IfcHopper.Core.Model
     /// <summary>A facility on a site, written as IfcFacility or one of its subtypes.</summary>
     public class Facility : TypedModelObject
     {
-        // Predefined types per facility, from the IFC4X3_ADD2 schema (USERDEFINED and NOTDEFINED excluded).
-        // IfcBuilding and IfcFacility have no PredefinedType; IfcRoad and IfcRailway only allow USERDEFINED.
-        private static readonly Dictionary<FacilityType, string[]> FacilityTypes = new Dictionary<FacilityType, string[]>
-        {
-            [FacilityType.Bridge] = new[] { "ARCHED", "CABLE_STAYED", "CANTILEVER", "CULVERT", "FRAMEWORK", "GIRDER", "SUSPENSION", "TRUSS" },
-            [FacilityType.Road] = new string[0],
-            [FacilityType.Railway] = new string[0],
-            [FacilityType.MarineFacility] = new[] { "BARRIERBEACH", "BREAKWATER", "CANAL", "DRYDOCK", "FLOATINGDOCK", "HYDROLIFT", "JETTY", "LAUNCHRECOVERY", "MARINEDEFENCE", "NAVIGATIONALCHANNEL", "PORT", "QUAY", "REVETMENT", "SHIPLIFT", "SHIPLOCK", "SHIPYARD", "SLIPWAY", "WATERWAY", "WATERWAYSHIPLIFT" },
-        };
-
         public FacilityType Type { get; }
 
         /// <summary>IFC entity name, e.g. "IfcRoad".</summary>
@@ -53,7 +44,7 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Predefined types of a facility kind, or null when its IFC entity has no PredefinedType.</summary>
         public static IReadOnlyList<string> GetPredefinedTypes(FacilityType type) =>
-            FacilityTypes.TryGetValue(type, out var types) ? types : null;
+            IfcBackend.Schema.GetPredefinedTypes("Ifc" + type);
 
         public static string GetDefaultName(FacilityType type) =>
             type == FacilityType.MarineFacility ? "Hopper Marine Facility" : "Hopper " + type;

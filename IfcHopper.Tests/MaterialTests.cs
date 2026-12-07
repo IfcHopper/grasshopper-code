@@ -20,6 +20,18 @@ namespace IfcHopper.Tests
 {
     public class MaterialTests
     {
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        public void MaterialSetFactoriesRejectInvalidNumbers(double value)
+        {
+            var materials = new[] { new Material("Test") };
+            var names = Array.Empty<string>();
+            Assert.False(MaterialLayerSet.TryCreate(null, null, materials, new[] { value }, names, out _, out _));
+            Assert.False(MaterialConstituentSet.TryCreate(null, null, materials, new[] { value }, names, out _, out _));
+        }
+
         private readonly ITestOutputHelper _output;
 
         public MaterialTests(ITestOutputHelper output)
@@ -144,7 +156,14 @@ namespace IfcHopper.Tests
             Assert.Null(elements["Plain"].Material);
             var constituents = Assert.IsType<MaterialConstituentSet>(elements["Column"].Material);
             Assert.Equal("Steel", Assert.Single(constituents.Constituents).Material.Name);
-            if (schema == IfcSchema.Ifc2x3) return;
+            if (schema == IfcSchema.Ifc2x3)
+            {
+                var slab = Assert.IsType<Material>(elements["Slab"].Material);
+                Assert.Null(slab.Category);
+                Assert.Null(slab.Description);
+                Assert.Empty(slab.PropertySets);
+                return;
+            }
 
             Assert.Equal("Outer", wall.Layers[0].Name);
             Assert.Equal("Structural", ((Material)elements["Slab"].Material).Category);
@@ -277,7 +296,7 @@ namespace IfcHopper.Tests
             using (var ifc = MemoryModel.OpenRead(removed))
             {
                 Assert.Empty(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcMaterialProperties>());
-                Assert.Empty(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcPropertySingleValue>().Where(p => p.Name == "Porosity"));
+                Assert.DoesNotContain(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcPropertySingleValue>(), p => p.Name == "Porosity");
             }
         }
 

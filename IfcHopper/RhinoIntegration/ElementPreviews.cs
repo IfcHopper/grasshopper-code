@@ -7,7 +7,9 @@ using Grasshopper.Kernel;
 using IfcHopper.Types;
 using Rhino;
 
-namespace IfcHopper.Components
+using IfcHopper.Components;
+
+namespace IfcHopper
 {
     /// <summary>
     /// Prepares element preview meshes outside the display pipeline when a preview becomes visible after its solve (#55):

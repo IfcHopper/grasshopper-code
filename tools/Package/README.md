@@ -119,10 +119,9 @@ $yak = 'C:\Program Files\Rhino 9\System\Yak.exe'
 & $yak search --all --prerelease ifchopper
 ```
 
-For a payload verified in both major host versions, copy the validated `rh8_20-any`
-archive to the corresponding `rh9_0-any` filename and push both distributions.
-The copy must have the same SHA-256 hash; changing the distribution filename does
-not require rebuilding the archive. Record and verify both public downloads.
+Distribute.ps1 creates both `rh8_20-any` and `rh9_0-any` filenames from the same
+payload, along with the samples ZIP, and prints their SHA-256 hashes. Verify
+the payload in both major host versions before publishing both distributions.
 
 Login uses Rhino Accounts. Keep its stored credentials outside the repository.
 Confirm package ownership before first publication; only owners can publish later

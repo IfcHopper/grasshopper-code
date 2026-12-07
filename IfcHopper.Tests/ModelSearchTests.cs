@@ -216,7 +216,7 @@ namespace IfcHopper.Tests
             Assert.Equal("Ground floor", wall.Parent.Name);
             var excluded = ModelSearch.Find(project, Query(q => q.Name = "^(?!Wall$).*")).ToArray();
             Assert.DoesNotContain(excluded, r => r.Object.Name == "Wall");
-            var opening = Assert.Single(excluded.Where(r => r.Object is Opening));
+            var opening = Assert.Single(excluded, r => r.Object is Opening);
             Assert.Equal("Wall", opening.Parent.Name);
             Assert.NotNull(opening.Object.Source);
         }

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Windows.Forms;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;

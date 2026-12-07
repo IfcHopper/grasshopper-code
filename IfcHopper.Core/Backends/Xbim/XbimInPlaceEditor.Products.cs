@@ -135,8 +135,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             foreach (var rel in entity.IsTypedBy.ToList())
             {
-                rel.RelatedObjects.Remove(entity);
-                if (!rel.RelatedObjects.Any()) Delete(rel);
+                RemoveRelated(rel, rel.RelatedObjects, entity, Delete);
             }
             Builder.RelateToType(entity, type);
         }

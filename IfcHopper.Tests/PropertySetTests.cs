@@ -12,17 +12,25 @@ using Xbim.Ifc4x3.PropertyResource;
 using Xbim.Ifc4x3.SharedBldgElements;
 using Xbim.IO.Memory;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace IfcHopper.Tests
 {
     public class PropertySetTests
     {
-        private readonly ITestOutputHelper _output;
-
-        public PropertySetTests(ITestOutputHelper output)
+        [Fact]
+        public void SetCopiesSeparateEditableValues()
         {
-            _output = output;
+            var source = new PropertySet("Pset_Test");
+            source.Properties.Add(new Property { Name = "List", Kind = PropertyKind.List, Value = new List<object> { "original" } });
+            var copy = Assert.IsType<PropertySet>(source.Copy());
+            Assert.IsType<List<object>>(copy.Properties[0].Value)[0] = "changed";
+            Assert.Equal("original", Assert.Single(Assert.IsType<List<object>>(source.Properties[0].Value)));
+
+            var quantities = new QuantitySet("Qto_Test");
+            quantities.Add("Length", 5, QuantityKind.Length);
+            var quantityCopy = Assert.IsType<QuantitySet>(quantities.Copy());
+            quantityCopy["Length"].Value = 10;
+            Assert.Equal(5, quantities["Length"].Value);
         }
 
         [Fact]

@@ -57,11 +57,11 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{facility.IfcClass} has no storeys; Storeys is ignored.");
 
             if (ReplaceList(DA, Input.Parts, facility.Parts))
-                foreach (var part in facility.Parts.Where(p => !facility.Accepts(p)).ToList())
-                {
-                    facility.Parts.Remove(part);
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{part.IfcClass} '{part.Name}' cannot be part of {facility.IfcClass} and was skipped.");
-                }
+            {
+                var accepted = ComponentInputs.AcceptedParts(this, facility.IfcClass, facility.Accepts, facility.Parts).ToList();
+                facility.Parts.Clear();
+                facility.Parts.AddRange(accepted);
+            }
             ReplaceList(DA, Input.Spaces, facility.Spaces);
             ReplaceList(DA, Input.Elements, facility.Elements);
             return true;

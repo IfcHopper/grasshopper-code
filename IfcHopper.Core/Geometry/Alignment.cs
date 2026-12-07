@@ -43,6 +43,8 @@ namespace IfcHopper.Core.Geometry
 
         public CircleCurve(double[] center, double refAngle, double radius)
         {
+            if (!(radius > 0) || double.IsInfinity(radius))
+                throw new ArgumentOutOfRangeException(nameof(radius), "Radius must be finite and positive.");
             _center = center;
             _refAngle = refAngle;
             _radius = radius;
@@ -69,6 +71,8 @@ namespace IfcHopper.Core.Geometry
             _origin = origin;
             _refAngle = refAngle;
             _a2 = a * Math.Abs(a);
+            if (_a2 == 0 || double.IsNaN(_a2) || double.IsInfinity(_a2))
+                throw new ArgumentOutOfRangeException(nameof(a), "The squared clothoid constant must be finite and nonzero.");
         }
 
         private double Theta(double u) => u * u / (2 * _a2);
@@ -110,6 +114,8 @@ namespace IfcHopper.Core.Geometry
         {
             _origin = origin;
             _refAngle = refAngle;
+            if (cx == null || cx.Length == 0) throw new ArgumentException("X coefficients are required.", nameof(cx));
+            if (cy == null || cy.Length == 0) throw new ArgumentException("Y coefficients are required.", nameof(cy));
             _cx = cx;
             _cy = cy;
         }
@@ -306,6 +312,9 @@ namespace IfcHopper.Core.Geometry
         /// </summary>
         public IEnumerable<double> Stations(double from, double to, double tolerance, bool byX)
         {
+            if (!(tolerance > 0) || double.IsInfinity(tolerance))
+                throw new ArgumentOutOfRangeException(nameof(tolerance), "Tolerance must be finite and positive.");
+
             for (int i = 0; i < _segments.Count; i++)
             {
                 var segment = _segments[i];
@@ -315,7 +324,11 @@ namespace IfcHopper.Core.Geometry
                 var radius = segment.MinRadius;
                 if (double.IsInfinity(radius)) continue;
                 var step = Math.Max(tolerance * 10, Math.Sqrt(8 * radius * tolerance));
-                for (var s = a + step; s < b; s += step) yield return s;
+                for (var s = a; s + step > s && s + step < b;)
+                {
+                    s += step;
+                    yield return s;
+                }
             }
         }
     }

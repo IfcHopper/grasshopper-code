@@ -45,6 +45,7 @@ namespace IfcHopper.Core.Model
         internal bool GeometryLoaded => _geometry.IsLoaded || _geometryEdited;
 
         /// <summary>Items skipped during faceting. Access can load and facet the body.</summary>
+        /// <remarks>First access loads and facets the body geometry when it has not already been evaluated.</remarks>
         public IReadOnlyList<string> SkippedGeometry
         {
             get

@@ -34,6 +34,7 @@ namespace IfcHopper.Types
 
         public override bool Write(GH_IWriter writer)
         {
+            writer.SetInt32("Version", 1);
             if (Value == null) return true;
             SetString(writer, "CrsName", Value.CrsName);
             SetString(writer, "CrsDescription", Value.CrsDescription);
@@ -52,6 +53,13 @@ namespace IfcHopper.Types
 
         public override bool Read(GH_IReader reader)
         {
+            Value = null;
+            if (reader.ItemExists("Version") && reader.GetInt32("Version") != 1)
+            {
+                reader.AddMessage($"Unsupported saved {TypeName} version.", GH_Message_Type.warning);
+                return false;
+            }
+
             if (!reader.ItemExists("Eastings"))
             {
                 Value = null;
@@ -65,11 +73,11 @@ namespace IfcHopper.Types
                 MapProjection = GetString(reader, "MapProjection"),
                 MapZone = GetString(reader, "MapZone"),
                 Eastings = reader.GetDouble("Eastings"),
-                Northings = reader.GetDouble("Northings"),
-                OrthogonalHeight = reader.GetDouble("OrthogonalHeight"),
-                XAxisAbscissa = reader.GetDouble("XAxisAbscissa"),
-                XAxisOrdinate = reader.GetDouble("XAxisOrdinate"),
-                Scale = reader.GetDouble("Scale"),
+                Northings = reader.ItemExists("Northings") ? reader.GetDouble("Northings") : 0,
+                OrthogonalHeight = reader.ItemExists("OrthogonalHeight") ? reader.GetDouble("OrthogonalHeight") : 0,
+                XAxisAbscissa = reader.ItemExists("XAxisAbscissa") ? reader.GetDouble("XAxisAbscissa") : 1,
+                XAxisOrdinate = reader.ItemExists("XAxisOrdinate") ? reader.GetDouble("XAxisOrdinate") : 0,
+                Scale = reader.ItemExists("Scale") ? reader.GetDouble("Scale") : 1,
             };
             return true;
         }

@@ -119,7 +119,7 @@ namespace SampleBuilder
 
         private static Func<long> Counter(IGH_DocumentObject plugin)
         {
-            var property = plugin.GetType().Assembly.GetType("IfcHopper.Components.CutBodies", true)
+            var property = plugin.GetType().Assembly.GetType("IfcHopper.CutBodies", true)
                 .GetProperty("Computations", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)
                 ?? throw new InvalidOperationException("CutBodies.Computations is missing.");
             return () => (long)property.GetValue(null);

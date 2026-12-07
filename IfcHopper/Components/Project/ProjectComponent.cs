@@ -59,11 +59,11 @@ namespace IfcHopper.Components
             DA.GetData(Input.Description, ref description);
             DA.GetData(Input.Units, ref units);
 
-            var project = new Project(name) { Description = description };
+            var project = new Project(name) { Description = ComponentInputs.NormalizeText(description) };
             project.Sites.AddRange(ComponentInputs.ValidItems<Site>(DA, Input.Sites));
             project.Facilities.AddRange(ComponentInputs.ValidItems<Facility>(DA, Input.Facilities));
             project.Contexts.AddRange(ComponentInputs.ValidItems<RepresentationContext>(DA, Input.Contexts));
-            project.Units = units != null && units.IsValid ? units.Value : new Units { Length = UnitsComponent.DocumentLength(this) };
+            project.Units = units != null && units.IsValid ? units.Value : new Units { Length = DocumentUnits.DocumentLength(this) };
             GeoreferenceGoo georeference = null;
             if (ComponentInputs.TryGetValid(DA, Input.Georeference, ref georeference)) project.Georeference = georeference.Value;
             if (!ApplyIdentityAndMetadata(DA, project, Input.GlobalId, Input.PropertySets)) return;

@@ -66,7 +66,7 @@ namespace IfcHopper.Components
                 return;
             }
 
-            var set = new QuantitySet(name.Trim()) { Description = description, MethodOfMeasurement = string.IsNullOrWhiteSpace(method) ? null : method.Trim() };
+            var set = new QuantitySet(name.Trim()) { Description = ComponentInputs.NormalizeText(description), MethodOfMeasurement = string.IsNullOrWhiteSpace(method) ? null : method.Trim() };
             for (int i = 0; i < names.Count; i++)
             {
                 QuantityKind? kind = null;

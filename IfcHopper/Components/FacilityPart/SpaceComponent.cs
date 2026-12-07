@@ -47,7 +47,7 @@ namespace IfcHopper.Components
             DA.GetData(1, ref description);
             DA.GetData(2, ref type);
 
-            var space = new Space(name) { Description = description };
+            var space = new Space(name) { Description = ComponentInputs.NormalizeText(description) };
             if (!space.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
             space.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 3));

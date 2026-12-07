@@ -58,21 +58,13 @@ namespace IfcHopper.Components
             DA.GetData(3, ref usageText);
 
             var usage = FacilityUsage.NotDefined;
-            if (!string.IsNullOrWhiteSpace(usageText) &&
-                !(Enum.TryParse(usageText.Trim(), true, out usage) && Enum.IsDefined(typeof(FacilityUsage), usage)))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Unknown usage '{usageText}'. Use one of: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}.");
-                return;
-            }
+            if (!ComponentInputs.ReadUsage(this, usageText, ref usage)) return;
 
-            var part = new FacilityPart(PartKind, name) { Description = description, Usage = usage };
+            var part = new FacilityPart(PartKind, name) { Description = ComponentInputs.NormalizeText(description), Usage = usage };
             if (!part.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
-            foreach (var child in ComponentInputs.ValidItems<FacilityPart>(DA, 4))
-            {
-                if (part.Accepts(child)) part.Parts.Add(child);
-                else AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{child.IfcClass} '{child.Name}' cannot be part of {part.IfcClass} and was skipped.");
-            }
+            part.Parts.AddRange(ComponentInputs.AcceptedParts(this, part.IfcClass, part.Accepts,
+                ComponentInputs.ValidItems<FacilityPart>(DA, 4)));
             if (!ApplyIdentityAndMetadata(DA, part, 10, 7, 9)) return;
             part.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 5));
             part.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 6));

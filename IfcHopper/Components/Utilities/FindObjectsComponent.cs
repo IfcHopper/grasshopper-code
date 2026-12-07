@@ -42,7 +42,7 @@ namespace IfcHopper.Components
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
             pManager.AddGenericParameter("Objects", "O", "Found objects, in tree order: spatial objects, elements, element parts and openings.", GH_ParamAccess.list);
-            pManager.AddParameter(new ElementParam(), "Elements", "E", "The found objects that are elements (also parts and openings), previewed in their colours.", GH_ParamAccess.list);
+            pManager.AddParameter(new ElementParam(), "Elements", "E", "The found objects that are elements (also parts and openings).", GH_ParamAccess.list);
             pManager.AddGenericParameter("Parents", "Pa", "Parent of each found object: its spatial object, the element it is a part of, or the element an opening voids.", GH_ParamAccess.list);
             pManager.AddTextParameter("Paths", "Pt", "Names of the objects above each found object, e.g. Project / Site / House / Ground floor.", GH_ParamAccess.list);
             pManager.AddTextParameter("Classes", "C", "IFC class of each found object.", GH_ParamAccess.list);

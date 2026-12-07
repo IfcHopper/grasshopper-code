@@ -68,7 +68,7 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Name is empty; the type is named '{name}'.");
             }
 
-            var elementType = new ElementType(name, typeClass, PluginBackend.Schema) { Description = description ?? (string.IsNullOrWhiteSpace(firstBlock?.Description) ? null : firstBlock.Description) };
+            var elementType = new ElementType(name, typeClass, PluginBackend.Schema) { Description = ComponentInputs.NormalizeText(description ?? firstBlock?.Description) };
             if (!string.IsNullOrWhiteSpace(type))
             {
                 if (!elementType.HasPredefinedType)

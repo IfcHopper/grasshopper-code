@@ -1,4 +1,4 @@
-# Creates local food4Rhino ZIP and Windows/macOS Yak packages; never authenticates or publishes.
+# Creates local plugin ZIP, Rhino 8/9 Yak packages and samples ZIP; never authenticates or publishes.
 param(
     [string]$YakPath = 'C:\Program Files\Rhino 9\System\Yak.exe',
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
@@ -50,7 +50,20 @@ try {
     if (-not $packages[0].Name.EndsWith("-$rhinoTag-any.yak", [StringComparison]::OrdinalIgnoreCase)) {
         throw "Yak tag differs from the pinned SDK target ($rhinoTag): $($packages[0].Name). Inspect the build references before distributing."
     }
-    Copy-Item -LiteralPath $packages[0].FullName -Destination $artifacts
+    $rhino8Package = Join-Path $artifacts $packages[0].Name
+    $rhino9Package = Join-Path $artifacts ($packages[0].Name -replace "-$rhinoTag-any\.yak$", '-rh9_0-any.yak')
+    Copy-Item -LiteralPath $packages[0].FullName -Destination $rhino8Package
+    Copy-Item -LiteralPath $packages[0].FullName -Destination $rhino9Package
+
+    $sampleRoot = Join-Path $root 'samples'
+    $sampleStage = Join-Path $stage 'IfcHopper samples'
+    New-Item -ItemType Directory -Path $sampleStage | Out-Null
+    $sampleFiles = Get-ChildItem -LiteralPath $sampleRoot -File |
+        Where-Object { $_.Extension -in @('.gh', '.3dm') -or $_.Name -eq 'README.md' }
+    foreach ($sample in $sampleFiles) { Copy-Item -LiteralPath $sample.FullName -Destination $sampleStage }
+    Copy-Item -LiteralPath (Join-Path $sampleRoot 'ifc') -Destination $sampleStage -Recurse
+    $sampleZip = Join-Path $artifacts "ifchopper-samples-$version.zip"
+    Compress-Archive -LiteralPath $sampleStage -DestinationPath $sampleZip -Force
 } finally {
     if (-not $KeepStage -and (Test-Path -LiteralPath $stage)) {
         $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
@@ -59,5 +72,5 @@ try {
         Remove-Item -LiteralPath $resolvedStage -Recurse -Force
     }
 }
-Get-FileHash -Algorithm SHA256 -LiteralPath $zip, (Join-Path $artifacts $packages[0].Name) |
-    Format-Table Path, Hash -AutoSize
+Get-FileHash -Algorithm SHA256 -LiteralPath $zip, $rhino8Package, $rhino9Package, $sampleZip |
+    ForEach-Object { '{0}  {1}' -f $_.Hash, $_.Path }

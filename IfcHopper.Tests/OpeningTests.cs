@@ -5,19 +5,11 @@ using IfcHopper.Core.Model;
 using Xbim.Ifc4.Interfaces;
 using Xbim.IO.Memory;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace IfcHopper.Tests
 {
     public class OpeningTests
     {
-        private readonly ITestOutputHelper _output;
-
-        public OpeningTests(ITestOutputHelper output)
-        {
-            _output = output;
-        }
-
         [Fact]
         public void Openings_AreReadWithTheElementTheyVoidAndTheirFills()
         {

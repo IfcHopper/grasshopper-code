@@ -9,8 +9,11 @@ namespace IfcHopper.Core.IO
     /// Work on lazy model values from the same source on a single thread, following the reader's model lifetime contract.</remarks>
     public static class IfcBackend
     {
+        /// <summary>Schema metadata for IFC classes and value types.</summary>
         public static ISchemaInfo Schema { get; } = new XbimSchemaInfo();
+        /// <summary>Reader for STEP headers and lazy IFC models.</summary>
         public static IIfcReader Reader { get; } = new XbimIfcReader(Schema);
+        /// <summary>Writer for new IFC files and supported edits to existing files.</summary>
         public static IIfcWriter Writer { get; } = new XbimIfcWriter(Schema);
     }
 }

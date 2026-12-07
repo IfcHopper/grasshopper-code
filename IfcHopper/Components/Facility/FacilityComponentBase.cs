@@ -70,7 +70,7 @@ namespace IfcHopper.Components
             if (HasTypeInput) DA.GetData(2, ref type);
 
             var facility = CreateFacility(DA, name);
-            facility.Description = description;
+            facility.Description = ComponentInputs.NormalizeText(description);
             if (facility.HasPredefinedType && !facility.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
             facility.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, ChildrenIndex + 1));
@@ -83,11 +83,8 @@ namespace IfcHopper.Components
         protected virtual Facility CreateFacility(IGH_DataAccess DA, string name)
         {
             var facility = new Facility(FacilityType, name);
-            foreach (var part in ComponentInputs.ValidItems<FacilityPart>(DA, ChildrenIndex))
-            {
-                if (facility.Accepts(part)) facility.Parts.Add(part);
-                else AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{part.IfcClass} '{part.Name}' cannot be part of {facility.IfcClass} and was skipped.");
-            }
+            facility.Parts.AddRange(ComponentInputs.AcceptedParts(this, facility.IfcClass, facility.Accepts,
+                ComponentInputs.ValidItems<FacilityPart>(DA, ChildrenIndex)));
             return facility;
         }
     }

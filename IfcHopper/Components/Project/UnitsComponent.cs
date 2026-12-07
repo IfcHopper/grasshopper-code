@@ -44,23 +44,13 @@ namespace IfcHopper.Components
             // would let one bad list item suppress every later item and break item correspondence.
             var units = new Units();
             bool valid = true;
-            units.Length = string.IsNullOrWhiteSpace(length) ? DocumentLength(this) : Parse(UnitKind.Length, length, ref valid);
+            units.Length = string.IsNullOrWhiteSpace(length) ? DocumentUnits.DocumentLength(this) : Parse(UnitKind.Length, length, ref valid);
             units.Area = Parse(UnitKind.Area, area, ref valid) ?? units.Area;
             units.Volume = Parse(UnitKind.Volume, volume, ref valid) ?? units.Volume;
             units.Angle = Parse(UnitKind.Angle, angle, ref valid) ?? units.Angle;
             if (!valid) return;
 
             DA.SetData(0, new UnitsGoo(units));
-        }
-
-        /// <summary>IFC length unit of the Rhino document; metres with a warning when IFC has no matching unit.</summary>
-        internal static UnitDefinition DocumentLength(GH_Component component)
-        {
-            var units = DocumentUnits.For(component);
-            var unit = units.LengthUnit;
-            if (unit != null) return unit;
-            component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Rhino units ({units.System}) have no IFC equivalent; metres are used.");
-            return new Units().Length;
         }
 
         /// <summary>Parses <paramref name="text"/>; null for blank text. An unknown unit adds an error and clears <paramref name="valid"/>.</summary>

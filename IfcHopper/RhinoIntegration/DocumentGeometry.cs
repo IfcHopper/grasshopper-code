@@ -7,7 +7,7 @@ using IfcHopper.Core.Model;
 using Rhino;
 using Rhino.Geometry;
 
-namespace IfcHopper.Components
+namespace IfcHopper
 {
     /// <summary>Converts Rhino geometry (document units) to and from Core meshes (metres). Everything that is not a mesh is faceted.</summary>
     internal static class DocumentGeometry
@@ -105,20 +105,35 @@ namespace IfcHopper.Components
             switch (geometry)
             {
                 case Mesh mesh: return mesh.DuplicateMesh();
+                // Rhino's density 3 balances SubD curvature with the IFC export mesh size.
                 case SubD subD: return Mesh.CreateFromSubD(subD, 3);
-                case Extrusion extrusion: return Join(Mesh.CreateFromBrep(extrusion.ToBrep(), MeshingParameters.Default));
-                case Surface surface: return Join(Mesh.CreateFromBrep(surface.ToBrep(), MeshingParameters.Default));
+                case Extrusion extrusion:
+                    using (var brep = extrusion.ToBrep()) return Join(Mesh.CreateFromBrep(brep, MeshingParameters.Default));
+                case Surface surface:
+                    using (var brep = surface.ToBrep()) return Join(Mesh.CreateFromBrep(brep, MeshingParameters.Default));
                 case Brep brep: return Join(Mesh.CreateFromBrep(brep, MeshingParameters.Default));
                 default: return null;
             }
         }
 
-        private static Mesh Join(IEnumerable<Mesh> meshes)
+        private static Mesh Join(Mesh[] meshes)
         {
             if (meshes == null) return null;
             var joined = new Mesh();
-            joined.Append(meshes);
-            return joined;
+            try
+            {
+                joined.Append(meshes);
+                return joined;
+            }
+            catch
+            {
+                joined.Dispose();
+                throw;
+            }
+            finally
+            {
+                foreach (var mesh in meshes) mesh?.Dispose();
+            }
         }
     }
 }

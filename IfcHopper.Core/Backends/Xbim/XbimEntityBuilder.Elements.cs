@@ -120,7 +120,12 @@ namespace IfcHopper.Core.Backends.Xbim
         internal void SetAttribute(IPersistEntity entity, string name, object value)
         {
             var className = entity.ExpressType.Name;
-            var info = entity.GetType().GetProperty(name);
+            // Legacy style entities carry the corresponding type's class-specific fields.
+            var contractClass = className == "IfcDoorStyle" ? "IfcDoorType" :
+                className == "IfcWindowStyle" ? "IfcWindowType" : className;
+            var allowed = _schemaInfo.GetAttributes(contractClass).Any(attribute => attribute.Name == name) ||
+                contractClass != className && _schemaInfo.GetAttributes(className).Any(attribute => attribute.Name == name);
+            var info = allowed ? WriteProperty(entity, name) : null;
             if (info == null || !info.CanWrite)
             {
                 Warn($"{className}.{name} is not saved ({SchemaName} has no such attribute).");
@@ -302,22 +307,16 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Relates the written elements to their types: added to the type's relationship in a file being edited, else a new one.</summary>
-        internal void FinishTypes()
-        {
-            foreach (var pair in _typeOccurrences.Where(p => p.Value.Count > 0))
-            {
-                var rel = _ifc.Instances.OfType<IIfcRelDefinesByType>().FirstOrDefault(r => r.RelatingType == pair.Key);
-                if (rel != null) rel.RelatedObjects.AddRange(pair.Value);
-                else
-                    New<IIfcRelDefinesByType>(r =>
-                    {
-                        SetRelation(r, pair.Key, "types");
-                        r.RelatingType = pair.Key;
-                        r.RelatedObjects.AddRange(pair.Value);
-                    });
-                pair.Value.Clear();
-            }
-        }
+        internal void FinishTypes() =>
+            FinishRelationships<IIfcTypeProduct, IIfcObject, IIfcRelDefinesByType>(_typeOccurrences,
+                r => r.RelatingType as IIfcTypeProduct,
+                (relation, key, items) =>
+                {
+                    SetRelation(relation, key, "types");
+                    relation.RelatingType = key;
+                    relation.RelatedObjects.AddRange(items);
+                },
+                (relation, items) => relation.RelatedObjects.AddRange(items));
 
         /// <summary>The element class in this schema, or an IfcBuildingElementProxy with the class in ObjectType when the schema has no such class.</summary>
         private IIfcElement NewElement(Element element)

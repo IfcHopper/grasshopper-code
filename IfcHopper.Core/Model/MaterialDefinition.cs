@@ -44,12 +44,7 @@ namespace IfcHopper.Core.Model
         /// <summary>Puts each set in place of the set with the same name, or adds it; a set without properties removes the set with its name.</summary>
         public void MergePropertySets(IEnumerable<PropertySet> sets)
         {
-            foreach (var set in sets)
-            {
-                var index = PropertySets.FindIndex(s => s.Name == set.Name);
-                if (index >= 0) PropertySets.RemoveAt(index);
-                if (set.Count > 0) PropertySets.Insert(index >= 0 ? index : PropertySets.Count, set);
-            }
+            PropertySetDefinition.MergeByName(PropertySets, sets);
         }
 
         /// <summary>True when both hold sets with the same names and values, in order.</summary>
@@ -61,7 +56,7 @@ namespace IfcHopper.Core.Model
         {
             var copy = (MaterialDefinition)MemberwiseClone();
             copy.Edited = true;
-            copy.PropertySets = PropertySets.ToList();
+            copy.PropertySets = PropertySets.Select(set => (PropertySet)set.Copy()).ToList();
             copy.CopyParts();
             return copy;
         }
@@ -103,6 +98,48 @@ namespace IfcHopper.Core.Model
         public override IEnumerable<Material> Materials => Layers.Select(l => l.Material);
 
         public MaterialLayerSet(string name = null) : base(name) { }
+
+        /// <summary>Creates a layer set from parallel authoring inputs and validates their counts and values.</summary>
+        /// <param name="name">Set name, or null.</param>
+        /// <param name="description">Set description, or null.</param>
+        /// <param name="materials">One material per layer.</param>
+        /// <param name="thicknesses">Finite nonnegative thicknesses in metres, one per layer.</param>
+        /// <param name="names">One name per material, or an empty list.</param>
+        /// <param name="set">Created set, or null if validation fails.</param>
+        /// <param name="error">Validation error, or null on success.</param>
+        /// <returns>True when the inputs describe a valid set.</returns>
+        public static bool TryCreate(string name, string description, IReadOnlyList<Material> materials,
+            IReadOnlyList<double> thicknesses, IReadOnlyList<string> names, out MaterialLayerSet set, out string error)
+        {
+            set = null;
+            if (materials == null || thicknesses == null || names == null ||
+                thicknesses.Count != materials.Count || names.Count > 0 && names.Count != materials.Count)
+            {
+                error = "Materials, Thicknesses and Layer Names (when given) need one item per layer.";
+                return false;
+            }
+            if (materials.Any(material => material == null))
+            {
+                error = "Each layer needs a material.";
+                return false;
+            }
+            if (thicknesses.Any(value => !(value >= 0) || double.IsInfinity(value)))
+            {
+                error = "Thicknesses must be finite and non-negative.";
+                return false;
+            }
+
+            set = new MaterialLayerSet(name) { Description = description };
+            for (int i = 0; i < materials.Count; i++)
+                set.Layers.Add(new MaterialLayer
+                {
+                    Material = materials[i],
+                    Name = names.Count > 0 && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : null,
+                    Thickness = thicknesses[i],
+                });
+            error = null;
+            return true;
+        }
     }
 
     public sealed class MaterialLayer : MaterialPart
@@ -132,6 +169,48 @@ namespace IfcHopper.Core.Model
         public override IEnumerable<Material> Materials => Constituents.Select(c => c.Material);
 
         public MaterialConstituentSet(string name = null) : base(name) { }
+
+        /// <summary>Creates a constituent set from parallel authoring inputs and validates their counts and values.</summary>
+        /// <param name="name">Set name, or null.</param>
+        /// <param name="description">Set description, or null.</param>
+        /// <param name="materials">One material per constituent.</param>
+        /// <param name="fractions">Fractions from zero to one, or an empty list to leave them unspecified.</param>
+        /// <param name="names">One name per material, or an empty list.</param>
+        /// <param name="set">Created set, or null if validation fails.</param>
+        /// <param name="error">Validation error, or null on success.</param>
+        /// <returns>True when the inputs describe a valid set.</returns>
+        public static bool TryCreate(string name, string description, IReadOnlyList<Material> materials,
+            IReadOnlyList<double> fractions, IReadOnlyList<string> names, out MaterialConstituentSet set, out string error)
+        {
+            set = null;
+            if (materials == null || fractions == null || names == null ||
+                fractions.Count > 0 && fractions.Count != materials.Count || names.Count > 0 && names.Count != materials.Count)
+            {
+                error = "Constituent Names and Fractions (when given) need one item per material.";
+                return false;
+            }
+            if (materials.Any(material => material == null))
+            {
+                error = "Each constituent needs a material.";
+                return false;
+            }
+            if (fractions.Any(value => !(value >= 0 && value <= 1)))
+            {
+                error = "Fractions must be between 0 and 1.";
+                return false;
+            }
+
+            set = new MaterialConstituentSet(name) { Description = description };
+            for (int i = 0; i < materials.Count; i++)
+                set.Constituents.Add(new MaterialConstituent
+                {
+                    Material = materials[i],
+                    Name = names.Count > 0 && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : null,
+                    Fraction = fractions.Count > 0 ? fractions[i] : (double?)null,
+                });
+            error = null;
+            return true;
+        }
     }
 
     public sealed class MaterialConstituent : MaterialPart
