@@ -19,6 +19,7 @@ namespace IfcHopper.Tests
             Assert.Equal("DOUBLE_DOOR_SINGLE_SWING", door["OperationType"].Convert("double_door_single_swing"));
             Assert.Throws<ArgumentException>(() => door["OperationType"].Convert("revolving sideways"));
             Assert.Equal(2.1, door["OverallHeight"].Convert("2.1"));
+            Assert.Throws<ArgumentException>(() => door["OverallHeight"].Convert("2,1"));
 
             Assert.Contains(IfcBackend.Schema.GetAttributes("IfcDoorType"), a => a.Name == "ParameterTakesPrecedence" && a.Kind == ValueKind.Boolean);
             Assert.Empty(IfcBackend.Schema.GetAttributes("IfcWall"));

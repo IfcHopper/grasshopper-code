@@ -39,6 +39,8 @@ namespace IfcHopper.Components
             StoreyGoo goo = null;
             if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
 
+            if (!ChildListsValid(DA, 4, 5)) return;
+
             var storey = (Storey)goo.Value.Copy();
             if (!ApplyCommon(DA, storey)) return;
             double elevation = 0;

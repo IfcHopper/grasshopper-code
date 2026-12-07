@@ -56,6 +56,8 @@ namespace IfcHopper.Components
             ElementGoo goo = null;
             if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
 
+            if (!ChildListsValid(DA, 6, 7)) return;
+
             var element = (Element)goo.Value.Copy();
             if (!ApplyCommon(DA, element)) return;
             ApplyType(DA, 3, element);

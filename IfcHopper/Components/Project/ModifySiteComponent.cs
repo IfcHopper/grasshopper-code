@@ -41,6 +41,8 @@ namespace IfcHopper.Components
             SiteGoo goo = null;
             if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
 
+            if (!ChildListsValid(DA, 3, 4, 5, 6)) return;
+
             var site = (Site)goo.Value.Copy();
             if (!ApplyCommon(DA, site)) return;
             ReplaceList(DA, 3, site.Sites);

@@ -40,6 +40,8 @@ namespace IfcHopper.Components
             SpaceGoo goo = null;
             if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
 
+            if (!ChildListsValid(DA, 4, 5)) return;
+
             var space = (Space)goo.Value.Copy();
             if (!ApplyCommon(DA, space)) return;
             ApplyType(DA, 3, space);

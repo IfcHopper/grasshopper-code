@@ -1235,7 +1235,8 @@ namespace IfcHopper.Core.Backends.Xbim
                 else if (target == typeof(bool)) converted = value is bool b ? b : Convert.ToBoolean(value, CultureInfo.InvariantCulture);
                 else if (target == typeof(double))
                 {
-                    var number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                    // Same rule as PropertySet.Convert: text never reads a comma as a thousands separator.
+                    var number = value is string text ? double.Parse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture) : Convert.ToDouble(value, CultureInfo.InvariantCulture);
                     var dimension = convertUnits ? Units.MeasureDimension(valueType) : 0;
                     converted = dimension == 0 ? number : number * FromSi(dimension);
                 }
