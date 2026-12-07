@@ -87,6 +87,15 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                var profile = Array.IndexOf(args, "--profile");
+                if (profile >= 0)
+                {
+                    var mode = Array.IndexOf(args, "--mode");
+                    if (profile + 1 >= args.Length) throw new ArgumentException("--profile needs an IFC path or synthetic:N.");
+                    return PreviewProfile.Run(args[profile + 1], mode >= 0 && mode + 1 < args.Length ? args[mode + 1] : "solve",
+                        Path.Combine(root, "artifacts", "profile"));
+                }
+
                 if (args.Contains("--check-inputs"))
                     return CollapsibleInputChecks.Run(Path.Combine(root, "artifacts", "input-checks"));
 

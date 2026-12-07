@@ -46,6 +46,8 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-runtime-me
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-class-colours # colour/tree correspondence, overrides, fallback and repeated solves
 
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-cut-bodies # cut element meshes computed once per element during the solve, shared, reused and rebuilt on a unit change
+
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --profile synthetic:5000 --mode solve # times previews on a large model (solve, toggle or draw; an IFC path or synthetic:N), see docs/PREVIEW.md
 ```
 
 Regenerate after changing component inputs or outputs. `IfcHopper.Tests/SampleDefinitionTests` reads the IFC files in `ifc/` back. The builder needs a licensed Rhino 8 in `C:\Program Files\Rhino 8`, or in `RHINO_SYSTEM_DIR`.

@@ -25,7 +25,26 @@ An element's preview is its body with its openings subtracted. Computing it load
 - **Deconstruct Object** reuses the result: solving it again on the same element does no booleans. Its Geometry output holds copies.
 - There is no limit on the number of elements previewed: the cost grows with the elements and openings shown. To keep large models responsive, turn off the preview of components that output many elements (e.g. **Find Objects** on a whole model) and preview a filtered selection.
 
-Measured with `--check-cut-bodies` (one wall with one opening, Windows x64): the solve computed the wall and its opening once each (about 0.2 s in Rhino 8 and 0.4 s in Rhino 9, including first-use costs). The bounds for the first redraw of four previews sharing them took 3–6 ms and computed nothing. A representative large model has not been profiled.
+Measured with `--check-cut-bodies` (one wall with one opening, Windows x64): the solve computed the wall and its opening once each (about 0.2 s in Rhino 8 and 0.4 s in Rhino 9, including first-use costs). The bounds for the first redraw of four previews sharing them took 3–6 ms and computed nothing.
+
+### Large models
+
+`--profile` reads a model with **Read IFC**, outputs every object with **Find Objects** and times three cases, each in a new process so nothing is cached: preview on during the solve (`solve`); preview off during the solve, then turned on from the menu (`toggle`); and preview turned on without Grasshopper's Preview event (`draw`), so the first redraw computes every body, as before #55 and as it still does for parameters that are not IfcHopper's. `synthetic:N` generates N walls (4 × 0.2 × 3 m extrusions), each voided by two openings.
+
+```powershell
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --profile synthetic:5000 --mode toggle
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --profile "C:/models/bridge.ifc" --mode solve
+```
+
+Measured on 2026-12-07 with Windows x64 and Debug builds, in seconds (Rhino 8 / Rhino 9). *Bodies* is the time spent computing cut bodies: in the solve (`solve`), at the Preview event (`toggle`) or in the first redraw (`draw`).
+
+| Model | Elements | `solve`: solve | `toggle`: solve + event | `draw`: solve + first redraw | First redraw (`solve`, `toggle`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 synthetic walls (1.3 MB IFC4) | 3,000 | 3.2 / 3.6 | 0.7 + 2.5 / 1.2 + 1.7 | 0.7 + 2.6 / 0.8 + 1.8 | ≤ 0.01 |
+| 5,000 synthetic walls (6.8 MB IFC4) | 15,000 | 27–30 / 21.4 | 15.4 + 12.5 / 9.6 + 11.3 | 10.3 + 9.6 / 9.6 + 11.5 | 0.05–0.08 |
+| Bridge, alignment-based (31.5 MB IFC4X3, no openings) | 6,888 | 12.8 / 11.9 | 4.2 + 9.3 / 4.7 + 8.9 | 3.5 + 9.4 / 4.3 + 8.9 | 0.11–0.15 |
+
+The work is the same in every case; what changes is when it happens. With preview on (or turned on from the menu), the first redraw takes at most 0.15 s instead of 9–11 s. The cost of computing bodies grows linearly with the elements shown, about 0.6–1.3 ms per element here. Reading and searching grow faster than linearly on the synthetic model (about 0.7 s for 3,000 elements and 10 s or more for 15,000), so they, not previews, dominate the largest model.
 
 ## Compatibility and checks
 
