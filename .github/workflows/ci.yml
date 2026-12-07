@@ -1,0 +1,78 @@
+# Builds the solution and runs the Core tests on every target framework (net8.0, net10.0, net48), and compiles the
+# Rhino-hosted tools. No licensed Rhino is needed or used: host checks (SampleBuilder runs) stay manual, see
+# samples/README.md. Fork pull requests run with a read-only token and no secrets.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-test:
+    name: Build and Core tests (net8.0, net10.0, net48)
+    # net48 tests need .NET Framework 4.8, and the plugin targets Windows Forms.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install .NET 8 runtime and .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      # Both caches hold pinned, hash-checked public downloads only; their keys change with the pins.
+      - name: Cache IFC property set templates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: IfcHopper.Core/obj/annex-a-psd
+          key: annex-a-psd-${{ runner.os }}-${{ hashFiles('IfcHopper.Core/IfcHopper.Core.csproj') }}
+
+      - name: Cache public test fixtures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: IfcHopper.Tests/Fixtures/cache
+          key: fixtures-${{ hashFiles('IfcHopper.Tests/Fixtures/manifest.json') }}
+
+      - name: Fetch public test fixtures
+        run: ./tools/FetchTestFixtures.ps1
+
+      - name: Build solution
+        run: dotnet build IfcHopper.sln -c Release
+
+      - name: Run Core tests
+        run: dotnet test IfcHopper.sln -c Release --no-build --logger "trx" --results-directory TestResults
+
+      - name: Compile SampleBuilder (Rhino 8 and 9 targets)
+        run: dotnet build tools/SampleBuilder -c Release
+
+      - name: Compile IconRenderer
+        run: dotnet build tools/IconRenderer -c Release
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 14
