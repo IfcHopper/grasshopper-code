@@ -19,7 +19,7 @@ namespace IfcHopper.Components
         /// <summary>Merges the sets of the input at <paramref name="index"/> into the object; does nothing when the input is not connected.</summary>
         public static void Apply(GH_Component component, IGH_DataAccess DA, int index, ModelObject obj)
         {
-            if (component.Params.Input[index].SourceCount == 0) return;
+            if (!ComponentInputs.IsSupplied(component.Params.Input[index])) return;
             var sets = new List<PropertySetGoo>();
             DA.GetDataList(index, sets);
             obj.MergePropertySets(sets.Where(s => s != null && s.IsValid).Select(s => s.Value));
@@ -32,7 +32,7 @@ namespace IfcHopper.Components
         /// <summary>Merges the property sets at <paramref name="index"/> into a material; quantity sets are skipped with a warning. Nothing when not connected.</summary>
         public static void ApplyToMaterial(GH_Component component, IGH_DataAccess DA, int index, MaterialDefinition material)
         {
-            if (component.Params.Input[index].SourceCount == 0) return;
+            if (!ComponentInputs.IsSupplied(component.Params.Input[index])) return;
             var sets = new List<PropertySetGoo>();
             DA.GetDataList(index, sets);
             foreach (var set in sets.Where(s => s != null && s.IsValid && !(s.Value is PropertySet)))

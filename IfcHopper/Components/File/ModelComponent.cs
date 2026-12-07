@@ -33,7 +33,7 @@ namespace IfcHopper.Components
         {
             ProjectGoo project = null;
             string author = null, organization = null;
-            if (!DA.GetData(0, ref project) || !project.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref project)) return;
             DA.GetData(1, ref author);
             DA.GetData(2, ref organization);
 

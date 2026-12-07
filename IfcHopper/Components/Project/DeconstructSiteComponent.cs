@@ -38,7 +38,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             SiteGoo site = null;
-            if (!DA.GetData(0, ref site) || !site.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref site)) return;
 
             SetCommonOutputs(DA, site.Value);
             DA.SetDataList(3, site.Value.Sites.Select(s => new SiteGoo(s)));

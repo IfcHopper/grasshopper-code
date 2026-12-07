@@ -64,7 +64,7 @@ namespace IfcHopper.Components
 
         private static bool InputConfigured(IGH_Param parameter)
         {
-            if (parameter.SourceCount > 0) return true;
+            if (ComponentInputs.IsSupplied(parameter)) return true;
             // Preserve configured inputs before the first solve as well as after data collection.
             if (parameter is Param_String text && !text.PersistentData.IsEmpty) return true;
             if (parameter is Param_GenericObject generic && !generic.PersistentData.IsEmpty) return true;

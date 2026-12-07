@@ -36,7 +36,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             StoreyGoo storey = null;
-            if (!DA.GetData(0, ref storey) || !storey.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref storey)) return;
 
             SetCommonOutputs(DA, storey.Value);
             DA.SetData(3, DocumentUnits.FromMetres(storey.Value.Elevation));

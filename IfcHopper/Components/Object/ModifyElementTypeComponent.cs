@@ -42,12 +42,12 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             ElementTypeGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var type = (ElementType)goo.Value.Copy();
             if (!ApplyCommon(DA, type)) return;
             ApplyType(DA, 3, type);
-            if (Params.Input[4].SourceCount > 0) type.ReplaceGeometry(ComponentGeometry.ReadType(this, DA, 4, out _));
+            if (ComponentInputs.IsSupplied(Params.Input[4])) type.ReplaceGeometry(ComponentGeometry.ReadType(this, DA, 4, out _));
             var colour = ComponentGeometry.ReadColour(DA, 5);
             if (colour != null) type.SetColour(colour);
             ComponentMaterial.Modify(this, DA, 6, type.SetMaterial);

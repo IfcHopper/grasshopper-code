@@ -72,7 +72,9 @@ namespace IfcHopper.Components
             DA.GetData(3, ref type);
 
             ElementTypeGoo typeGoo = null;
-            var elementType = DA.GetData(11, ref typeGoo) && typeGoo != null && typeGoo.IsValid ? typeGoo.Value : null;
+            var elementType = ComponentInputs.TryGetValid(DA, 11, ref typeGoo) ? typeGoo.Value : null;
+            // Class has a default value (persistent data), so ComponentInputs.IsSupplied cannot tell it from a user value;
+            // an unwired Class still holding the default lets the type choose the class.
             if (elementType != null && Params.Input[0].SourceCount == 0 && className == Element.DefaultIfcClass)
                 className = IfcBackend.Schema.ElementClassOf(elementType.IfcClass) ?? className;
 
