@@ -56,9 +56,10 @@ namespace IfcHopper.Components
         /// <summary>IFC length unit of the Rhino document; metres with a warning when IFC has no matching unit.</summary>
         internal static UnitDefinition DocumentLength(GH_Component component)
         {
-            var unit = DocumentUnits.LengthUnit;
+            var units = DocumentUnits.For(component);
+            var unit = units.LengthUnit;
             if (unit != null) return unit;
-            component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Rhino units ({DocumentUnits.System}) have no IFC equivalent; metres are used.");
+            component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Rhino units ({units.System}) have no IFC equivalent; metres are used.");
             return new Units().Length;
         }
 

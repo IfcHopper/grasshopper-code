@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
@@ -12,23 +13,31 @@ using Rhino.Geometry;
 namespace IfcHopper.Types
 {
     /// <summary>Element parameter; previews and bakes the body geometry of its elements, also as a component output.</summary>
-    public class ElementParam : GH_Param<ElementGoo>, IGH_PreviewObject, IGH_BakeAwareObject
+    public class ElementParam : IfcParam<ElementGoo>, IGH_PreviewObject, IGH_BakeAwareObject
     {
         public ElementParam()
-          : base("Element", "E", "IfcHopper element. Standard Grasshopper preview; use Custom Preview with geometry and Colour or Material to apply styles explicitly.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Element", "E", "IfcHopper element. Standard Grasshopper preview; use Custom Preview with geometry and Colour or Material to apply styles explicitly.", GH_Exposure.secondary)
         {
             // Self-subscription: the handler lives exactly as long as this parameter.
             ObjectChanged += ElementPreviews.OnObjectChanged;
             ElementPreviews.WatchUnits();
         }
 
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
-
         public bool Hidden { get; set; }
 
         public bool IsPreviewCapable => true;
 
-        public BoundingBox ClippingBox => Preview_ComputeClippingBox();
+        public BoundingBox ClippingBox
+        {
+            get
+            {
+                var units = DocumentUnits.For(this);
+                var bounds = BoundingBox.Empty;
+                foreach (var goo in m_data.AllData(true))
+                    if (goo is ElementGoo element) bounds.Union(element.Bounds(units));
+                return bounds;
+            }
+        }
 
         /// <summary>Use Grasshopper's standard preview and selection materials. IFC styles are applied only by an explicit preview workflow.</summary>
         public void DrawViewportMeshes(IGH_PreviewArgs args) => Preview_DrawMeshes(args);
@@ -49,9 +58,16 @@ namespace IfcHopper.Types
         internal void PrepareMeshes()
         {
             if (Hidden || Locked) return;
-            if (Attributes?.GetTopLevel?.DocObject is GH_Component owner && owner != (object)this && (owner.Hidden || owner.Locked)) return;
+            var owner = Attributes?.GetTopLevel?.DocObject as GH_Component;
+            if (owner != null && (owner.Hidden || owner.Locked)) return;
+            IGH_ActiveObject reporter = owner == null ? this : owner;
+            var units = DocumentUnits.For(this);
             foreach (var goo in m_data.AllData(true))
-                (goo as ElementGoo)?.PrepareMeshes();
+            {
+                var warning = (goo as ElementGoo)?.PrepareMeshes(units);
+                if (warning != null && !reporter.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Contains(warning))
+                    reporter.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, warning);
+            }
         }
 
         public bool IsBakeCapable => !m_data.IsEmpty;

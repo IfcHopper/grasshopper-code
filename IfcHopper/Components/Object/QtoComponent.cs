@@ -83,7 +83,7 @@ namespace IfcHopper.Components
                 try
                 {
                     var quantity = set.Add(names[i], values[i], kind);
-                    quantity.Value = DocumentUnits.ToSi(quantity.Value, Quantity.Dimension(quantity.Kind));
+                    quantity.Value = DocumentUnits.For(this).ToSi(quantity.Value, Quantity.Dimension(quantity.Kind));
                 }
                 catch (ArgumentException e)
                 {

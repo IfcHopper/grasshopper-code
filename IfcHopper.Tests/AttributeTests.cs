@@ -69,7 +69,7 @@ namespace IfcHopper.Tests
             Assert.Equal("DOUBLE_DOOR_SINGLE_SWING", read.Attributes["OperationType"]);
         }
 
-        private static Element ReadDoor(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Single();
+        private static Element ReadDoor(IfcHopperModel model) => TestModel.FirstStorey(model).Elements.Single();
 
         /// <summary>A millimetre model with door D01 (2.1 × 0.9 m, double door) of type T1 (parameters take precedence).</summary>
         private static IfcHopperModel DoorModel()

@@ -16,7 +16,7 @@ namespace IfcHopper.Tests
         public void PublicModel_ReadsElementsAndGeometry(string file, string ifcClass)
         {
             var model = IfcBackend.Reader.Read(TestFiles.PublicFixture(file));
-            var elements = Descendants(model.Project).OfType<Element>().Where(e => e.IfcClass == ifcClass).ToList();
+            var elements = TestModel.Descendants(model.Project).OfType<Element>().Where(e => e.IfcClass == ifcClass).ToList();
             Assert.NotEmpty(elements);
             Assert.All(elements, e => Assert.NotEmpty(e.Geometry));
             Assert.All(elements, e => Assert.NotNull(e.Placement));
@@ -30,7 +30,7 @@ namespace IfcHopper.Tests
         {
             var source = TestFiles.PublicFixture(file);
             var model = IfcBackend.Reader.Read(source);
-            var ids = Descendants(model.Project).Select(o => o.GlobalId).OrderBy(id => id).ToArray();
+            var ids = TestModel.Descendants(model.Project).Select(o => o.GlobalId).OrderBy(id => id).ToArray();
             var output = TestFiles.NewPath();
             Assert.Empty(IfcBackend.Writer.Write(model, output));
             // STEP writers normalize comments and line wrapping; compare entities, not text lines.
@@ -38,14 +38,14 @@ namespace IfcHopper.Tests
             using (var written = MemoryModel.OpenRead(output))
                 Assert.Equal(original.Instances.Select(e => (e.EntityLabel, e.GetType().Name)).OrderBy(e => e.EntityLabel),
                     written.Instances.Select(e => (e.EntityLabel, e.GetType().Name)).OrderBy(e => e.EntityLabel));
-            Assert.Equal(ids, Descendants(IfcBackend.Reader.Read(output).Project).Select(o => o.GlobalId).OrderBy(id => id));
+            Assert.Equal(ids, TestModel.Descendants(IfcBackend.Reader.Read(output).Project).Select(o => o.GlobalId).OrderBy(id => id));
         }
 
         [Fact]
         public void PublicSlab_ReadsOpenings()
         {
             var model = IfcBackend.Reader.Read(TestFiles.PublicFixture("slab-openings.ifc"));
-            var slabs = Descendants(model.Project).OfType<Element>().Where(e => e.IfcClass == "IfcSlab");
+            var slabs = TestModel.Descendants(model.Project).OfType<Element>().Where(e => e.IfcClass == "IfcSlab");
             Assert.Contains(slabs, e => e.Openings.Count > 0);
         }
 
@@ -62,7 +62,7 @@ namespace IfcHopper.Tests
         public void PublicSignal_LinearPlacementMatchesTheFileCartesianPosition(string name, double x, double y, double z, double dx, double dy)
         {
             var model = IfcBackend.Reader.Read(TestFiles.PublicFixture("linear-placement-of-signal.ifc"));
-            var signal = Descendants(model.Project).OfType<Element>().Single(e => e.Name == name);
+            var signal = TestModel.Descendants(model.Project).OfType<Element>().Single(e => e.Name == name);
 
             Assert.Equal("IfcSignal", signal.IfcClass);
             Assert.NotNull(signal.Placement);
@@ -75,7 +75,5 @@ namespace IfcHopper.Tests
             Assert.Equal(1, signal.Placement.ZAxis[2], 1e-9);
         }
 
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) =>
-            parent.Children.SelectMany(child => new[] { child }.Concat(Descendants(child)));
     }
 }

@@ -50,10 +50,10 @@ namespace IfcHopper.Components
             DA.GetData(2, ref description);
             DA.GetData(3, ref type);
 
-            var typeClass = IfcBackend.Schema.FindTypeClass(className) ?? IfcBackend.Schema.TypeClassOf(className);
+            var typeClass = PluginBackend.Schema.FindTypeClass(className) ?? PluginBackend.Schema.TypeClassOf(className);
             if (typeClass == null)
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, IfcBackend.Schema.FindElementClass(className) is string elementClass
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, PluginBackend.Schema.FindElementClass(className) is string elementClass
                     ? $"{elementClass} has no type class; use IfcBuildingElementProxyType."
                     : $"'{className}' is not an IFC element type class (e.g. IfcWallType, IfcSlabType, IfcColumnType).");
                 return;
@@ -68,7 +68,7 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Name is empty; the type is named '{name}'.");
             }
 
-            var elementType = new ElementType(name, typeClass) { Description = description ?? (string.IsNullOrWhiteSpace(firstBlock?.Description) ? null : firstBlock.Description) };
+            var elementType = new ElementType(name, typeClass, PluginBackend.Schema) { Description = description ?? (string.IsNullOrWhiteSpace(firstBlock?.Description) ? null : firstBlock.Description) };
             if (!string.IsNullOrWhiteSpace(type))
             {
                 if (!elementType.HasPredefinedType)

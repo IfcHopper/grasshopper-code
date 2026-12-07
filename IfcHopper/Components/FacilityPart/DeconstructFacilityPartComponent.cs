@@ -49,9 +49,7 @@ namespace IfcHopper.Components
             DA.SetDataList(6, part.Parts.Select(p => new FacilityPartGoo(p)));
             DA.SetDataList(7, part.Spaces.Select(s => new SpaceGoo(s)));
             DA.SetDataList(8, part.Elements.Select(e => new ElementGoo(e)));
-            ComponentPropertySets.SetOutput(DA, 9, part);
-            ComponentClassifications.SetOutput(this, DA, part);
-            SetPlacement(DA, 11, part);
+            SetMetadataOutputs(DA, part, 9, 11);
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructFacilityPart;

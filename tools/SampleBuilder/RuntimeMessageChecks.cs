@@ -3,6 +3,7 @@ using System.Linq;
 using System.IO;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Parameters;
+using IfcHopper.Core.Model;
 
 namespace SampleBuilder
 {
@@ -41,6 +42,7 @@ namespace SampleBuilder
                 CheckNullChildItems(canvas);
                 CheckUnitsPerItem(canvas);
                 CheckInternalisedInputs(canvas);
+                CheckEmptyEdits(canvas);
 
                 // A path is published before writing. It must not downgrade a failed file operation.
                 var model = canvas.Ifc("Model", 0, 0);
@@ -83,6 +85,34 @@ namespace SampleBuilder
                 finally { File.Delete(clean); File.Delete(invalid); }
             }
             Console.WriteLine("Runtime message checks passed: valid/mixed/invalid/recovered input conversions, solve iterations and null child items.");
+        }
+
+        private static void CheckEmptyEdits(Canvas canvas)
+        {
+            var project = canvas.Ifc("Project", 0, 0);
+            var geo = canvas.Ifc("Georeference", 0, 0);
+            Canvas.Set(project, "Description", "Existing description");
+            Canvas.Set(geo, "CRS", "EPSG:32632");
+            canvas.Wire(geo, project, "Georeference");
+            var modify = (GH_Component)canvas.Ifc("Modify Project", 0, 0);
+            canvas.Wire(project, modify, "Project");
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+            var unchanged = Canvas.Output(modify).VolatileData.AllData(true).Single().ScriptVariable() as Project;
+            if (unchanged?.Georeference == null || unchanged.Description != "Existing description")
+                throw new InvalidOperationException("Unwired Modify Project inputs must preserve Description and Georeference.");
+
+            var empty = canvas.Add(new Param_GenericObject(), 0, 0);
+            canvas.Wire(empty, modify, "Description");
+            canvas.Wire(empty, modify, "Georeference");
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+            var cleared = Canvas.Output(modify).VolatileData.AllData(true).Single().ScriptVariable() as Project;
+            if (cleared == null || cleared.Description != null || cleared.Georeference != null)
+                throw new InvalidOperationException("Supplied empty inputs must remove Description and Georeference.");
+
+            canvas.Wire(empty, modify, "Name");
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+            if (!modify.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(message => message.Contains("Name cannot be empty.")))
+                throw new InvalidOperationException("An empty required Name edit must report an error.");
         }
 
         /// <summary>

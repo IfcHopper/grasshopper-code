@@ -1,4 +1,7 @@
+using System;
 using System.IO;
+using System.Linq;
+using IfcHopper.Core.Backends.Xbim;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
 using Xunit;
@@ -8,6 +11,24 @@ namespace IfcHopper.Tests
 {
     public class ReadWarningTests
     {
+        [Fact]
+        public void DocumentCache_EvictsTheOldestParseAndKeepsItsSourceStamp()
+        {
+            var path = TestFiles.NewPath();
+            IfcBackend.Writer.Write(IfcHopperModel.CreateDefault(), path);
+            var original = XbimDocumentCache.Open(path);
+
+            for (int i = 0; i < XbimDocumentCache.Capacity; i++)
+            {
+                var other = TestFiles.NewPath();
+                File.Copy(path, other);
+                XbimDocumentCache.Open(other);
+            }
+
+            Assert.NotSame(original, XbimDocumentCache.Open(path));
+            Assert.Equal(Path.GetFullPath(path), XbimDocumentCache.UnchangedPathOf(original));
+        }
+
         [Theory]
         [InlineData(IfcSchema.Ifc2x3)]
         [InlineData(IfcSchema.Ifc4)]
@@ -23,6 +44,7 @@ namespace IfcHopper.Tests
             var warning = Assert.Single(read.ReadWarnings);
             Assert.Contains("IfcStructuralCurveMember: 2", warning);
             Assert.Contains("re-export", warning);
+            Assert.Same(read.ReadWarnings, IfcBackend.Reader.Read(path).ReadWarnings);
         }
 
         [Theory]
@@ -59,13 +81,13 @@ namespace IfcHopper.Tests
             var wall = new Element("Wall", "IfcWall");
             wall.Geometry.Add(GeometryTests.Cube());
             wall.Openings.Add(new Opening("Opening"));
-            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Add(wall);
+            TestModel.FirstStorey(model).Elements.Add(wall);
             var path = TestFiles.NewPath();
             IfcBackend.Writer.Write(model, path, schema);
             var read = IfcBackend.Reader.Read(path);
             Assert.Empty(read.ReadWarnings);
             Assert.False(read.Project.ChildrenLoaded);
-            var element = ((Building)read.Project.Sites[0].Facilities[0]).Storeys[0].Elements[0];
+            var element = TestModel.FirstStorey(read).Elements[0];
             Assert.False(element.GeometryLoaded);
             Assert.False(element.OpeningsLoaded);
         }
@@ -93,6 +115,34 @@ namespace IfcHopper.Tests
             var text = File.ReadAllText(path);
             var end = text.LastIndexOf("ENDSEC;", System.StringComparison.Ordinal);
             File.WriteAllText(path, text.Insert(end, entities + "\n"));
+        }
+
+        [Fact]
+        public void UnresolvablePlacement_IsReportedAndBlocksSchemaRebuild()
+        {
+            var path = TestFiles.NewPath();
+            var model = IfcHopperModel.CreateDefault();
+            TestModel.FirstStorey(model).Elements.Add(new Element("Broken wall", "IfcWall"));
+            IfcBackend.Writer.Write(model, path);
+            using (var source = MemoryModel.OpenRead(path))
+            {
+                using (var transaction = source.BeginTransaction("Break placement"))
+                {
+                    var wall = source.Instances.OfType<Xbim.Ifc4x3.SharedBldgElements.IfcWall>().Single();
+                    var placement = (Xbim.Ifc4x3.GeometricConstraintResource.IfcLocalPlacement)wall.ObjectPlacement;
+                    placement.RelativePlacement = null;
+                    transaction.Commit();
+                }
+                using (var stream = File.Create(path)) source.SaveAsStep21(stream);
+            }
+
+            var read = IfcBackend.Reader.Read(path);
+            var warning = Assert.Single(read.ReadWarnings);
+            Assert.Contains("IfcWall 'Broken wall'", warning);
+            var destination = TestFiles.NewPath();
+            var error = Assert.Throws<NotSupportedException>(() => IfcBackend.Writer.Write(read, destination, IfcSchema.Ifc4));
+            Assert.Equal(warning, error.Message);
+            Assert.False(File.Exists(destination));
         }
     }
 }

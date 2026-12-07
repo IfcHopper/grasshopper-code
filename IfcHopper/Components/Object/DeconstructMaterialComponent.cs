@@ -58,7 +58,7 @@ namespace IfcHopper.Components
             {
                 case MaterialLayerSet set:
                     SetParts(DA, set.Layers.Select(l => (l.Name, l.Category)));
-                    DA.SetDataList(8, set.Layers.Select(l => DocumentUnits.FromMetres(l.Thickness)));
+                    DA.SetDataList(8, set.Layers.Select(l => DocumentUnits.For(this).FromMetres(l.Thickness)));
                     break;
                 case MaterialConstituentSet set:
                     SetParts(DA, set.Constituents.Select(c => (c.Name, c.Category)));

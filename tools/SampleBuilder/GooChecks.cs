@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using GH_IO.Serialization;
+using Grasshopper.Kernel;
+using Grasshopper.Kernel.Data;
+using Grasshopper.Kernel.Parameters;
+using Grasshopper.Kernel.Types;
+using IfcHopper.Core.Geometry;
+using IfcHopper.Core.Model;
+using Rhino;
+using Rhino.DocObjects;
+
+namespace SampleBuilder
+{
+    internal static class GooChecks
+    {
+        public static void Run(Assembly plugin)
+        {
+            var context = new RepresentationContext { TrueNorth = new[] { 0.0, 1.0 } };
+            context.SubContexts.Add(new RepresentationSubContext("Body", "Custom view") { TargetScale = 0.1 });
+            CheckCopy(plugin, "ContextGoo", context, value =>
+            {
+                value.TrueNorth[0] = 9;
+                value.SubContexts[0].Identifier = "Changed";
+                value.SubContexts.Clear();
+            }, value => value.TrueNorth[0] == 0 && value.SubContexts[0].Identifier == "Body" &&
+                value.SubContexts[0].UserDefinedTargetView == "Custom view" && value.SubContexts[0].TargetScale == 0.1);
+            CheckCopy(plugin, "UnitsGoo", new Units(), value => value.Length = Units.Find(UnitKind.Length, "mm"),
+                value => value.Length.Symbol == "m");
+            CheckCopy(plugin, "GeoreferenceGoo", new Georeference("Test CRS") { Eastings = 12 },
+                value => value.Eastings = 34, value => value.CrsName == "Test CRS" && value.Eastings == 12);
+
+            var element = Create(plugin, "ElementGoo", new Element("Wall", "IfcWall"));
+            var elementArchive = new GH_Archive();
+            if (elementArchive.AppendObject(element, "Element") || elementArchive.MessageCount(false, true, true) == 0)
+                throw new InvalidOperationException("An internalised element must report that its value cannot be saved.");
+            var oldElement = (IGH_Goo)Activator.CreateInstance(element.GetType());
+            if (oldElement.Read(new GH_LooseChunk("Element")) || oldElement.IsValid)
+                throw new InvalidOperationException("An element with no archived value must be invalid.");
+            CheckGenericParameter(element);
+            CheckFailedPreview(plugin);
+            CheckBakeAndCasts(plugin);
+            CheckDocumentUnits(plugin);
+            Console.WriteLine("Goo checks passed: persistence, independent copies, mesh casts, and mesh/block bake options.");
+        }
+
+        private static void CheckFailedPreview(Assembly plugin)
+        {
+            var broken = new Element("Unreadable wall", "IfcWall");
+            Func<ICollection<string>, IEnumerable<MeshGeometry>> load = _ => throw new InvalidDataException("Test geometry read failed.");
+            typeof(ProductDefinition).GetMethod("LoadGeometry", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(broken, new object[] { load });
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                var input = canvas.Add(new Param_GenericObject(), 0, 0);
+                input.PersistentData.Append(Create(plugin, "ElementGoo", broken), new GH_Path(0));
+                var parameter = (IGH_Param)canvas.Ifc("Element", 200, 0, parameter: true);
+                canvas.Wire(input, parameter, null);
+                canvas.Document.Enabled = true;
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                if (!parameter.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Any(message =>
+                    message.Contains("Unreadable wall") && message.Contains("Test geometry read failed.")))
+                    throw new InvalidOperationException("The element preview did not report the backend read failure.");
+            }
+        }
+
+        private static void CheckGenericParameter(IGH_Goo element)
+        {
+            var generic = new Param_GenericObject();
+            generic.CreateAttributes();
+            generic.PersistentData.Append(element, new GH_Path(0));
+            var archive = new GH_Archive();
+            var saved = archive.AppendObject(generic, "Data");
+            if (archive.MessageCount(false, true, true) == 0)
+                throw new InvalidOperationException("Saving internalised element data must produce a Grasshopper archive message.");
+            var reopened = new Param_GenericObject();
+            reopened.CreateAttributes();
+            if (saved && archive.ExtractObject(reopened, "Data") && reopened.PersistentData.AllData(true).Any(item => item?.IsValid == true))
+                throw new InvalidOperationException("An internalised element without saved data reopened as valid.");
+        }
+
+        private static void CheckBakeAndCasts(Assembly plugin)
+        {
+            Builder.RhinoDocument().ModelUnitSystem = UnitSystem.Meters;
+            using var doc = RhinoDoc.CreateHeadless(null);
+            doc.ModelUnitSystem = UnitSystem.Millimeters;
+            var type = new ElementType("Wall type", "IfcWallType");
+            type.Geometry.Add(new MeshGeometry(new[] { new[] { 0.0, 0.0, 0.0 }, new[] { 1.0, 0.0, 0.0 }, new[] { 0.0, 1.0, 0.0 } },
+                new[] { new[] { 0, 1, 2 } }));
+            var wall = new Element("Wall", "IfcWall");
+            wall.PlaceType(type, Placement.Translation(2, 0, 0).ToAffine());
+            var element = Create(plugin, "ElementGoo", wall);
+            if (!element.CastTo(out GH_Mesh mesh) || mesh.Value.Faces.Count != 1 || element.CastTo(out GH_Plane _))
+                throw new InvalidOperationException("Element must cast to its mesh and reject an unsupported plane cast.");
+            var parameterType = plugin.GetType("IfcHopper.Types.ElementParam", throwOnError: true);
+            var parameter = (IGH_Param)Activator.CreateInstance(parameterType);
+            parameter.CreateAttributes();
+            var setting = parameterType.GetProperty("BakeAsBlocks");
+            parameter.AddVolatileData(new GH_Path(0), 0, element);
+            var bake = (IGH_BakeAwareObject)parameter;
+            var ids = new List<Guid>();
+            bake.BakeGeometry(doc, ids);
+            if (ids.Count != 1 || !(doc.Objects.FindId(ids[0]) is InstanceObject instance) ||
+                Math.Abs(instance.InstanceXform.M03 - 2000) > 1e-6 ||
+                Math.Abs(instance.Geometry.GetBoundingBox(true).Max.X - 3000) > 1e-6)
+                throw new InvalidOperationException("A typed element must bake as a block with the default setting.");
+
+            setting.SetValue(parameter, false);
+            var archive = new GH_Archive();
+            var reopened = (IGH_Param)Activator.CreateInstance(parameterType);
+            reopened.CreateAttributes();
+            if (!archive.AppendObject(parameter, "Element") || !archive.ExtractObject(reopened, "Element") || (bool)setting.GetValue(reopened))
+                throw new InvalidOperationException("The mesh-only bake setting must survive a round trip.");
+            reopened.AddVolatileData(new GH_Path(0), 0, element);
+            ids.Clear();
+            ((IGH_BakeAwareObject)reopened).BakeGeometry(doc, ids);
+            if (ids.Count != 1 || !(doc.Objects.FindId(ids[0]) is MeshObject bakedMesh) ||
+                Math.Abs(bakedMesh.Geometry.GetBoundingBox(true).Max.X - 3000) > 1e-6)
+                throw new InvalidOperationException("The mesh-only setting must bake a mesh.");
+        }
+
+        private static void CheckDocumentUnits(Assembly plugin)
+        {
+            var rhino = Builder.RhinoDocument();
+            rhino.ModelUnitSystem = UnitSystem.Meters;
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                var storey = canvas.Ifc("Storey", 0, 0);
+                Canvas.Set(storey, "Elevation", 2.0);
+                var project = canvas.Ifc("Project", 0, 0);
+                var qto = canvas.Ifc("Qto", 0, 0);
+                Canvas.Set(qto, "Name", "Test quantities");
+                Canvas.Set(qto, "Names", "Area");
+                Canvas.Set(qto, "Values", 3.0);
+                Canvas.Set(qto, "Kinds", "Area");
+                canvas.Document.Enabled = true;
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                T Output<T>(IGH_DocumentObject component) => (T)Canvas.Output(component).VolatileData.AllData(true).Single().ScriptVariable();
+                if (Output<Storey>(storey).Elevation != 2 || Output<Project>(project).Units.Length.Symbol != "m" ||
+                    Output<QuantitySet>(qto).Quantities.Single().Value != 3)
+                    throw new InvalidOperationException("The unit-aware component baselines were not solved in metres.");
+
+                var solved = false;
+                canvas.Document.SolutionEnd += (sender, args) => solved = true;
+                rhino.ModelUnitSystem = UnitSystem.Millimeters;
+                // Headless Rhino does not raise DocumentPropertiesChanged on this setter.
+                var events = plugin.GetType("IfcHopper.Components.ElementPreviews", throwOnError: true);
+                events.GetMethod("RefreshUnits", BindingFlags.Static | BindingFlags.NonPublic)
+                    .Invoke(null, new object[] { canvas.Document, rhino });
+                // A headless document has no canvas timer. Solve expired objects only,
+                // so the test cannot pass unless the refresh expired their results.
+                canvas.Document.NewSolution(false, GH_SolutionMode.Silent);
+                if (!solved || Math.Abs(Output<Storey>(storey).Elevation - 0.002) > 1e-12 ||
+                    Output<Project>(project).Units.Length.Symbol != "mm" ||
+                    Math.Abs(Output<QuantitySet>(qto).Quantities.Single().Value - 0.000003) > 1e-12)
+                    throw new InvalidOperationException("Storey, Project and Qto did not re-solve in the new Rhino units.");
+            }
+            rhino.ModelUnitSystem = UnitSystem.Meters;
+        }
+
+        private static void CheckCopy<T>(Assembly plugin, string type, T value, Action<T> mutate, Func<T, bool> intact)
+        {
+            var goo = Create(plugin, type, value);
+            var archive = new GH_Archive();
+            if (!archive.AppendObject(goo, "Value")) throw new InvalidOperationException($"{type} did not write.");
+            var reopened = (IGH_Goo)Activator.CreateInstance(goo.GetType());
+            if (!archive.ExtractObject(reopened, "Value") || !reopened.CastTo(out T upstream) || !intact(upstream))
+                throw new InvalidOperationException($"{type} did not reopen with the saved value.");
+            if (!reopened.Duplicate().CastTo(out T copy) || ReferenceEquals(upstream, copy))
+                throw new InvalidOperationException($"{type} did not provide an independent copy.");
+            mutate(copy);
+            if (!intact(upstream)) throw new InvalidOperationException($"{type} changed its upstream value.");
+        }
+
+        private static IGH_Goo Create(Assembly plugin, string type, object value) =>
+            (IGH_Goo)Activator.CreateInstance(plugin.GetType($"IfcHopper.Types.{type}", throwOnError: true), value);
+    }
+}

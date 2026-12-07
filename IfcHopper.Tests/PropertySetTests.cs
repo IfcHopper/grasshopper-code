@@ -45,6 +45,15 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void Add_IntegerRejectsFractionalNumbers()
+        {
+            var set = new PropertySet("Custom");
+            var error = Assert.Throws<ArgumentException>(() => set.Add("Integer count", 2.7, "IfcInteger"));
+            Assert.Contains("Integer count", error.Message);
+            Assert.Equal(3L, set.Add("Integer count", 3.0, "IfcInteger").Value);
+        }
+
+        [Fact]
         public void Add_ResolvesValueTypes()
         {
             var set = new PropertySet("Pset_WallCommon");
@@ -137,7 +146,7 @@ namespace IfcHopper.Tests
 
             var model = IfcBackend.Reader.Read(path);
             Assert.Equal(new[] { "Project info" }, model.Project.PropertySets.Select(s => s.Name));
-            var wallRead = Storey(model).Elements.Single();
+            var wallRead = TestModel.FirstStorey(model).Elements.Single();
             Assert.Equal(new[] { "Pset_WallCommon", "My_Set", "Qto_WallBaseQuantities" }, wallRead.PropertySets.Select(s => s.Name));
 
             var common = (PropertySet)wallRead.PropertySets[0];
@@ -163,7 +172,7 @@ namespace IfcHopper.Tests
         public void SetsOfTheType_AreInheritedUnlessOverridden()
         {
             var path = WithType(WriteSample());
-            var wall = Storey(IfcBackend.Reader.Read(path)).Elements.Single();
+            var wall = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single();
 
             var names = wall.PropertySets.Select(s => (s.Name, s.FromType)).ToList();
             Assert.Contains(("Pset_WallCommon", false), names);
@@ -177,7 +186,7 @@ namespace IfcHopper.Tests
         {
             var source = WriteSample();
             var model = IfcBackend.Reader.Read(source);
-            var wall = Storey(model).Elements.Single();
+            var wall = TestModel.FirstStorey(model).Elements.Single();
 
             var common = new PropertySet("Pset_WallCommon");
             common.Add("IsExternal", false);
@@ -189,7 +198,7 @@ namespace IfcHopper.Tests
             var path = TestFiles.NewPath("edited.ifc");
             IfcBackend.Writer.Write(model, path);
 
-            var read = Storey(IfcBackend.Reader.Read(path)).Elements.Single();
+            var read = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single();
             Assert.Equal(new[] { "Pset_WallCommon", "Qto_WallBaseQuantities", "Added" }, read.PropertySets.Select(s => s.Name));
             Assert.Equal(false, ((PropertySet)read.PropertySets[0])["IsExternal"].Value);
             Assert.Equal(5.0, ((QuantitySet)read.PropertySets[1])["Length"].Value, 9);
@@ -197,7 +206,7 @@ namespace IfcHopper.Tests
             using (var ifc = MemoryModel.OpenRead(path))
             {
                 // The edited set keeps its entity; the deleted one leaves no orphans.
-                var originalId = (string)((IIfcRoot)Storey(IfcBackend.Reader.Read(source)).Elements.Single().PropertySets[0].Source).GlobalId;
+                var originalId = (string)((IIfcRoot)TestModel.FirstStorey(IfcBackend.Reader.Read(source)).Elements.Single().PropertySets[0].Source).GlobalId;
                 Assert.Contains(ifc.Instances.OfType<IfcPropertySet>(), s => s.GlobalId == originalId);
                 Assert.DoesNotContain(ifc.Instances.OfType<IfcPropertySet>(), s => s.Name == "My_Set");
                 Assert.DoesNotContain(ifc.Instances.OfType<IfcPropertySingleValue>(), p => p.Name == "Text");
@@ -211,7 +220,7 @@ namespace IfcHopper.Tests
             var source = WriteSample();
             var model = IfcBackend.Reader.Read(source);
             _ = model.Project.PropertySets;
-            _ = Storey(model).Elements.Single().PropertySets;
+            _ = TestModel.FirstStorey(model).Elements.Single().PropertySets;
 
             var path = TestFiles.NewPath("unchanged.ifc");
             IfcBackend.Writer.Write(model, path);
@@ -235,14 +244,14 @@ namespace IfcHopper.Tests
             var quantities = new QuantitySet("Qto_ColumnBaseQuantities");
             quantities.Add("Length", 3);
             column.PropertySets.Add(quantities);
-            Storey(model).Elements.Add(column);
+            TestModel.FirstStorey(model).Elements.Add(column);
 
             var path = TestFiles.NewPath("added.ifc");
             IfcBackend.Writer.Write(model, path);
 
             var read = IfcBackend.Reader.Read(path);
             Assert.Equal("Construction", ((PropertySet)read.Project.PropertySets.Single())["Phase"].Value);
-            var readColumn = Storey(read).Elements.Single(e => e.Name == "Column");
+            var readColumn = TestModel.FirstStorey(read).Elements.Single(e => e.Name == "Column");
             Assert.Equal(3.0, ((QuantitySet)readColumn.PropertySets.Single())["Length"].Value, 9);
         }
 
@@ -251,7 +260,7 @@ namespace IfcHopper.Tests
         {
             var source = WriteSample(shareWithSlab: true);
             var model = IfcBackend.Reader.Read(source);
-            var storey = Storey(model);
+            var storey = TestModel.FirstStorey(model);
             var wall = storey.Elements.Single(e => e.Name == "Wall");
             var shared = (PropertySet)wall.PropertySets.Single(s => s.Name == "Shared");
             Assert.Same(shared, storey.Elements.Single(e => e.Name == "Slab").PropertySets.Single(s => s.Name == "Shared"));
@@ -262,7 +271,7 @@ namespace IfcHopper.Tests
             var path = TestFiles.NewPath("shared.ifc");
             IfcBackend.Writer.Write(model, path);
 
-            var read = Storey(IfcBackend.Reader.Read(path)).Elements.ToDictionary(e => e.Name);
+            var read = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.ToDictionary(e => e.Name);
             Assert.Equal("W-2", ((PropertySet)read["Wall"].PropertySets.Single(s => s.Name == "Shared"))["Code"].Value);
             Assert.Equal("S-1", ((PropertySet)read["Slab"].PropertySets.Single(s => s.Name == "Shared"))["Code"].Value);
         }
@@ -334,11 +343,7 @@ namespace IfcHopper.Tests
             return new IfcHopperModel(project);
         }
 
-        private static Element ReadElement(string path) => Storey(IfcBackend.Reader.Read(path)).Elements.Single();
-
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) => parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
-
-        private static Storey Storey(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0];
+        private static Element ReadElement(string path) => TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single();
 
         /// <summary>
         /// A millimetre file: a project with "Project info" and a wall with Pset_WallCommon, My_Set (200 mm width, count, text) and

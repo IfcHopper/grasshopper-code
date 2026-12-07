@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
@@ -18,16 +19,20 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         private readonly double _toMetres;
         private readonly XbimAlignments _alignments = new XbimAlignments();
+        private readonly XbimGeometryReader.FacetCache _mappedFacets = new XbimGeometryReader.FacetCache();
         private readonly XbimMaterials _materials;
         private readonly XbimPropertySets _propertySets;
         private readonly XbimClassifications _classifications = new XbimClassifications();
         private readonly Dictionary<IIfcTypeProduct, ElementType> _types = new Dictionary<IIfcTypeProduct, ElementType>();
 
-        public XbimModelLoader(IModel model)
+        private readonly ISchemaInfo _schema;
+
+        public XbimModelLoader(IModel model, ISchemaInfo schema)
         {
             _toMetres = model.ModelFactors.LengthToMetresConversionFactor;
             var project = model.Instances.FirstOrDefault<IIfcProject>();
-            _propertySets = new XbimPropertySets(_toMetres, project == null ? null : ReadUnits(project));
+            _schema = schema;
+            _propertySets = new XbimPropertySets(_toMetres, project == null ? null : ReadUnits(project), schema);
             _materials = new XbimMaterials(_toMetres, _propertySets);
         }
 
@@ -176,12 +181,12 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private Element LoadElement(IIfcElement entity)
         {
-            var element = Init(entity is IIfcFeatureElementSubtraction ? new Opening(entity.Name, entity.ExpressType.Name) : new Element(entity.Name, entity.ExpressType.Name), entity);
+            var element = Init(entity is IIfcFeatureElementSubtraction ? new Opening(entity.Name, entity.ExpressType.Name, _schema) : new Element(entity.Name, entity.ExpressType.Name, _schema), entity);
             if (element.HasPredefinedType) ReadPredefinedType(element, entity);
             element.LoadOpenings(() => entity.HasOpenings.Select(r => r.RelatedOpeningElement).Where(o => o != null).Select(o => (Opening)LoadElement(o)));
             if (element is Opening opening && entity is IIfcOpeningElement ifcOpening)
                 opening.LoadFills(() => ifcOpening.HasFillings.Select(r => r.RelatedBuildingElement).Where(e => e != null).Select(LoadElement));
-            element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped).Read(entity));
+            element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets).Read(entity));
             element.LoadMaterial(() => _materials.Associated(entity));
             element.Tag = entity.Tag;
             element.LoadAttributes(() => ReadAttributes(entity));
@@ -189,7 +194,7 @@ namespace IfcHopper.Core.Backends.Xbim
             if (typeEntity != null)
             {
                 element.LoadType(() => LoadType(typeEntity));
-                element.LoadTypeTransform(() => new XbimGeometryReader(_toMetres, _alignments, new List<string>()).InstanceTransform(entity, typeEntity));
+                element.LoadTypeTransform(() => new XbimGeometryReader(_toMetres, _alignments, new List<string>(), _mappedFacets).InstanceTransform(entity, typeEntity));
             }
             return LoadChildren(element, entity);
         }
@@ -201,7 +206,7 @@ namespace IfcHopper.Core.Backends.Xbim
         private Dictionary<string, object> ReadAttributes(IPersistEntity entity)
         {
             var attributes = new Dictionary<string, object>();
-            foreach (var info in IfcBackend.Schema.GetAttributes(entity.ExpressType.Name))
+            foreach (var info in _schema.GetAttributes(entity.ExpressType.Name))
             {
                 var value = entity.GetType().GetProperty(info.Name)?.GetValue(entity);
                 if (value is Enum) attributes[info.Name] = value.ToString();
@@ -218,9 +223,9 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             if (_types.TryGetValue(entity, out var converted)) return converted;
 
-            var type = Init(new ElementType(entity.Name, entity.ExpressType.Name), entity);
+            var type = Init(new ElementType(entity.Name, entity.ExpressType.Name, _schema), entity);
             if (type.HasPredefinedType) ReadPredefinedType(type, entity, (entity as IIfcElementType)?.ElementType);
-            type.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped).Read(entity));
+            type.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets).Read(entity));
             type.LoadMaterial(() => _materials.Associated(entity));
             type.Tag = entity.Tag;
             type.LoadAttributes(() => ReadAttributes(entity));
@@ -263,7 +268,11 @@ namespace IfcHopper.Core.Backends.Xbim
             target.Name = entity.Name;
             target.Description = entity.Description;
             target.Source = entity;
-            if (entity is IIfcProduct product) target.Placement = ReadPlacement(product.ObjectPlacement);
+            if (entity is IIfcProduct product)
+            {
+                target.Placement = ReadPlacement(product, out var warning);
+                target.PlacementWarning = warning;
+            }
             if (entity is IIfcObjectDefinition definition)
             {
                 target.LoadPropertySets(() => _propertySets.Read(definition));
@@ -272,18 +281,33 @@ namespace IfcHopper.Core.Backends.Xbim
             return target;
         }
 
-        /// <summary>World placement in metres, or null when the placement is missing or cannot be evaluated (e.g. unsupported alignment curves).</summary>
-        private Placement ReadPlacement(IIfcObjectPlacement placement)
+        /// <summary>World placement in metres, with a diagnostic when the source placement cannot be evaluated.</summary>
+        private Placement ReadPlacement(IIfcProduct product, out string warning)
         {
+            warning = null;
+            var placement = product.ObjectPlacement;
             if (placement == null) return null;
             try
             {
                 var world = _alignments.Resolve(placement);
-                return new Placement(world.Origin.Select(v => v * _toMetres).ToArray(), world.X, world.Z);
+                var origin = world.Origin.Select(v => v * _toMetres).ToArray();
+                if (origin.Concat(world.X).Concat(world.Z).Any(v => double.IsNaN(v) || double.IsInfinity(v)))
+                    throw new InvalidDataException("Non-finite placement coordinates or axes.");
+                return new Placement(origin, world.X, world.Z);
             }
-            catch (Exception)
+            catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
             {
+                warning = $"Cannot resolve placement for {product.ExpressType.Name} '{product.Name}' (#{product.EntityLabel}): {error.Message}";
                 return null;
+            }
+        }
+
+        internal IEnumerable<string> PlacementWarnings(IEnumerable<IIfcProduct> products)
+        {
+            foreach (var product in products)
+            {
+                ReadPlacement(product, out var warning);
+                if (warning != null) yield return warning;
             }
         }
 
@@ -322,9 +346,9 @@ namespace IfcHopper.Core.Backends.Xbim
         private Georeference ReadGeoreferenceSets(IIfcProject project)
         {
             var sets = XbimPropertySets.Definitions(project).OfType<IIfcPropertySet>().ToList();
-            var conversion = sets.FirstOrDefault(s => s.Name == XbimIfcWriter.Builder.MapConversionSet);
+            var conversion = sets.FirstOrDefault(s => s.Name == XbimEntityBuilder.MapConversionSet);
             if (conversion == null) return null;
-            var crs = sets.FirstOrDefault(s => s.Name == XbimIfcWriter.Builder.ProjectedCrsSet);
+            var crs = sets.FirstOrDefault(s => s.Name == XbimEntityBuilder.ProjectedCrsSet);
 
             object Value(IIfcPropertySet set, string name) =>
                 (set?.HasProperties.OfType<IIfcPropertySingleValue>().FirstOrDefault(p => p.Name == name)?.NominalValue as IExpressValueType)?.Value;

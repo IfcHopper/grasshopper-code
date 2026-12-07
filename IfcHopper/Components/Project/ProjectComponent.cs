@@ -10,6 +10,21 @@ namespace IfcHopper.Components
 {
     public class ProjectComponent : CollapsibleComponent
     {
+        private static class Input
+        {
+            public const int Name = 0;
+            public const int Description = 1;
+            public const int Sites = 2;
+            public const int Facilities = 3;
+            public const int Contexts = 4;
+            public const int Units = 5;
+            public const int Georeference = 6;
+            public const int PropertySets = 7;
+            public const int GlobalId = 9;
+        }
+
+        private const int Output = 0;
+
         public ProjectComponent()
           : base("Project", "Project",
               "Creates an IFC project (IfcProject) from sites, or from facilities placed directly under the project.",
@@ -20,19 +35,15 @@ namespace IfcHopper.Components
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             pManager.AddTextParameter("Name", "N", "Project name.", GH_ParamAccess.item, Project.DefaultName);
-            pManager.AddTextParameter("Description", "D", "Project description.", GH_ParamAccess.item);
-            pManager.AddParameter(new SiteParam(), "Sites", "Si", "Sites of the project.", GH_ParamAccess.list);
-            pManager.AddParameter(new FacilityParam(), "Facilities", "F", "Facilities directly under the project, without a site.", GH_ParamAccess.list);
-            pManager.AddParameter(new ContextParam(), "Contexts", "Cx", "Representation contexts. When empty, a default 3D Model context is written.", GH_ParamAccess.list);
-            pManager.AddParameter(new UnitsParam(), "Units", "U", "Units written to the file. Defaults to the Rhino document length unit with m2, m3 and radians.", GH_ParamAccess.item);
-            for (int i = 1; i < 6; i++) pManager[i].Optional = true;
-            pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion to a projected CRS. Empty: not georeferenced.", GH_ParamAccess.item);
-            pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.Description, GH_ParamAccess.list);
+            pManager[pManager.AddTextParameter("Description", "D", "Project description.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddParameter(new SiteParam(), "Sites", "Si", "Sites of the project.", GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddParameter(new FacilityParam(), "Facilities", "F", "Facilities directly under the project, without a site.", GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddParameter(new ContextParam(), "Contexts", "Cx", "Representation contexts. When empty, a default 3D Model context is written.", GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddParameter(new UnitsParam(), "Units", "U", "Units written to the file. Defaults to the Rhino document length unit with m2, m3 and radians.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion to a projected CRS. Empty: not georeferenced.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.Description, GH_ParamAccess.list)].Optional = true;
             ComponentClassifications.RegisterInput(this, ComponentClassifications.Description);
-            pManager[6].Optional = true;
-            pManager[7].Optional = true;
-            pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item);
-            pManager[9].Optional = true;
+            pManager[pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item)].Optional = true;
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -42,37 +53,21 @@ namespace IfcHopper.Components
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
-            string name = null, description = null;
-            var sites = new List<SiteGoo>();
-            var facilities = new List<FacilityGoo>();
-            var contexts = new List<ContextGoo>();
+            string description = null;
             UnitsGoo units = null;
-            if (!DA.GetData(0, ref name)) return;
-            DA.GetData(1, ref description);
-            DA.GetDataList(2, sites);
-            DA.GetDataList(3, facilities);
-            DA.GetDataList(4, contexts);
-            DA.GetData(5, ref units);
+            if (!TryReadName(DA, Input.Name, out string name)) return;
+            DA.GetData(Input.Description, ref description);
+            DA.GetData(Input.Units, ref units);
 
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
-                return;
-            }
-
-            var project = new Project(name.Trim()) { Description = description };
-            project.Sites.AddRange(sites.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            project.Facilities.AddRange(facilities.Where(f => f != null && f.IsValid).Select(f => f.Value));
-            project.Contexts.AddRange(contexts.Where(c => c != null && c.IsValid).Select(c => c.Value));
+            var project = new Project(name) { Description = description };
+            project.Sites.AddRange(ComponentInputs.ValidItems<Site>(DA, Input.Sites));
+            project.Facilities.AddRange(ComponentInputs.ValidItems<Facility>(DA, Input.Facilities));
+            project.Contexts.AddRange(ComponentInputs.ValidItems<RepresentationContext>(DA, Input.Contexts));
             project.Units = units != null && units.IsValid ? units.Value : new Units { Length = UnitsComponent.DocumentLength(this) };
-            var globalId = ComponentGlobalId.Resolve(this, DA, 9);
-            if (globalId == null) return;
-            project.GlobalId = globalId;
             GeoreferenceGoo georeference = null;
-            if (ComponentInputs.TryGetValid(DA, 6, ref georeference)) project.Georeference = georeference.Value;
-            ComponentPropertySets.Apply(this, DA, 7, project);
-            ComponentClassifications.Apply(this, DA, project);
-            DA.SetData(0, new ProjectGoo(project));
+            if (ComponentInputs.TryGetValid(DA, Input.Georeference, ref georeference)) project.Georeference = georeference.Value;
+            if (!ApplyIdentityAndMetadata(DA, project, Input.GlobalId, Input.PropertySets)) return;
+            DA.SetData(Output, new ProjectGoo(project));
         }
 
         protected override Bitmap Icon => Properties.Resources.Project;

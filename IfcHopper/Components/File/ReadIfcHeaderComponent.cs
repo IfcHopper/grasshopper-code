@@ -44,7 +44,7 @@ namespace IfcHopper.Components
             IfcHeader header;
             try
             {
-                header = IfcBackend.Reader.ReadHeader(path);
+                header = PluginBackend.Reader.ReadHeader(path);
             }
             catch (Exception ex)
             {

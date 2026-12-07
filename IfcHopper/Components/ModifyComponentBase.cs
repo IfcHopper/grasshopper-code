@@ -15,7 +15,9 @@ namespace IfcHopper.Components
     /// </summary>
     public abstract class ModifyComponentBase : CollapsibleComponent
     {
-        protected const string ChildListNote = " Connected: replaces the list; objects left out are deleted on write. Unconnected: unchanged."
+        private const int NameInput = 1;
+        private const int DescriptionInput = 2;
+        protected const string ChildListNote = " Connected: replaces the list, including clearing it when empty; objects left out are deleted on write. Unconnected: unchanged."
             + " An empty or invalid item is an error and nothing is replaced.";
 
         protected ModifyComponentBase(string name, string nickname, string description, string subCategory)
@@ -25,15 +27,14 @@ namespace IfcHopper.Components
 
         protected static void RegisterCommonInputs(GH_InputParamManager pManager)
         {
-            pManager.AddTextParameter("Name", "N", "New name. Unconnected: unchanged.", GH_ParamAccess.item);
-            pManager.AddTextParameter("Description", "D", "New description. Unconnected: unchanged.", GH_ParamAccess.item);
+            pManager[pManager.AddTextParameter("Name", "N", "New name. Unconnected: unchanged. Connected but empty: error.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddTextParameter("Description", "D", "New description. Unconnected: unchanged. Connected but empty or blank: removes the description.", GH_ParamAccess.item)].Optional = true;
         }
 
         /// <summary>Applies Name and Description from inputs 1 and 2. Returns false (with an error) for an empty name.</summary>
         protected bool ApplyCommon(IGH_DataAccess DA, ModelObject obj)
         {
-            string name = null, description = null;
-            if (DA.GetData(1, ref name))
+            if (ComponentInputs.TryReadChange(this, DA, NameInput, out string name))
             {
                 if (string.IsNullOrWhiteSpace(name))
                 {
@@ -42,23 +43,23 @@ namespace IfcHopper.Components
                 }
                 obj.Name = name.Trim();
             }
-            if (DA.GetData(2, ref description)) obj.Description = description;
+            if (ComponentInputs.TryReadChange(this, DA, DescriptionInput, out string description))
+                obj.Description = string.IsNullOrWhiteSpace(description) ? null : description;
             return true;
         }
 
         protected void ApplyType(IGH_DataAccess DA, int index, TypedModelObject obj)
         {
-            string type = null;
-            if (!DA.GetData(index, ref type)) return;
+            if (!ComponentInputs.TryReadChange(this, DA, index, out string type)) return;
             if (!obj.HasPredefinedType)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "This object has no predefined type; Type is ignored.");
             else if (!obj.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
         }
 
-        protected static void ApplyPlacement(IGH_DataAccess DA, int index, ModelObject obj)
+        protected void ApplyPlacement(IGH_DataAccess DA, int index, ModelObject obj)
         {
-            var placement = ComponentPlacement.Read(DA, index);
+            var placement = ComponentPlacement.Read(this, DA, index);
             if (placement != null) obj.Placement = placement;
         }
 
@@ -99,11 +100,39 @@ namespace IfcHopper.Components
         protected bool ReplaceList<TModel>(IGH_DataAccess DA, int index, IList<TModel> target) where TModel : class
         {
             if (!ComponentInputs.IsSupplied(Params.Input[index])) return false;
-            var items = new List<IfcHopperGoo<TModel>>();
-            DA.GetDataList(index, items);
+            var items = ComponentInputs.ValidItems<TModel>(DA, index);
             target.Clear();
-            foreach (var item in items.Where(i => i != null && i.IsValid)) target.Add(item.Value);
+            foreach (var item in items) target.Add(item);
             return true;
         }
+    }
+
+    /// <summary>Copies and publishes edited spatial objects while sharing the common metadata workflow.</summary>
+    public abstract class ModifyComponentBase<TModel, TGoo> : ModifyComponentBase
+        where TModel : ModelObject
+        where TGoo : IfcHopperGoo<TModel>, new()
+    {
+        private const int ObjectInput = 0;
+        private const int ObjectOutput = 0;
+
+        protected ModifyComponentBase(string name, string nickname, string description, string subCategory)
+            : base(name, nickname, description, subCategory) { }
+
+        protected sealed override void SolveInstance(IGH_DataAccess DA)
+        {
+            TGoo goo = null;
+            if (!ComponentInputs.TryGetValid(DA, ObjectInput, ref goo)) return;
+            var copy = (TModel)goo.Value.Copy();
+            if (!ApplyCommon(DA, copy) || !Edit(DA, copy)) return;
+
+            var propertySetsIndex = Params.IndexOfInputParam(ComponentPropertySets.Name);
+            if (propertySetsIndex >= 0) ComponentPropertySets.Apply(this, DA, propertySetsIndex, copy);
+            ComponentClassifications.Apply(this, DA, copy);
+            var placementIndex = Params.IndexOfInputParam(ComponentPlacement.Name);
+            if (placementIndex >= 0) ApplyPlacement(DA, placementIndex, copy);
+            DA.SetData(ObjectOutput, new TGoo { Value = copy });
+        }
+
+        protected abstract bool Edit(IGH_DataAccess DA, TModel copy);
     }
 }

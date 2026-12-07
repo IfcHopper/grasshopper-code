@@ -13,6 +13,26 @@ namespace IfcHopper.Components
 {
     public class ObjectComponent : CollapsibleComponent
     {
+        private static class Input
+        {
+            public const int Class = 0;
+            public const int Name = 1;
+            public const int Description = 2;
+            public const int Type = 3;
+            public const int Geometry = 4;
+            public const int Colour = 5;
+            public const int Parts = 6;
+            public const int Openings = 7;
+            public const int Material = 8;
+            public const int PropertySets = 9;
+            public const int ElementType = 11;
+            public const int Placement = 12;
+            public const int GlobalId = 13;
+            public const int Tag = 14;
+        }
+
+        private const int Output = 0;
+
         public ObjectComponent()
           : base("Object", "Object",
               "Creates an IFC element (any instantiable IfcElement subclass, e.g. IfcWall). Connect it to a storey or facility part.",
@@ -30,22 +50,21 @@ namespace IfcHopper.Components
         {
             pManager.AddTextParameter("Class", "C", "IFC element class, e.g. IfcWall, IfcSlab, IfcColumn, IfcBeam.", GH_ParamAccess.item, Element.DefaultIfcClass);
             pManager.AddTextParameter("Name", "N", "Object name.", GH_ParamAccess.item, Element.DefaultName);
-            pManager.AddTextParameter("Description", "D", "Object description.", GH_ParamAccess.item);
-            pManager.AddTextParameter("Type", "T", "Predefined type of the class (e.g. SOLIDWALL for IfcWall). Other values are written as USERDEFINED with the value as object type.", GH_ParamAccess.item);
-            pManager.AddGeometryParameter(ComponentGeometry.Name, ComponentGeometry.NickName, ComponentGeometry.Description, GH_ParamAccess.list);
-            pManager.AddColourParameter(ComponentGeometry.ColourName, ComponentGeometry.ColourNickName, ComponentGeometry.ColourDescription, GH_ParamAccess.item);
-            pManager.AddParameter(new ElementParam(), "Parts", "P", "Elements this object is made of (IfcRelAggregates), e.g. the members of an IfcElementAssembly.", GH_ParamAccess.list);
-            pManager.AddParameter(new ElementParam(), ComponentOpenings.Name, ComponentOpenings.NickName, ComponentOpenings.Description, GH_ParamAccess.list);
-            pManager.AddParameter(new MaterialParam(), ComponentMaterial.Name, ComponentMaterial.NickName, ComponentMaterial.Description, GH_ParamAccess.item);
-            pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.Description, GH_ParamAccess.list);
+            pManager[pManager.AddTextParameter("Description", "D", "Object description.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddTextParameter("Type", "T", "Predefined type of the class (e.g. SOLIDWALL for IfcWall). Other values are written as USERDEFINED with the value as object type.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddGeometryParameter(ComponentGeometry.Name, ComponentGeometry.NickName, ComponentGeometry.Description, GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddColourParameter(ComponentGeometry.ColourName, ComponentGeometry.ColourNickName, ComponentGeometry.ColourDescription, GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddParameter(new ElementParam(), "Parts", "P", "Elements this object is made of (IfcRelAggregates), e.g. the members of an IfcElementAssembly.", GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddParameter(new ElementParam(), ComponentOpenings.Name, ComponentOpenings.NickName, ComponentOpenings.Description, GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddParameter(new MaterialParam(), ComponentMaterial.Name, ComponentMaterial.NickName, ComponentMaterial.Description, GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.Description, GH_ParamAccess.list)].Optional = true;
             ComponentClassifications.RegisterInput(this, ComponentClassifications.Description);
-            pManager.AddParameter(new ElementTypeParam(), "Element Type", "ET",
+            pManager[pManager.AddParameter(new ElementTypeParam(), "Element Type", "ET",
                 "Type of the object (IfcRelDefinesByType). Without geometry the object is an instance of the type at its placement (IfcMappedItem); " +
                 "with geometry it keeps its own. A single block instance as geometry makes the object an instance of the block's type instead. " +
-                "Sets the class when Class is not given.", GH_ParamAccess.item);
+                "Sets the class when Class is not given.", GH_ParamAccess.item)].Optional = true;
             ComponentPlacement.RegisterInput(this, ComponentPlacement.Description + " For a block instance, empty means the block's insertion plane.");
-            pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item);
-            for (int i = 2; i < 14; i++) pManager[i].Optional = true;
+            pManager[pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item)].Optional = true;
             ComponentAttributes.RegisterInputs(this, false);
         }
 
@@ -66,19 +85,19 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             string className = null, name = null, description = null, type = null;
-            if (!DA.GetData(0, ref className)) return;
-            if (!DA.GetData(1, ref name)) return;
-            DA.GetData(2, ref description);
-            DA.GetData(3, ref type);
+            if (!DA.GetData(Input.Class, ref className)) return;
+            if (!DA.GetData(Input.Name, ref name)) return;
+            DA.GetData(Input.Description, ref description);
+            DA.GetData(Input.Type, ref type);
 
             ElementTypeGoo typeGoo = null;
-            var elementType = ComponentInputs.TryGetValid(DA, 11, ref typeGoo) ? typeGoo.Value : null;
+            var elementType = ComponentInputs.TryGetValid(DA, Input.ElementType, ref typeGoo) ? typeGoo.Value : null;
             // Class has a default value (persistent data), so ComponentInputs.IsSupplied cannot tell it from a user value;
             // an unwired Class still holding the default lets the type choose the class.
-            if (elementType != null && Params.Input[0].SourceCount == 0 && className == Element.DefaultIfcClass)
-                className = IfcBackend.Schema.ElementClassOf(elementType.IfcClass) ?? className;
+            if (elementType != null && Params.Input[Input.Class].SourceCount == 0 && className == Element.DefaultIfcClass)
+                className = PluginBackend.Schema.ElementClassOf(elementType.IfcClass) ?? className;
 
-            var ifcClass = IfcBackend.Schema.FindElementClass(className);
+            var ifcClass = PluginBackend.Schema.FindElementClass(className);
             if (ifcClass == null)
             {
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"'{className}' is not an instantiable IFC element class (e.g. IfcWall, IfcSlab, IfcColumn).");
@@ -90,7 +109,7 @@ namespace IfcHopper.Components
                 return;
             }
 
-            var element = new Element(name.Trim(), ifcClass) { Description = description };
+            var element = new Element(name.Trim(), ifcClass, PluginBackend.Schema) { Description = description };
             if (!string.IsNullOrWhiteSpace(type))
             {
                 if (!element.HasPredefinedType)
@@ -100,21 +119,22 @@ namespace IfcHopper.Components
                         $"'{type}' is not a predefined type of {ifcClass} ({string.Join(", ", element.PredefinedTypes)}); written as USERDEFINED.");
             }
 
-            var globalId = ComponentGlobalId.Resolve(this, DA, 13);
+            var globalId = ComponentGlobalId.Resolve(this, DA, Input.GlobalId);
             if (globalId == null) return;
             element.GlobalId = globalId;
-            element.Placement = ComponentPlacement.Read(DA, 12);
-            var colour = ComponentGeometry.ReadColour(DA, 5);
+            element.Placement = ComponentPlacement.Read(this, DA, Input.Placement);
+            var colour = ComponentGeometry.ReadColour(DA, Input.Colour);
             var geometry = new List<IGH_GeometricGoo>();
-            DA.GetDataList(4, geometry);
+            var units = DocumentUnits.For(this);
+            DA.GetDataList(Input.Geometry, geometry);
             geometry.RemoveAll(g => g == null);
 
-            if (elementType == null && geometry.Count == 1 && geometry[0] is GH_InstanceReference instance && DocumentBlocks.Find(instance) is InstanceDefinition block)
+            if (elementType == null && geometry.Count == 1 && geometry[0] is GH_InstanceReference instance && DocumentBlocks.Find(instance, units) is InstanceDefinition block)
             {
-                var typeClass = IfcBackend.Schema.TypeClassOf(ifcClass) ?? "IfcBuildingElementProxyType";
+                var typeClass = PluginBackend.Schema.TypeClassOf(ifcClass) ?? "IfcBuildingElementProxyType";
                 if (!_blockTypes.TryGetValue((block.Id, typeClass), out elementType))
-                    _blockTypes[(block.Id, typeClass)] = elementType = DocumentBlocks.TypeOf(block, typeClass);
-                var transform = DocumentBlocks.ToAffine(instance.Value.Xform);
+                    _blockTypes[(block.Id, typeClass)] = elementType = DocumentBlocks.TypeOf(block, typeClass, units);
+                var transform = DocumentBlocks.ToAffine(instance.Value.Xform, units);
                 element.Placement = element.Placement ?? DocumentBlocks.PlacementOf(transform);
                 element.PlaceType(elementType, transform);
                 if (colour != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Colour is ignored for block instances: colour the block's objects instead.");
@@ -130,14 +150,14 @@ namespace IfcHopper.Components
                 }
             }
             var parts = new List<ElementGoo>();
-            DA.GetDataList(6, parts);
+            DA.GetDataList(Input.Parts, parts);
             element.Parts.AddRange(parts.Where(p => p != null && p.IsValid).Select(p => p.Value));
-            element.Openings.AddRange(ComponentOpenings.Read(this, DA, 7));
-            ComponentMaterial.Apply(DA, 8, element.SetMaterial);
-            ComponentPropertySets.Apply(this, DA, 9, element);
+            element.Openings.AddRange(ComponentOpenings.Read(this, DA, Input.Openings));
+            ComponentMaterial.Apply(DA, Input.Material, element.SetMaterial);
+            ComponentPropertySets.Apply(this, DA, Input.PropertySets, element);
             ComponentClassifications.Apply(this, DA, element);
-            if (!ComponentAttributes.Apply(this, DA, 14, element.IfcClass, t => element.Tag = t, element.Attributes)) return;
-            DA.SetData(0, new ElementGoo(element));
+            if (!ComponentAttributes.Apply(this, DA, Input.Tag, element.IfcClass, t => element.Tag = t, element.Attributes)) return;
+            DA.SetData(Output, new ElementGoo(element));
         }
 
         protected override Bitmap Icon => Properties.Resources.Element;

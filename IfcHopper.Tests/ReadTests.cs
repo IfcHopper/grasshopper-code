@@ -11,6 +11,22 @@ namespace IfcHopper.Tests
     public class ReadTests
     {
         [Fact]
+        public void ReadHeader_DecodesProjectNameAndReadModelKeepsItsSchema()
+        {
+            var path = TestFiles.NewPath();
+            const string projectName = "L'edificio, città";
+            IfcBackend.Writer.Write(new IfcHopperModel(new Project(projectName)), path, IfcSchema.Ifc4);
+            var header = IfcBackend.Reader.ReadHeader(path);
+            Assert.Equal(projectName, header.ProjectName);
+            var read = IfcBackend.Reader.Read(path);
+
+            IfcBackend.Writer.Write(new IfcHopperModel(new Project("Replacement")), path, IfcSchema.Ifc2x3);
+            Assert.NotEqual(header.Schemas[0], IfcBackend.Reader.ReadHeader(path).Schemas[0]);
+            Assert.Equal(header.Schemas, read.SourceSchemas);
+            Assert.Equal(projectName, read.Project.Name);
+        }
+
+        [Fact]
         public void Read_MissingFileThrows()
         {
             Assert.Throws<FileNotFoundException>(() => IfcBackend.Reader.Read(TestFiles.NewPath("missing.ifc")));

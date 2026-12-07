@@ -26,7 +26,7 @@ namespace SampleBuilder
         /// Prepares the (new, empty, metre) Rhino document the sample is solved with, e.g. adds block definitions. Returns true when the document
         /// must be saved next to the definition as "NN Title.3dm", for users to open before the definition.
         /// </summary>
-        public virtual bool PrepareRhino(Rhino.RhinoDoc doc) => false;
+        public virtual bool PrepareRhino(Rhino.RhinoDoc doc, string outputDirectory) => false;
         /// <summary>Builds the definition below the title (from y = <see cref="Top"/>).</summary>
         protected abstract void BuildBody(Canvas canvas);
 

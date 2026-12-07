@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class SiteParam : GH_Param<SiteGoo>
+    public class SiteParam : IfcParam<SiteGoo>
     {
         public SiteParam()
-          : base("Site", "Si", "IfcHopper site.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Site", "Si", "IfcHopper site.", GH_Exposure.primary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override Bitmap Icon => Properties.Resources.SiteParam;
 

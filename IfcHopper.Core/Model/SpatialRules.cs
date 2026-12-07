@@ -8,8 +8,12 @@ namespace IfcHopper.Core.Model
     /// </summary>
     public static class SpatialRules
     {
+        /// <summary>Checks whether the parent can contain or aggregate the child. Openings belong to their host's voids.</summary>
         public static bool Accepts(ModelObject parent, ModelObject child)
         {
+            // IFC 4.3 IfcFeatureElementSubtraction connects the opening to its host via IfcRelVoidsElement.
+            if (child is Opening) return false;
+
             switch (parent)
             {
                 case Project _:
@@ -37,7 +41,9 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Null when <paramref name="parent"/> accepts <paramref name="child"/>, otherwise the reason.</summary>
         public static string Check(ModelObject parent, ModelObject child) =>
-            Accepts(parent, child) ? null : $"{IfcClassOf(child)} '{child.Name}' cannot be a child of {IfcClassOf(parent)} '{parent.Name}'.";
+            Accepts(parent, child) ? null : child is Opening
+                ? $"Attach opening '{child.Name}' to the element it voids using the host's Openings input."
+                : $"{IfcClassOf(child)} '{child.Name}' cannot be a child of {IfcClassOf(parent)} '{parent.Name}'.";
 
         /// <summary>IFC entity name of an object, e.g. "IfcBridgePart".</summary>
         public static string IfcClassOf(ModelObject obj)

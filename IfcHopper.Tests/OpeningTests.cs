@@ -21,7 +21,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void Openings_AreReadWithTheElementTheyVoidAndTheirFills()
         {
-            var storey = Storey(IfcBackend.Reader.Read(WriteOpeningSample()));
+            var storey = TestModel.FirstStorey(IfcBackend.Reader.Read(WriteOpeningSample()));
 
             Assert.Equal(new[] { "Wall", "Door" }, storey.Elements.Select(e => e.Name));
             var wall = storey.Elements[0];
@@ -43,11 +43,27 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void ApplyEdits_ReachesOpeningThroughItsHost()
+        {
+            var model = IfcBackend.Reader.Read(WriteOpeningSample());
+            var opening = Assert.Single(TestModel.FirstStorey(model).Elements[0].Openings);
+            var edit = (Opening)opening.Copy();
+            edit.Name = "Edited void";
+
+            var result = ModelEdits.Apply(model, new[] { edit }, out var notFound);
+            Assert.Empty(notFound);
+            Assert.Equal("Hole", Assert.Single(TestModel.FirstStorey(model).Elements[0].Openings).Name);
+            var path = TestFiles.NewPath("edited-opening.ifc");
+            IfcBackend.Writer.Write(result, path);
+            Assert.Equal("Edited void", Assert.Single(TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements[0].Openings).Name);
+        }
+
+        [Fact]
         public void UnchangedHosts_AreWrittenBackWithTheirOpenings()
         {
             var source = WriteOpeningSample();
             var model = IfcBackend.Reader.Read(source);
-            var wall = (Element)Storey(model).Elements[0].Copy();
+            var wall = (Element)TestModel.FirstStorey(model).Elements[0].Copy();
             wall.Name = "Renamed wall";
             _ = wall.Openings[0].Fills;
             var path = TestFiles.NewPath("edited.ifc");
@@ -84,7 +100,7 @@ namespace IfcHopper.Tests
                 Assert.Equal(1000.0, (double)((IIfcAxis2Placement3D)local.RelativePlacement).Location.Coordinates[0].Value, 6);
             }
 
-            var wall = Storey(IfcBackend.Reader.Read(path)).Elements.Single(e => e.Name == "Wall");
+            var wall = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single(e => e.Name == "Wall");
             var read = Assert.Single(wall.Openings);
             Assert.Equal(("Hole", "RECESS"), (read.Name, read.PredefinedType ?? read.ObjectType));
             Assert.Equal(2.0, read.Placement.Origin[0], 9);
@@ -99,7 +115,7 @@ namespace IfcHopper.Tests
             var path = TestFiles.NewPath("ifc2x3.ifc");
             IfcBackend.Writer.Write(IfcBackend.Reader.Read(WriteOpeningSample()), path, IfcSchema.Ifc2x3);
 
-            var wall = Storey(IfcBackend.Reader.Read(path)).Elements.Single(e => e.Name == "Wall");
+            var wall = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single(e => e.Name == "Wall");
             Assert.Equal("Door", Assert.Single(Assert.Single(wall.Openings).Fills).Name);
         }
 
@@ -107,7 +123,7 @@ namespace IfcHopper.Tests
         public void FillsOutsideTheModel_AreLeftOutWithAWarning()
         {
             var model = NewOpeningModel();
-            var storey = Storey(model);
+            var storey = TestModel.FirstStorey(model);
             storey.Elements.RemoveAll(e => e.Name == "Door");
             var path = TestFiles.NewPath();
 
@@ -121,7 +137,7 @@ namespace IfcHopper.Tests
         public void NewElementsWithOpenings_AreAddedInPlace()
         {
             var model = IfcBackend.Reader.Read(WriteOpeningSample());
-            var storey = (Storey)Storey(model).Copy();
+            var storey = (Storey)TestModel.FirstStorey(model).Copy();
             var wall = new Element("New wall", "IfcWall") { GlobalId = GlobalIds.New() };
             wall.Geometry.Add(GeometryTests.Cube());
             var opening = new Opening("New hole");
@@ -133,7 +149,7 @@ namespace IfcHopper.Tests
 
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new[] { storey }, out _), path);
 
-            var read = Storey(IfcBackend.Reader.Read(path)).Elements.ToDictionary(e => e.Name);
+            var read = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.ToDictionary(e => e.Name);
             Assert.Equal("Door", Assert.Single(Assert.Single(read["New wall"].Openings).Fills).Name);
             Assert.Equal("Door", Assert.Single(Assert.Single(read["Wall"].Openings).Fills).Name);
         }
@@ -143,7 +159,7 @@ namespace IfcHopper.Tests
         {
             var source = WriteOpeningSample();
             var model = IfcBackend.Reader.Read(source);
-            var wall = (Element)Storey(model).Elements[0].Copy();
+            var wall = (Element)TestModel.FirstStorey(model).Elements[0].Copy();
             var edited = (Opening)wall.Openings[0].Copy();
             edited.Name = "Wider hole";
             edited.ReplaceGeometry(new[] { GeometryTests.Cube().Transform(p => new[] { p[0] * 2, p[1], p[2] }) });
@@ -151,14 +167,14 @@ namespace IfcHopper.Tests
             var added = new Opening("Window hole");
             added.SetType("RECESS");
             added.Geometry.Add(GeometryTests.Cube());
-            added.Fills.Add(Storey(model).Elements[1]);
+            added.Fills.Add(TestModel.FirstStorey(model).Elements[1]);
             wall.Openings.Clear();
             wall.Openings.AddRange(new[] { edited, added });
             var path = TestFiles.NewPath("edited.ifc");
 
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new[] { wall }, out _), path);
 
-            var openings = Storey(IfcBackend.Reader.Read(path)).Elements[0].Openings.ToDictionary(o => o.Name);
+            var openings = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements[0].Openings.ToDictionary(o => o.Name);
             Assert.Equal(new[] { "Wider hole", "Window hole" }, openings.Keys);
             Assert.Equal(edited.GlobalId, openings["Wider hole"].GlobalId);
             Assert.Empty(openings["Wider hole"].Fills);
@@ -172,12 +188,12 @@ namespace IfcHopper.Tests
         public void RemovedOpeningsAndDeletedHosts_LeaveNoRelationships()
         {
             var model = IfcBackend.Reader.Read(WriteOpeningSample());
-            var wall = (Element)Storey(model).Elements[0].Copy();
+            var wall = (Element)TestModel.FirstStorey(model).Elements[0].Copy();
             wall.Openings.Clear();
             var removed = TestFiles.NewPath("removed.ifc");
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new[] { wall }, out _), removed);
 
-            var storey = (Storey)Storey(model).Copy();
+            var storey = (Storey)TestModel.FirstStorey(model).Copy();
             storey.Elements.RemoveAt(0);
             var deleted = TestFiles.NewPath("deleted.ifc");
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new[] { storey }, out _), deleted);
@@ -205,7 +221,7 @@ namespace IfcHopper.Tests
                 IfcBackend.Writer.Write(NewOpeningModel(), source);
             }
             var model = IfcBackend.Reader.Read(source);
-            var wall = (Element)Storey(model).Elements.Single(e => e.Name == "Wall").Copy();
+            var wall = (Element)TestModel.FirstStorey(model).Elements.Single(e => e.Name == "Wall").Copy();
             var from = wall.Placement;
             var oldOrigin = wall.Openings[0].Placement.Origin;
             wall.Placement = Placement.Translation(from.Origin[0], from.Origin[1] + 3, from.Origin[2]);
@@ -215,14 +231,9 @@ namespace IfcHopper.Tests
 
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new[] { wall }, out _), path);
 
-            var opening = Storey(IfcBackend.Reader.Read(path)).Elements.Single(e => e.Name == "Wall").Openings.Single();
+            var opening = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single(e => e.Name == "Wall").Openings.Single();
             Assert.Equal(new[] { oldOrigin[0], oldOrigin[1] + 3, oldOrigin[2] }, opening.Placement.Origin.Select(v => System.Math.Round(v, 6)));
         }
-
-        private static System.Collections.Generic.IEnumerable<ModelObject> Descendants(ModelObject parent) =>
-            parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
-
-        private static Storey Storey(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0];
 
         /// <summary>
         /// A millimetre model with Wall at x = 1 m voided by Hole (a recess at x = 2 m with a property set), which Door fills; Wall and Door are

@@ -54,7 +54,7 @@ namespace IfcHopper.Components
             DA.SetData(4, element.HasPredefinedType ? TypeOf(element) : element.ObjectType);
             // Shared with previews of the same element and reused across solves (#55); output copies, so downstream
             // components cannot change the cached meshes.
-            var cut = CutBodies.Get(element);
+            var cut = CutBodies.Get(element, DocumentUnits.For(this));
             var body = cut.Body;
             if (cut.Failed) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Some openings could not be subtracted; those meshes are uncut.");
             DA.SetDataList(5, body.Select(b => b.Mesh.DuplicateMesh()));
@@ -67,7 +67,7 @@ namespace IfcHopper.Components
             ComponentClassifications.SetOutput(this, DA, element);
             if (element.Type != null) DA.SetData(13, new ElementTypeGoo(element.Type));
             SetPlacement(DA, 14, element);
-            ComponentAttributes.SetOutputs(DA, 15, element.Tag, element.Attributes, element.IfcClass);
+            ComponentAttributes.SetOutputs(this, DA, 15, element.Tag, element.Attributes, element.IfcClass);
 
             if (element.SkippedGeometry.Count > 0)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Geometry not converted: " +

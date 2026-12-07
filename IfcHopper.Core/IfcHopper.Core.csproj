@@ -7,11 +7,6 @@
     <RootNamespace>IfcHopper.Core</RootNamespace>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
-    <!-- Keep the language level of the net8.0 build so both targets compile the same source. -->
-    <LangVersion>12.0</LangVersion>
-  </PropertyGroup>
-
   <ItemGroup>
     <PackageReference Include="Xbim.Essentials" Version="6.1.605" />
   </ItemGroup>

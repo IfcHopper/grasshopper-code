@@ -1,12 +1,15 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.Model;
 using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
+using static IfcHopper.Core.Geometry.Vector3;
+using static IfcHopper.Core.Geometry.ProfileOutlines;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -14,10 +17,9 @@ namespace IfcHopper.Core.Backends.Xbim
     /// Facets the Body representation of a product into world meshes (metres): face sets, faceted Breps and surface models,
     /// extruded area solids, half space clippings and mapped items. Other items are listed as skipped, by IFC class.
     /// </summary>
-    internal class XbimGeometryReader
+    internal partial class XbimGeometryReader
     {
         private const string BodyIdentifier = "Body";
-        private const int CircleSegments = 24;
 
         /// <summary>Representation types of 3D bodies, used when a file does not label its representations.</summary>
         private static readonly HashSet<string> SolidTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -31,12 +33,15 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly double _toMetres;
         private readonly XbimAlignments _alignments;
         private readonly ICollection<string> _skipped;
+        private readonly FacetCache _mappedFacets;
+        private readonly HashSet<IIfcMappedItem> _mapping = new HashSet<IIfcMappedItem>();
 
-        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped)
+        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets)
         {
             _toMetres = toMetres;
             _alignments = alignments;
             _skipped = skipped;
+            _mappedFacets = mappedFacets;
         }
 
         public List<MeshGeometry> Read(IIfcProduct product)
@@ -70,7 +75,7 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var meshes = new List<MeshGeometry>();
             foreach (var map in BodyMaps(type))
-                foreach (var item in map.MappedRepresentation.Items) AddItem(item, Axis(map.MappingOrigin), null, meshes);
+                foreach (var item in map.MappedRepresentation.Items) AddItem(item, Axis(map.MappingOrigin), null, meshes, isMappedSource: true);
             return meshes;
         }
 
@@ -144,20 +149,25 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Adds the meshes of an item; its own style wins over <paramref name="inherited"/> (the style of an enclosing mapped item).</summary>
-        private void AddItem(IIfcRepresentationItem item, Affine transform, Colour inherited, List<MeshGeometry> meshes)
+        private void AddItem(IIfcRepresentationItem item, Affine transform, Colour inherited, List<MeshGeometry> meshes, bool isMappedSource = false)
         {
             try
             {
                 var colour = StyleColour(item) ?? inherited;
                 if (item is IIfcMappedItem mapped)
                 {
-                    var source = mapped.MappingSource;
-                    var mappedTransform = transform.Compose(Operator(mapped.MappingTarget)).Compose(Axis(source.MappingOrigin));
-                    foreach (var inner in source.MappedRepresentation.Items) AddItem(inner, mappedTransform, colour, meshes);
+                    if (!_mapping.Add(mapped)) throw new InvalidDataException("Cyclic representation map.");
+                    try
+                    {
+                        var source = mapped.MappingSource;
+                        var mappedTransform = transform.Compose(Operator(mapped.MappingTarget)).Compose(Axis(source.MappingOrigin));
+                        foreach (var inner in source.MappedRepresentation.Items) AddItem(inner, mappedTransform, colour, meshes, isMappedSource: true);
+                    }
+                    finally { _mapping.Remove(mapped); }
                     return;
                 }
 
-                var mesh = Facet(item);
+                var mesh = isMappedSource ? _mappedFacets.Get(item, Facet) : Facet(item);
                 if (mesh.Faces.Count > 0) meshes.Add(ToWorld(mesh, transform).WithColour(colour));
             }
             catch (NotSupportedException e)
@@ -167,6 +177,24 @@ namespace IfcHopper.Core.Backends.Xbim
             catch (Exception)
             {
                 _skipped.Add($"{item.ExpressType.Name} (invalid)");
+            }
+        }
+
+        /// <summary>
+        /// Facets shared by mapped occurrences and type geometry within one read object graph, keyed by source item label.
+        /// Only mapped source items are retained. The loader owns this cache, and uses it on the model's owning thread.
+        /// Local meshes are immutable to readers. Occurrence transforms and inherited styles apply to independent world meshes.
+        /// </summary>
+        internal sealed class FacetCache
+        {
+            private readonly Dictionary<int, LocalMesh> _facets = new Dictionary<int, LocalMesh>();
+            internal int Computations { get; private set; }
+
+            internal LocalMesh Get(IIfcRepresentationItem item, Func<IIfcRepresentationItem, LocalMesh> facet)
+            {
+                if (_facets.TryGetValue(item.EntityLabel, out var cached)) return cached;
+                Computations++;
+                return _facets[item.EntityLabel] = facet(item);
             }
         }
 
@@ -198,103 +226,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var solid = Facet(first);
             if (solid.Closed && new MeshGeometry(solid.Vertices, solid.Faces, true).SignedVolume() < 0) solid.Faces.ForEach(Array.Reverse);
             var position = Axis(plane.Position);
-            return Clip(solid, position.Origin, halfSpace.AgreementFlag ? position.Z : Scale(position.Z, -1));
-        }
-
-        /// <summary>
-        /// The part of a mesh behind a plane (signed distance along <paramref name="normal"/> at most zero). Faces across the plane are
-        /// triangulated and cut; on closed meshes the cut edges are chained into loops and capped, facing along <paramref name="normal"/>.
-        /// </summary>
-        private static LocalMesh Clip(LocalMesh mesh, double[] origin, double[] normal)
-        {
-            var result = new LocalMesh { Closed = mesh.Closed };
-            if (mesh.Vertices.Count == 0) return result;
-            var extent = Enumerable.Range(0, 3).Max(k => mesh.Vertices.Max(v => v[k]) - mesh.Vertices.Min(v => v[k]));
-            var distance = mesh.Vertices.Select(v => Dot(Subtract(v, origin), normal)).Select(d => Math.Abs(d) <= 1e-9 * extent ? 0 : d).ToList();
-
-            // Cut edges run from where a face enters the kept side to where it leaves it: the reverse of the kept face's edge, as the cap needs.
-            var cuts = new List<(double[] Entry, double[] Exit)>();
-            foreach (var face in mesh.Faces)
-            {
-                if (face.All(i => distance[i] <= 0)) result.Faces.Add(result.AddLoop(face.Select(i => mesh.Vertices[i])).ToArray());
-                if (face.All(i => distance[i] <= 0) || face.All(i => distance[i] > 0)) continue;
-
-                var triangles = face.Length == 3 ? new List<int[]> { new[] { 0, 1, 2 } } : Triangulator.Triangulate(face.Select(i => mesh.Vertices[i]).ToList());
-                foreach (var t in triangles)
-                {
-                    var points = new List<double[]>();
-                    double[] entry = null, exit = null;
-                    for (int k = 0; k < 3; k++)
-                    {
-                        int a = face[t[k]], b = face[t[(k + 1) % 3]];
-                        if (distance[a] <= 0) points.Add(mesh.Vertices[a]);
-                        if ((distance[a] <= 0) == (distance[b] <= 0)) continue;
-                        var x = distance[a] == 0 ? mesh.Vertices[a] : distance[b] == 0 ? mesh.Vertices[b]
-                            : Add(mesh.Vertices[a], Scale(Subtract(mesh.Vertices[b], mesh.Vertices[a]), distance[a] / (distance[a] - distance[b])));
-                        points.Add(x);
-                        if (distance[a] <= 0) exit = x;
-                        else entry = x;
-                    }
-                    var polygon = points.Where((p, k) => !Same(p, points[(k + 1) % points.Count])).ToList();
-                    if (polygon.Count >= 3) result.Faces.Add(result.AddLoop(polygon).ToArray());
-                    if (entry != null && exit != null && !Same(entry, exit)) cuts.Add((entry, exit));
-                }
-            }
-
-            if (mesh.Closed) Cap(result, cuts, normal, 1e-6 * extent);
-            return result;
-        }
-
-        /// <summary>Chains cut edges into loops and fills them facing along <paramref name="normal"/>; clockwise loops become holes of the smallest loop around them.</summary>
-        private static void Cap(LocalMesh mesh, List<(double[] Entry, double[] Exit)> cuts, double[] normal, double tolerance)
-        {
-            var loops = new List<List<double[]>>();
-            while (cuts.Count > 0)
-            {
-                var loop = new List<double[]> { cuts[cuts.Count - 1].Entry };
-                var end = cuts[cuts.Count - 1].Exit;
-                cuts.RemoveAt(cuts.Count - 1);
-                while (loop != null && Distance(end, loop[0]) > tolerance)
-                {
-                    var next = cuts.FindIndex(c => Distance(c.Entry, end) <= tolerance);
-                    if (next < 0) loop = null;
-                    else
-                    {
-                        loop.Add(cuts[next].Entry);
-                        end = cuts[next].Exit;
-                        cuts.RemoveAt(next);
-                    }
-                }
-                if (loop != null && loop.Count >= 3) loops.Add(loop);
-            }
-
-            var u = Normalize(Cross(normal, Math.Abs(normal[2]) < 0.9 ? new[] { 0.0, 0, 1 } : new[] { 1.0, 0, 0 }));
-            var v = Cross(normal, u);
-            var flat = loops.Select(l => l.Select(p => new[] { Dot(p, u), Dot(p, v), 0.0 }).ToList()).ToList();
-            var areas = flat.Select(Area).ToList();
-            var holes = loops.Select(_ => new List<List<int>>()).ToList();
-            for (int j = 0; j < loops.Count; j++)
-            {
-                if (areas[j] >= 0) continue;
-                var owner = -1;
-                for (int i = 0; i < loops.Count; i++)
-                    if (areas[i] > 0 && (owner < 0 || areas[i] < areas[owner]) && Inside(flat[j][0], flat[i])) owner = i;
-                if (owner >= 0) holes[owner].Add(mesh.AddLoop(loops[j]));
-            }
-            for (int i = 0; i < loops.Count; i++)
-                if (areas[i] > 0) mesh.AddFace(mesh.AddLoop(loops[i]), holes[i]);
-        }
-
-        /// <summary>Even-odd test of a point against a polygon in the XY plane.</summary>
-        private static bool Inside(double[] point, List<double[]> polygon)
-        {
-            var inside = false;
-            for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
-            {
-                double[] a = polygon[i], b = polygon[j];
-                if ((a[1] > point[1]) != (b[1] > point[1]) && point[0] < a[0] + (point[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])) inside = !inside;
-            }
-            return inside;
+            return MeshClipper.Clip(solid, position.Origin, halfSpace.AgreementFlag ? position.Z : Scale(position.Z, -1));
         }
 
         /// <summary>World mesh in metres; closed meshes are turned outwards, also when the file has them inside out.</summary>
@@ -441,269 +373,6 @@ namespace IfcHopper.Core.Backends.Xbim
             a.Count == b.Count && a.Zip(b, (x, y) => x.Outer.Count == y.Outer.Count && x.Holes.Count == y.Holes.Count &&
                 x.Holes.Zip(y.Holes, (h, k) => h.Count == k.Count).All(same => same)).All(same => same);
 
-        private static double Area(List<double[]> loop)
-        {
-            double area = 0;
-            for (int i = 0; i < loop.Count; i++)
-            {
-                var a = loop[i];
-                var b = loop[(i + 1) % loop.Count];
-                area += a[0] * b[1] - b[0] * a[1];
-            }
-            return area / 2;
-        }
-
-        private sealed class Region
-        {
-            public List<double[]> Outer;
-            public List<List<double[]>> Holes = new List<List<double[]>>();
-
-            public Region Transform(Affine transform) =>
-                new Region { Outer = Outer.Select(transform.Apply).ToList(), Holes = Holes.Select(h => h.Select(transform.Apply).ToList()).ToList() };
-        }
-
-        /// <summary>Profile as closed regions in the XY plane of the profile coordinate system.</summary>
-        private IEnumerable<Region> Profile(IIfcProfileDef profile)
-        {
-            switch (profile)
-            {
-                case IIfcArbitraryProfileDefWithVoids withVoids:
-                    return new[] { new Region { Outer = Curve(withVoids.OuterCurve), Holes = withVoids.InnerCurves.Select(Curve).ToList() } };
-                case IIfcArbitraryClosedProfileDef arbitrary:
-                    return new[] { new Region { Outer = Curve(arbitrary.OuterCurve) } };
-                case IIfcDerivedProfileDef derived:
-                    var transform = Operator(derived.Operator);
-                    return Profile(derived.ParentProfile).Select(r => r.Transform(transform)).ToList();
-                case IIfcCompositeProfileDef composite:
-                    return composite.Profiles.SelectMany(Profile).ToList();
-                case IIfcParameterizedProfileDef parameterized:
-                    var region = Parameterized(parameterized);
-                    return new[] { parameterized.Position == null ? region : region.Transform(Axis(parameterized.Position)) };
-                default:
-                    throw Unsupported(profile);
-            }
-        }
-
-        /// <summary>Parameterized profiles centred on their bounding box. Fillet and edge radii are ignored.</summary>
-        private static Region Parameterized(IIfcParameterizedProfileDef profile)
-        {
-            switch (profile)
-            {
-                case IIfcRectangleHollowProfileDef hollow:
-                    {
-                        double x = Double(hollow.XDim) / 2, y = Double(hollow.YDim) / 2, t = Double(hollow.WallThickness);
-                        return new Region { Outer = Rectangle(x, y), Holes = { Rectangle(x - t, y - t) } };
-                    }
-                case IIfcRectangleProfileDef rectangle:
-                    return new Region { Outer = Rectangle(Double(rectangle.XDim) / 2, Double(rectangle.YDim) / 2) };
-                case IIfcCircleHollowProfileDef hollow:
-                    {
-                        var r = Double(hollow.Radius);
-                        return new Region { Outer = Ellipse(r, r), Holes = { Ellipse(r - Double(hollow.WallThickness), r - Double(hollow.WallThickness)) } };
-                    }
-                case IIfcCircleProfileDef circle:
-                    return new Region { Outer = Ellipse(Double(circle.Radius), Double(circle.Radius)) };
-                case IIfcEllipseProfileDef ellipse:
-                    return new Region { Outer = Ellipse(Double(ellipse.SemiAxis1), Double(ellipse.SemiAxis2)) };
-                case IIfcIShapeProfileDef i:
-                    {
-                        double b = Double(i.OverallWidth) / 2, h = Double(i.OverallDepth) / 2, w = Double(i.WebThickness) / 2, f = Double(i.FlangeThickness);
-                        return Polygon(-b, -h, b, -h, b, -h + f, w, -h + f, w, h - f, b, h - f, b, h, -b, h, -b, h - f, -w, h - f, -w, -h + f, -b, -h + f);
-                    }
-                case IIfcLShapeProfileDef l:
-                    {
-                        double d = Double(l.Depth) / 2, b = l.Width.HasValue ? Double(l.Width.Value) / 2 : d, t = Double(l.Thickness);
-                        return Polygon(-b, -d, b, -d, b, -d + t, -b + t, -d + t, -b + t, d, -b, d);
-                    }
-                case IIfcTShapeProfileDef t:
-                    {
-                        double d = Double(t.Depth) / 2, b = Double(t.FlangeWidth) / 2, w = Double(t.WebThickness) / 2, f = Double(t.FlangeThickness);
-                        return Polygon(-w, -d, w, -d, w, d - f, b, d - f, b, d, -b, d, -b, d - f, -w, d - f);
-                    }
-                case IIfcUShapeProfileDef u:
-                    {
-                        double d = Double(u.Depth) / 2, b = Double(u.FlangeWidth) / 2, w = Double(u.WebThickness), f = Double(u.FlangeThickness);
-                        return Polygon(-b, -d, b, -d, b, -d + f, -b + w, -d + f, -b + w, d - f, b, d - f, b, d, -b, d);
-                    }
-                case IIfcCShapeProfileDef c:
-                    {
-                        double d = Double(c.Depth) / 2, b = Double(c.Width) / 2, t = Double(c.WallThickness), g = Double(c.Girth);
-                        return Polygon(-b, -d, b, -d, b, -d + g, b - t, -d + g, b - t, -d + t, -b + t, -d + t,
-                            -b + t, d - t, b - t, d - t, b - t, d - g, b, d - g, b, d, -b, d);
-                    }
-                default:
-                    throw Unsupported(profile);
-            }
-        }
-
-        private static Region Polygon(params double[] xy) =>
-            new Region { Outer = Enumerable.Range(0, xy.Length / 2).Select(i => new[] { xy[2 * i], xy[2 * i + 1], 0.0 }).ToList() };
-
-        private static List<double[]> Rectangle(double x, double y) =>
-            new List<double[]> { new[] { -x, -y, 0.0 }, new[] { x, -y, 0.0 }, new[] { x, y, 0.0 }, new[] { -x, y, 0.0 } };
-
-        private static List<double[]> Ellipse(double a, double b) =>
-            Enumerable.Range(0, CircleSegments).Select(i => 2 * Math.PI * i / CircleSegments).Select(t => new[] { a * Math.Cos(t), b * Math.Sin(t), 0.0 }).ToList();
-
-        /// <summary>Closed curve as a polygon, without the closing point.</summary>
-        private List<double[]> Curve(IIfcCurve curve)
-        {
-            List<double[]> points;
-            switch (curve)
-            {
-                case IIfcCircle circle:
-                    return Ellipse(Double(circle.Radius), Double(circle.Radius)).Select(Axis(circle.Position).Apply).ToList();
-                case IIfcEllipse ellipse:
-                    return Ellipse(Double(ellipse.SemiAxis1), Double(ellipse.SemiAxis2)).Select(Axis(ellipse.Position).Apply).ToList();
-                default:
-                    points = OpenCurve(curve);
-                    break;
-            }
-            if (points.Count > 1 && Same(points[0], points[points.Count - 1])) points.RemoveAt(points.Count - 1);
-            return points;
-        }
-
-        /// <summary>Points of a polyline-like curve, from start to end.</summary>
-        private List<double[]> OpenCurve(IIfcCurve curve)
-        {
-            switch (curve)
-            {
-                case IIfcPolyline polyline:
-                    return polyline.Points.Select(Point).ToList();
-                case IIfcIndexedPolyCurve indexed:
-                    return IndexedPolyCurve(indexed);
-                case IIfcCompositeCurve composite:
-                    {
-                        var points = new List<double[]>();
-                        foreach (var segment in composite.Segments)
-                        {
-                            if (!(segment is IIfcCompositeCurveSegment part)) throw Unsupported(segment);
-                            var segmentPoints = OpenCurve(part.ParentCurve);
-                            if (!part.SameSense) segmentPoints.Reverse();
-                            Append(points, segmentPoints);
-                        }
-                        return points;
-                    }
-                case IIfcTrimmedCurve trimmed:
-                    return TrimmedCurve(trimmed);
-                default:
-                    throw Unsupported(curve);
-            }
-        }
-
-        /// <summary>
-        /// Points of a trimmed line, circle or ellipse from Trim1 to Trim2. Each trim is its Cartesian point or its parameter
-        /// (plane angle units on conics), as MasterRepresentation prefers when both are given; Cartesian trims are kept as exact end points.
-        /// </summary>
-        private static List<double[]> TrimmedCurve(IIfcTrimmedCurve curve)
-        {
-            var start = Trim(curve.Trim1, curve.MasterRepresentation);
-            var end = Trim(curve.Trim2, curve.MasterRepresentation);
-            switch (curve.BasisCurve)
-            {
-                case IIfcLine line:
-                    {
-                        var direction = Scale(Normalize(Direction(line.Dir.Orientation)), Double(line.Dir.Magnitude));
-                        double[] At(double u) => Add(Point(line.Pnt), Scale(direction, u));
-                        return new List<double[]> { start.Point ?? At(start.Parameter), end.Point ?? At(end.Parameter) };
-                    }
-                case IIfcConic conic:
-                    {
-                        double a, b;
-                        if (conic is IIfcCircle circle) a = b = Double(circle.Radius);
-                        else if (conic is IIfcEllipse ellipse) (a, b) = (Double(ellipse.SemiAxis1), Double(ellipse.SemiAxis2));
-                        else throw Unsupported(conic);
-
-                        var position = Axis(conic.Position);
-                        var toRadians = curve.Model.ModelFactors.AngleToRadiansConversionFactor;
-                        double Angle((double[] Point, double Parameter) trim) => trim.Point == null ? trim.Parameter * toRadians
-                            : Math.Atan2(Dot(Subtract(trim.Point, position.Origin), position.Y) / b, Dot(Subtract(trim.Point, position.Origin), position.X) / a);
-
-                        // Counter-clockwise from Trim1 to Trim2 when the sense agrees with the conic, else clockwise; equal trims give the full conic.
-                        double t1 = Angle(start), sense = curve.SenseAgreement ? 1 : -1;
-                        var sweep = sense * (Angle(end) - t1);
-                        while (sweep <= 0) sweep += 2 * Math.PI;
-                        while (sweep > 2 * Math.PI) sweep -= 2 * Math.PI;
-
-                        var segments = Math.Max(2, (int)Math.Ceiling(sweep / (2 * Math.PI / CircleSegments)));
-                        var points = Enumerable.Range(0, segments + 1).Select(i => t1 + sense * sweep * i / segments)
-                            .Select(t => position.Apply(new[] { a * Math.Cos(t), b * Math.Sin(t), 0.0 })).ToList();
-                        if (start.Point != null) points[0] = start.Point;
-                        if (end.Point != null) points[segments] = end.Point;
-                        return points;
-                    }
-                default:
-                    throw Unsupported(curve.BasisCurve);
-            }
-        }
-
-        /// <summary>The Cartesian point of a trim (null when the parameter is preferred or missing) and its parameter.</summary>
-        private static (double[] Point, double Parameter) Trim(IEnumerable<IIfcTrimmingSelect> trim, IfcTrimmingPreference preference)
-        {
-            var point = trim.OfType<IIfcCartesianPoint>().FirstOrDefault();
-            var parameter = trim.Where(t => !(t is IIfcCartesianPoint)).OfType<IExpressValueType>().Select(t => (double?)Double(t)).FirstOrDefault();
-            if (point == null && parameter == null) throw new NotSupportedException("empty trim");
-            return (point == null || (preference == IfcTrimmingPreference.PARAMETER && parameter.HasValue) ? null : Point(point), parameter ?? 0);
-        }
-
-        private static List<double[]> IndexedPolyCurve(IIfcIndexedPolyCurve curve)
-        {
-            var coordinates = curve.Points is IIfcCartesianPointList3D list3D
-                ? list3D.CoordList.Select(Coordinates).ToList()
-                : ((IIfcCartesianPointList2D)curve.Points).CoordList.Select(Coordinates).ToList();
-            if (curve.Segments == null || curve.Segments.Count == 0) return coordinates;
-
-            var points = new List<double[]>();
-            foreach (var segment in curve.Segments)
-            {
-                var indices = ((IEnumerable)((IExpressValueType)segment).Value).Cast<object>().Select(o => Int(o) - 1).ToList();
-                var segmentPoints = segment.GetType().Name == "IfcArcIndex"
-                    ? Arc(coordinates[indices[0]], coordinates[indices[1]], coordinates[indices[2]])
-                    : indices.Select(i => coordinates[i]).ToList();
-                Append(points, segmentPoints);
-            }
-            return points;
-        }
-
-        /// <summary>Points of the circular arc from <paramref name="a"/> through <paramref name="b"/> to <paramref name="c"/>.</summary>
-        private static List<double[]> Arc(double[] a, double[] b, double[] c)
-        {
-            double[] u = Subtract(b, a), v = Subtract(c, a), w = Cross(u, v);
-            var w2 = Dot(w, w);
-            if (w2 < 1e-24) return new List<double[]> { a, c };
-
-            var center = Add(a, Scale(Cross(Subtract(Scale(v, Dot(u, u)), Scale(u, Dot(v, v))), w), 1.0 / (2 * w2)));
-            var radius = Math.Sqrt(Dot(Subtract(a, center), Subtract(a, center)));
-            var e1 = Scale(Subtract(a, center), 1.0 / radius);
-            var e2 = Cross(Normalize(w), e1);
-            var end = Subtract(c, center);
-            var angle = Math.Atan2(Dot(end, e2), Dot(end, e1));
-            if (angle <= 0) angle += 2 * Math.PI;
-
-            var segments = Math.Max(2, (int)Math.Ceiling(angle / (2 * Math.PI / CircleSegments)));
-            return Enumerable.Range(0, segments + 1).Select(i => angle * i / segments)
-                .Select(t => Add(center, Add(Scale(e1, radius * Math.Cos(t)), Scale(e2, radius * Math.Sin(t))))).ToList();
-        }
-
-        private static void Append(List<double[]> points, List<double[]> segment)
-        {
-            if (points.Count > 0 && segment.Count > 0 && Same(points[points.Count - 1], segment[0])) segment = segment.Skip(1).ToList();
-            points.AddRange(segment);
-        }
-
-        /// <summary>The loop with counter-clockwise (or clockwise) winding seen from +Z.</summary>
-        private static List<double[]> Oriented(List<double[]> loop, bool counterClockwise)
-        {
-            double area = 0;
-            for (int i = 0; i < loop.Count; i++)
-            {
-                var a = loop[i];
-                var b = loop[(i + 1) % loop.Count];
-                area += a[0] * b[1] - b[0] * a[1];
-            }
-            return (area > 0) == counterClockwise ? loop : Enumerable.Reverse(loop).ToList();
-        }
-
         internal static Affine FromMatrix(global::Xbim.Common.Geometry.XbimMatrix3D m) =>
             new Affine(new[] { m.OffsetX, m.OffsetY, m.OffsetZ }, new[] { m.M11, m.M12, m.M13 }, new[] { m.M21, m.M22, m.M23 }, new[] { m.M31, m.M32, m.M33 });
 
@@ -749,47 +418,15 @@ namespace IfcHopper.Core.Backends.Xbim
             return Normalize(Subtract(v, Scale(z, Dot(v, z))));
         }
 
-        private sealed class LocalMesh
-        {
-            public readonly List<double[]> Vertices = new List<double[]>();
-            public readonly List<int[]> Faces = new List<int[]>();
-            public bool Closed;
-
-            public List<int> AddLoop(IEnumerable<double[]> points) =>
-                points.Select(p => { Vertices.Add(p); return Vertices.Count - 1; }).ToList();
-
-            /// <summary>Adds a polygon; polygons with holes are triangulated.</summary>
-            public void AddFace(IReadOnlyList<int> outer, IReadOnlyList<List<int>> holes = null)
-            {
-                if (outer.Count < 3) return;
-                if (holes == null || holes.Count == 0)
-                {
-                    Faces.Add(outer.ToArray());
-                    return;
-                }
-                var all = outer.Concat(holes.SelectMany(h => h)).ToList();
-                var triangles = Triangulator.Triangulate(outer.Select(i => Vertices[i]).ToList(),
-                    holes.Select(h => (IReadOnlyList<double[]>)h.Select(i => Vertices[i]).ToList()).ToList());
-                Faces.AddRange(triangles.Select(t => t.Select(i => all[i]).ToArray()));
-            }
-        }
-
         internal static NotSupportedException Unsupported(IPersistEntity entity) => new NotSupportedException(entity?.ExpressType.Name ?? "missing entity");
 
-        internal static double[] Point(IIfcCartesianPoint point) => Coordinates(point.Coordinates);
+        internal static double[] Point(IIfcCartesianPoint point) =>
+            point == null ? throw new InvalidDataException("Missing Cartesian point.") : Coordinates(point.Coordinates);
         internal static double[] Direction(IIfcDirection direction) => Coordinates(direction.DirectionRatios);
         private static double[] Coordinates(IEnumerable values) => Pad(values.Cast<object>().Select(Double).ToList());
         private static double[] Pad(List<double> values) => new[] { values[0], values[1], values.Count > 2 ? values[2] : 0.0 };
         internal static double Double(object value) => Convert.ToDouble(value is IExpressValueType v ? v.Value : value);
         private static int Int(object value) => Convert.ToInt32(value is IExpressValueType v ? v.Value : value);
 
-        private static bool Same(double[] a, double[] b) => a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
-        private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        private static double Distance(double[] a, double[] b) => Math.Sqrt(Dot(Subtract(a, b), Subtract(a, b)));
-        private static double[] Cross(double[] a, double[] b) => new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-        private static double[] Add(double[] a, double[] b) => new[] { a[0] + b[0], a[1] + b[1], a[2] + b[2] };
-        private static double[] Subtract(double[] a, double[] b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
-        private static double[] Scale(double[] a, double s) => new[] { a[0] * s, a[1] * s, a[2] * s };
-        private static double[] Normalize(double[] a) => Scale(a, 1.0 / Math.Sqrt(Dot(a, a)));
     }
 }

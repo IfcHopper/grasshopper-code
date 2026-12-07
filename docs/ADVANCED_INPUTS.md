@@ -1,5 +1,14 @@
 # Compact component parameters
 
+## Empty values on Modify components
+
+Unwired edit inputs keep the original value. Internalised data counts as supplied.
+
+- A connected empty child, opening, context or geometry list clears that list. A null or invalid child item is an error. When written back, removing children deletes them and their subtrees.
+- Connected empty Description, Tag, Georeference, Material, Element Type and predefined Type inputs remove that value where supported. Material sets also allow clearing Name. Other names require text.
+- Connected empty Placement, Units, Elevation, Usage and Colour keep their current values. To change one, supply a replacement.
+- Property sets and classifications merge by name or system. Empty lists make no changes. Supply a set with no properties or a classification with no code to remove a named entry. To clear a particular attribute, supply its name and an empty value at the matching list position.
+
 New creation, Modify and Deconstruct components with secondary metadata start compact. Click the arrow at the bottom
 to show advanced parameters, then the arrow at the top to collapse unused ones. The context
 menu's **Show advanced inputs** option (**Show advanced parameters** when outputs can collapse) performs the same action. The control uses

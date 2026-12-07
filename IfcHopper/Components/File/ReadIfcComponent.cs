@@ -42,7 +42,7 @@ namespace IfcHopper.Components
 
             try
             {
-                var model = IfcBackend.Reader.Read(path);
+                var model = PluginBackend.Reader.Read(path);
                 DA.SetData(0, new ModelGoo(model));
                 CheckUnits(model.Project);
                 foreach (var warning in model.ReadWarnings)
@@ -56,18 +56,19 @@ namespace IfcHopper.Components
 
         private void CheckUnits(Project project)
         {
+            var units = DocumentUnits.For(this);
             var fileLength = project.Units?.Length;
-            if (fileLength != null && fileLength != DocumentUnits.LengthUnit)
+            if (fileLength != null && fileLength != units.LengthUnit)
             {
                 _fileUnits = DocumentUnits.ToRhino(fileLength);
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
-                    $"File length unit: {fileLength.Name}; Rhino: {DocumentUnits.System}. Lengths are converted." +
+                    $"File length unit: {fileLength.Name}; Rhino: {units.System}. Lengths are converted." +
                     (_fileUnits.HasValue ? " Right-click to match Rhino units to the file." : ""));
             }
 
             // Only warn when Rhino's tolerance is coarse in absolute terms too: most files use a very fine precision (1e-5 m).
             var precision = project.Contexts.FirstOrDefault(c => c.Dimension == 3)?.Precision;
-            var tolerance = DocumentUnits.ToleranceMetres;
+            var tolerance = units.ToleranceMetres;
             if (precision.HasValue && tolerance > 1e-3 && tolerance > 100 * precision.Value)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning,
                     $"Rhino absolute tolerance ({tolerance:G3} m) is much coarser than the file precision ({precision.Value:G3} m); geometry may lose detail.");
@@ -82,7 +83,7 @@ namespace IfcHopper.Components
 
         private void OnMatchUnits(object sender, EventArgs e)
         {
-            var doc = RhinoDoc.ActiveDoc;
+            var doc = DocumentUnits.For(this).Document;
             if (doc == null || !_fileUnits.HasValue) return;
 
             // Scale existing geometry so it keeps its real size in the new units.

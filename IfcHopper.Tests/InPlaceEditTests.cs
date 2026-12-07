@@ -11,7 +11,7 @@ namespace IfcHopper.Tests
     public class InPlaceEditTests
     {
         /// <summary>Project > Site > (Building > Storey "L1" with a wall and a slab) + (Bridge > Substructure > Pier with a column).</summary>
-        private static string WriteSource()
+        private static string WriteSource(IfcSchema? schema = null)
         {
             var wall = new Element("Wall", "IfcWall");
             wall.SetType("SOLIDWALL");
@@ -33,7 +33,7 @@ namespace IfcHopper.Tests
             project.Sites.Add(site);
 
             var path = TestFiles.NewPath("source.ifc");
-            IfcBackend.Writer.Write(new IfcHopperModel(project), path);
+            IfcBackend.Writer.Write(new IfcHopperModel(project), path, schema);
             return path;
         }
 
@@ -47,12 +47,56 @@ namespace IfcHopper.Tests
             return (project, site);
         }
 
-        private static IfcHopperModel WriteAndRead(Project project, out string path)
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void InvalidChildGlobalId_RejectsInPlaceEdit(bool duplicate)
         {
-            path = TestFiles.NewPath("edited.ifc");
-            IfcBackend.Writer.Write(new IfcHopperModel(project), path);
-            return IfcBackend.Reader.Read(path);
+            var source = WriteSource();
+            var lines = File.ReadAllLines(source);
+            var wall = Array.FindIndex(lines, line => line.Contains("=IFCWALL("));
+            var slab = Array.FindIndex(lines, line => line.Contains("=IFCSLAB("));
+            var wallId = lines[wall].Split('\'')[1];
+            var slabId = lines[slab].Split('\'')[1];
+            lines[slab] = lines[slab].Replace($"'{slabId}'", duplicate ? $"'{wallId}'" : "''");
+            File.WriteAllLines(source, lines);
+
+            var (project, site) = EditSite(IfcBackend.Reader.Read(source));
+            site.Name = "Renamed";
+            var destination = TestFiles.NewPath("invalid-global-id.ifc");
+
+            var error = Assert.Throws<NotSupportedException>(() => IfcBackend.Writer.Write(new IfcHopperModel(project), destination));
+            Assert.Contains("IfcSlab", error.Message);
+            Assert.Contains(duplicate ? "duplicate GlobalId" : "has no GlobalId", error.Message);
+            if (duplicate) Assert.Contains(wallId, error.Message);
+            Assert.False(File.Exists(destination));
+            Assert.Equal(lines, File.ReadAllLines(source));
         }
+
+        [Theory]
+        [InlineData(IfcSchema.Ifc2x3)]
+        [InlineData(IfcSchema.Ifc4)]
+        [InlineData(IfcSchema.Ifc4x3)]
+        public void RenameAndDelete_WorkInTheSourceSchema(IfcSchema schema)
+        {
+            var model = IfcBackend.Reader.Read(WriteSource(schema));
+            var storey = (Storey)TestModel.FirstStorey(model).Copy();
+            storey.Name = "Edited storey";
+            storey.Elements.RemoveAll(element => element.Name == "Slab");
+            var edited = ModelEdits.Apply(model, new[] { storey }, out var missing);
+            Assert.Empty(missing);
+
+            var path = TestFiles.NewPath();
+            IfcBackend.Writer.Write(edited, path);
+            var result = IfcBackend.Reader.Read(path);
+            Assert.Equal(model.SourceSchemas, result.SourceSchemas);
+            var saved = TestModel.FirstStorey(result);
+            Assert.Equal("Edited storey", saved.Name);
+            Assert.Equal("Wall", Assert.Single(saved.Elements).Name);
+        }
+
+        private static IfcHopperModel WriteAndRead(Project project, out string path) =>
+            TestFiles.WriteAndRead(new IfcHopperModel(project), out path, fileName: "edited.ifc");
 
         [Fact]
         public void Copy_DoesNotChangeTheOriginal()
@@ -118,14 +162,14 @@ namespace IfcHopper.Tests
             var (project, site) = EditSite(IfcBackend.Reader.Read(WriteSource()));
             var building = (Building)site.Facilities[0].Copy();
             site.Facilities[0] = building;
-            var storey = (Storey)building.Storeys[0].Copy();
+            var storey = (Storey)building.Storeys.First().Copy();
             building.Storeys[0] = storey;
             storey.Elevation = 4.0;
             var wall = (Element)storey.Elements[0].Copy();
             storey.Elements[0] = wall;
             wall.SetType("PARAPET");
 
-            var readStorey = ((Building)WriteAndRead(project, out _).Project.Sites[0].Facilities[0]).Storeys[0];
+            var readStorey = TestModel.FirstStorey(WriteAndRead(project, out _));
 
             Assert.Equal(4.0, readStorey.Elevation, 9);
             Assert.Equal(4.0, readStorey.Placement.Origin[2], 9);
@@ -144,7 +188,7 @@ namespace IfcHopper.Tests
             var readBuilding = (Building)WriteAndRead(project, out _).Project.Sites[0].Facilities[0];
 
             Assert.Equal(new[] { 10.0, 0.0, 0.0 }, readBuilding.Placement.Origin);
-            Assert.Equal(new[] { 10.0, 0.0, 3.0 }, readBuilding.Storeys[0].Placement.Origin);
+            Assert.Equal(new[] { 10.0, 0.0, 3.0 }, readBuilding.Storeys.First().Placement.Origin);
         }
 
         [Fact]
@@ -226,7 +270,7 @@ namespace IfcHopper.Tests
             var (edited, editedSite) = EditSite(read);
             var editedBuilding = (Building)editedSite.Facilities[0].Copy();
             editedSite.Facilities[0] = editedBuilding;
-            var editedStorey = (Storey)editedBuilding.Storeys[0].Copy();
+            var editedStorey = (Storey)editedBuilding.Storeys.First().Copy();
             editedBuilding.Storeys[0] = editedStorey;
             var editedWall = (Element)editedStorey.Elements[0].Copy();
             editedStorey.Elements[0] = editedWall;
@@ -250,7 +294,7 @@ namespace IfcHopper.Tests
                 Assert.Equal("USERDEFINED", ifcType.PredefinedType.ToString());
                 Assert.Equal("RETAININGWALL", ifcType.ElementType?.ToString());
             }
-            var readWall = ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements[0];
+            var readWall = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements[0];
             Assert.Equal("RETAININGWALL", readWall.PredefinedType);
             Assert.Equal("RETAININGWALL", readWall.Type.PredefinedType);
         }

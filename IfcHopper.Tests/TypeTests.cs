@@ -31,7 +31,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void Type_IsReadOnceWithItsSetsAndGeometry()
         {
-            var elements = ReadElements(WriteTypeSample());
+            var elements = TestModel.ElementsByName(WriteTypeSample());
 
             var type = elements["Beam A"].Type;
             Assert.NotNull(type);
@@ -56,7 +56,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void TypeTransform_PlacesTheTypeGeometryLikeABlockInstance()
         {
-            var elements = ReadElements(WriteTypeSample());
+            var elements = TestModel.ElementsByName(WriteTypeSample());
 
             var a = elements["Beam A"].TypeTransform;
             Assert.Equal(new[] { 2.0, 0, 0 }, a.Origin, new PointComparer().Coordinate);
@@ -76,7 +76,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void TypeTransform_FollowsMovedGeometryAndIsDroppedByEdits()
         {
-            var elements = ReadElements(WriteTypeSample());
+            var elements = TestModel.ElementsByName(WriteTypeSample());
 
             var moved = (Element)elements["Beam B"].Copy();
             var to = new Placement(new[] { 1.0, 2, 3 }, new[] { 0.0, 1, 0 }, new[] { 0.0, 0, 1 });
@@ -113,7 +113,7 @@ namespace IfcHopper.Tests
                 Assert.Single(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcCartesianTransformationOperator3DnonUniform>());
             }
 
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             var read = elements["Placed"].Type;
             Assert.Same(read, elements["Scaled"].Type);
             Assert.Same(read, elements["Own"].Type);
@@ -147,7 +147,7 @@ namespace IfcHopper.Tests
             var warnings = IfcBackend.Writer.Write(Model(element), path);
 
             Assert.Contains(warnings, w => w.Contains("shear"));
-            var read = ReadElements(path)["Sheared"];
+            var read = TestModel.ElementsByName(path)["Sheared"];
             Assert.Equal("Box", read.Type.Name);
             Assert.Null(read.TypeTransform);
             Assert.Equal(element.Geometry[0].Vertices, read.Geometry[0].Vertices, new PointComparer(1e-9));
@@ -165,7 +165,7 @@ namespace IfcHopper.Tests
             var warnings = IfcBackend.Writer.Write(Model(door), path, IfcSchema.Ifc2x3);
 
             Assert.Contains(warnings, w => w.Contains("IfcDoorStyle"));
-            Assert.Equal("IfcDoorStyle", ReadElements(path)["Door"].Type.IfcClass);
+            Assert.Equal("IfcDoorStyle", TestModel.ElementsByName(path)["Door"].Type.IfcClass);
         }
 
         [Fact]
@@ -173,7 +173,7 @@ namespace IfcHopper.Tests
         {
             var source = WriteTypeSample();
             var model = IfcBackend.Reader.Read(source);
-            var storey = ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0];
+            var storey = TestModel.FirstStorey(model);
             var type = storey.Elements.First(e => e.Name == "Beam A").Type;
             var added = new Element("Beam D", "IfcBeam") { Placement = Placement.Translation(14, 0, 0) };
             added.PlaceType(type, added.Placement.ToAffine());
@@ -187,7 +187,7 @@ namespace IfcHopper.Tests
                 Assert.Single(ifc.Instances.OfType<IfcBeamType>());
                 Assert.Equal(4, Assert.Single(ifc.Instances.OfType<IfcRelDefinesByType>()).RelatedObjects.Count);
             }
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             Assert.Same(elements["Beam A"].Type, elements["Beam D"].Type);
             Assert.Equal(new[] { 14.0, 0, 0 }, elements["Beam D"].TypeTransform.Origin, new PointComparer().Coordinate);
             AssertPlacedType(elements["Beam D"]);
@@ -199,7 +199,7 @@ namespace IfcHopper.Tests
             var path = TestFiles.NewPath();
             IfcBackend.Writer.Write(IfcBackend.Reader.Read(WriteTypeSample()), path, IfcSchema.Ifc4);
 
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             Assert.Same(elements["Beam A"].Type, elements["Beam C"].Type);
             Assert.Equal("Pset_BeamCommon", Assert.Single(elements["Beam A"].Type.PropertySets).Name);
             Assert.NotNull(elements["Beam B"].TypeTransform);
@@ -211,7 +211,7 @@ namespace IfcHopper.Tests
         public void EditedType_IsWrittenOntoTheFileTypeForAllItsOccurrences()
         {
             var model = IfcBackend.Reader.Read(WriteTypeSample());
-            var type = (ElementType)ReadElements(model)["Beam A"].Type.Copy();
+            var type = (ElementType)TestModel.ElementsByName(model)["Beam A"].Type.Copy();
             Assert.True(type.Edited);
             type.Name = "Heavy beam";
             type.SetType("JOIST");
@@ -230,7 +230,7 @@ namespace IfcHopper.Tests
                 Assert.Single(ifc.Instances.OfType<IfcRepresentationMap>());
                 Assert.Single(ifc.Instances.OfType<IfcPropertySet>());
             }
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             var read = elements["Beam A"].Type;
             Assert.Equal("Heavy beam", read.Name);
             Assert.Equal("JOIST", read.PredefinedType);
@@ -244,7 +244,7 @@ namespace IfcHopper.Tests
         public void EditedTypeOfAnEditedElement_IsWrittenToo()
         {
             var model = IfcBackend.Reader.Read(WriteTypeSample());
-            var beam = (Element)ReadElements(model)["Beam A"].Copy();
+            var beam = (Element)TestModel.ElementsByName(model)["Beam A"].Copy();
             var type = (ElementType)beam.Type.Copy();
             type.Name = "Renamed";
             beam.PlaceType(type, beam.TypeTransform);
@@ -252,7 +252,7 @@ namespace IfcHopper.Tests
 
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new[] { beam }, out _), path);
 
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             Assert.Equal("Renamed", elements["Beam B"].Type.Name);
             Assert.Same(elements["Beam A"].Type, elements["Beam B"].Type);
             AssertPlacedType(elements["Beam A"]);
@@ -262,7 +262,7 @@ namespace IfcHopper.Tests
         public void TypeOfReadElements_IsReassignedAndRemovedInPlace()
         {
             var model = IfcBackend.Reader.Read(WriteTypeSample());
-            var read = ReadElements(model);
+            var read = TestModel.ElementsByName(model);
             var other = new ElementType("Light beam", "IfcBeamType");
             other.Geometry.Add(GeometryTests.Cube().Transform(p => new[] { p[0] * 0.5, p[1], p[2] }));
             var a = (Element)read["Beam A"].Copy();
@@ -278,16 +278,13 @@ namespace IfcHopper.Tests
                 Assert.Equal(2, ifc.Instances.OfType<IfcBeamType>().Count());
                 Assert.Equal(new[] { 1, 1 }, ifc.Instances.OfType<IfcRelDefinesByType>().Select(r => r.RelatedObjects.Count).OrderBy(n => n));
             }
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             Assert.Equal("Light beam", elements["Beam A"].Type.Name);
             Assert.Equal(new[] { 2.0, 0, 0 }, elements["Beam A"].TypeTransform.Origin, new PointComparer().Coordinate);
             AssertPlacedType(elements["Beam A"]);
             Assert.Equal("Steel beam", elements["Beam B"].Type.Name);
             Assert.Null(elements["Beam C"].Type);
         }
-
-        private static Dictionary<string, Element> ReadElements(IfcHopperModel model) =>
-            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.ToDictionary(e => e.Name);
 
         /// <summary>
         /// A column type (unit cube, Pset with Material = Steel) placed by "Placed" (rotated 90° about Z at x = 3) and "Scaled" (mirrored in Y,
@@ -360,11 +357,6 @@ namespace IfcHopper.Tests
             public bool Equals(double a, double b) => Math.Abs(a - b) <= _tolerance;
             public int GetHashCode(double v) => 0;
         }
-
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) => parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
-
-        private static Dictionary<string, Element> ReadElements(string path) =>
-            ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements.ToDictionary(e => e.Name);
 
         /// <summary>
         /// A millimetre file with a beam type (Pset_BeamCommon, one Body map holding the unit cube of Beam A) and its occurrences:

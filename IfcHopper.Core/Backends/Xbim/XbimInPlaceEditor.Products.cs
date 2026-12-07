@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using IfcHopper.Core.Geometry;
+using IfcHopper.Core.Model;
+using Xbim.Common;
+using Xbim.Common.Metadata;
+using Xbim.Common.Step21;
+using Xbim.Ifc4.Interfaces;
+using Xbim.Ifc4.MeasureResource;
+using Xbim.IO.Memory;
+using Builder = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder;
+using Frame = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder.Frame;
+
+namespace IfcHopper.Core.Backends.Xbim
+{
+    internal sealed partial class XbimInPlaceEditor
+    {
+        private static IEnumerable<ModelObject> LoadedDescendants(ModelObject parent) =>
+            parent.ChildrenLoaded ? parent.Children.SelectMany(c => new[] { c }.Concat(LoadedDescendants(c))) : Enumerable.Empty<ModelObject>();
+
+        /// <summary>
+        /// Writes edited types read from this file onto the file's types (the first edit of each GlobalId): name, description, predefined
+        /// type, own property sets and, when changed, the Body representation map, which changes every instance of the type.
+        /// </summary>
+        private void ApplyTypes(IEnumerable<ElementType> types)
+        {
+            foreach (var type in types.Where(t => t.Source is IIfcTypeProduct && t.GlobalId != null).GroupBy(t => t.GlobalId).Select(g => g.First()))
+            {
+                if (!(Find(type) is IIfcTypeProduct entity))
+                {
+                    _warnings.Add($"Type '{type.Name}' ({type.GlobalId}) was not found in the file and is not edited.");
+                    continue;
+                }
+                if (!string.Equals(type.IfcClass, entity.ExpressType.Name, StringComparison.OrdinalIgnoreCase))
+                    throw new NotSupportedException($"Type '{type.Name}' changes class ({entity.ExpressType.Name} to {type.IfcClass}); this is not supported in place.");
+
+                var source = (IIfcTypeProduct)type.Source;
+                var baseline = Loader(source).LoadType(source);
+                ApplyRoot(type, entity, baseline);
+                if (type.PropertySetsLoaded) ApplyPropertySets(type, entity, baseline);
+                if (type.ClassificationsLoaded) ApplyClassifications(type, entity, baseline);
+                if (type.MaterialLoaded) ApplyMaterial(type.Material, entity, baseline.Material);
+                ApplyAttributes(entity, type.Tag, baseline.Tag, type.AttributesLoaded ? type.Attributes : null, baseline.Attributes);
+                if (type.GeometryLoaded && !SameGeometry(type.Geometry, Placement.World, baseline.Geometry, Placement.World)) ReplaceTypeGeometry(type, entity);
+            }
+        }
+
+        /// <summary>
+        /// Puts the type's geometry in its first Body map (keeping the map, which its instances refer to); further Body maps are deleted
+        /// with the mapped items using them. A type without geometry loses its Body maps; a type without maps gets one.
+        /// </summary>
+        private void ReplaceTypeGeometry(ElementType type, IIfcTypeProduct entity)
+        {
+            var maps = XbimGeometryReader.BodyMaps(entity).ToList();
+            if (maps.Count == 0)
+            {
+                if (type.Geometry.Count > 0) entity.RepresentationMaps.Add(Builder.NewRepresentationMap(type.Geometry));
+                return;
+            }
+
+            foreach (var map in maps.Skip(type.Geometry.Count > 0 ? 1 : 0)) DeleteMap(map);
+            if (type.Geometry.Count == 0) return;
+
+            var first = maps[0];
+            var axis = XbimGeometryReader.Axis(first.MappingOrigin);
+            var origin = new Placement(axis.Origin.Select(v => v * _toMetres).ToArray(), axis.X, axis.Z);
+            var old = first.MappedRepresentation;
+            first.MappedRepresentation = Builder.NewBodyRepresentation(type.Geometry, origin);
+            if (!_ifc.Instances.OfType<IIfcRepresentationMap>().Any(m => m.MappedRepresentation == old)) DeleteRepresentation(old);
+        }
+
+        /// <summary>Deletes a representation map, its representation and the mapped items using it.</summary>
+        private void DeleteMap(IIfcRepresentationMap map)
+        {
+            foreach (var item in _ifc.Instances.OfType<IIfcMappedItem>().Where(i => i.MappingSource == map).ToList())
+            {
+                foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
+                Delete(item);
+            }
+            var representation = map.MappedRepresentation;
+            Delete(map);
+            DeleteRepresentation(representation);
+        }
+
+        /// <summary>
+        /// Matches the element's openings with those voiding it in the file by GlobalId: matches are applied like objects (placed relative to the
+        /// element), missing ones are deleted and new ones written.
+        /// </summary>
+        private void ApplyOpenings(Element element, IIfcElement entity, Scope scope) =>
+            Diff(entity.HasOpenings.Select(r => (IIfcObjectDefinition)r.RelatedOpeningElement).Where(o => o != null), element.Openings,
+                (opening, e) =>
+                {
+                    PlaceOnHost(opening, (IIfcProduct)e, entity, scope);
+                    ApplyObject(opening, e, scope);
+                },
+                opening => Builder.AddOpening(element, entity, opening, scope.Frame),
+                created => { });
+
+        /// <summary>
+        /// When the host moves, an opening the file places relative to something else (e.g. the storey) is placed relative to the host at its
+        /// old world position, so it moves with the host like openings placed relative to it.
+        /// </summary>
+        private void PlaceOnHost(Opening opening, IIfcProduct entity, IIfcProduct host, Scope scope)
+        {
+            if (!(entity.ObjectPlacement is IIfcLocalPlacement local) || host.ObjectPlacement == null || local.PlacementRelTo == host.ObjectPlacement ||
+                SamePlacement(scope.OldWorld, scope.NewWorld))
+                return;
+            var source = opening.Source as IIfcObjectDefinition ?? entity;
+            var oldWorld = Loader(source).LoadObject(source).Placement;
+            if (oldWorld == null) return;
+            local.PlacementRelTo = host.ObjectPlacement;
+            Release(local.RelativePlacement as IPersistEntity);
+            local.RelativePlacement = Builder.NewAxis(oldWorld.RelativeTo(scope.OldWorld));
+        }
+
+        /// <summary>Matches the opening's fills with the file's by GlobalId: relationships to elements no longer filling it are deleted, new fills related.</summary>
+        private void ApplyFills(Opening opening, IIfcOpeningElement entity)
+        {
+            var added = opening.Fills.ToList();
+            foreach (var rel in entity.HasFillings.ToList())
+            {
+                var kept = added.FindIndex(f => f.GlobalId != null && f.GlobalId == rel.RelatedBuildingElement?.GlobalId);
+                if (kept >= 0) added.RemoveAt(kept);
+                else Delete(rel);
+            }
+            foreach (var fill in added) Builder.Fill(entity, opening, fill);
+        }
+
+        /// <summary>Relates the element to its new type (the file's type with its GlobalId, or a new one), removing it from the old one.</summary>
+        private void ApplyElementType(Element element, IIfcElement entity, Element baseline)
+        {
+            var type = element.Type;
+            if (type?.GlobalId != null && type.GlobalId == baseline.Type?.GlobalId || type == null && baseline.Type == null) return;
+
+            foreach (var rel in entity.IsTypedBy.ToList())
+            {
+                rel.RelatedObjects.Remove(entity);
+                if (!rel.RelatedObjects.Any()) Delete(rel);
+            }
+            Builder.RelateToType(entity, type);
+        }
+
+        /// <summary>
+        /// Replaces the Body representation when the geometry differs from the file's, compared relative to the element placement
+        /// (geometry moved with its element is unchanged). Unchanged geometry keeps the original items, including skipped ones; so does an
+        /// instance still placing the same type in the same way, also when the type's geometry is edited. Instances of a type get mapped items.
+        /// </summary>
+        private void ApplyGeometry(Element element, IIfcElement entity, Element baseline)
+        {
+            var placement = element.Placement ?? baseline.Placement ?? Placement.World;
+            var baselinePlacement = baseline.Placement ?? Placement.World;
+            if (element.TypeTransform != null && baseline.TypeTransform != null && element.Type?.GlobalId != null && element.Type.GlobalId == baseline.Type?.GlobalId &&
+                SameTransform(element.TypeTransform, placement, baseline.TypeTransform, baselinePlacement))
+                return;
+            if (SameGeometry(element.Geometry, placement, baseline.Geometry, baselinePlacement)) return;
+
+            var product = (IIfcProduct)entity;
+            var oldShape = product.Representation;
+            var bodies = XbimGeometryReader.BodyRepresentations(entity).Cast<IIfcRepresentation>().ToList();
+            var kept = new List<IIfcRepresentation>();
+
+            // A shape shared with other products is left to them and this element gets its own Body only,
+            // since a representation belongs to one product shape.
+            if (oldShape != null && !(oldShape is IIfcProductDefinitionShape shared && shared.ShapeOfProduct.Count() > 1))
+            {
+                kept.AddRange(oldShape.Representations.Where(r => !bodies.Contains(r)));
+                foreach (var body in bodies) DeleteRepresentation(body);
+                Delete(oldShape);
+            }
+
+            var newBody = Builder.NewInstanceBody(element, placement) ?? (element.Geometry.Count > 0 ? Builder.NewBodyRepresentation(element.Geometry, placement) : null);
+            if (newBody != null) kept.Add(newBody);
+            product.Representation = kept.Count == 0 ? null : Builder.NewShape(kept);
+        }
+
+        /// <summary>True when two type transforms are the same relative to their element placements.</summary>
+        private static bool SameTransform(Affine a, Placement placement, Affine b, Placement baselinePlacement)
+        {
+            double[] Local(Affine t, Placement p, double[] axis) => p.PointToLocal(t.Origin.Zip(axis, (o, v) => o + v).ToArray());
+            return Close(placement.PointToLocal(a.Origin), baselinePlacement.PointToLocal(b.Origin), LengthTolerance) &&
+                new[] { (a.X, b.X), (a.Y, b.Y), (a.Z, b.Z) }.All(axes => Close(Local(a, placement, axes.Item1), Local(b, baselinePlacement, axes.Item2), LengthTolerance));
+        }
+
+        /// <summary>
+        /// Deletes a representation with its items, their styled items and the point lists and faces of face sets (deeper data is left).
+        /// The styles are released: deleted at the end of the edit if nothing else uses them.
+        /// </summary>
+        private void DeleteRepresentation(IIfcRepresentation representation)
+        {
+            foreach (var item in representation.Items.ToList())
+            {
+                foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
+                if (item is IIfcTessellatedFaceSet faceSet) Delete(faceSet.Coordinates);
+                if (item is IIfcPolygonalFaceSet polygonal) foreach (var face in polygonal.Faces.ToList()) Delete(face);
+                Delete(item);
+            }
+            Delete(representation);
+        }
+
+        /// <summary>Deletes a styled item, releasing its styles.</summary>
+        private void DeleteStyledItem(IIfcStyledItem styled)
+        {
+            foreach (var style in styled.Styles.OfType<IPersistEntity>()) Release(style);
+            Delete(styled);
+        }
+
+        private static bool SameGeometry(List<MeshGeometry> meshes, Placement placement, List<MeshGeometry> baseline, Placement baselinePlacement)
+        {
+            if (meshes.Count != baseline.Count) return false;
+            for (int i = 0; i < meshes.Count; i++)
+            {
+                MeshGeometry a = meshes[i], b = baseline[i];
+                if (a.IsClosed != b.IsClosed || !Equals(a.Colour, b.Colour) || a.Vertices.Count != b.Vertices.Count || a.Faces.Count != b.Faces.Count) return false;
+                if (!a.Faces.Zip(b.Faces, (f, g) => f.SequenceEqual(g)).All(same => same)) return false;
+                for (int v = 0; v < a.Vertices.Count; v++)
+                    if (!Close(placement.PointToLocal(a.Vertices[v]), baselinePlacement.PointToLocal(b.Vertices[v]), LengthTolerance)) return false;
+            }
+            return true;
+        }
+    }
+}

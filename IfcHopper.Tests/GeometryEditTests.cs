@@ -26,7 +26,7 @@ namespace IfcHopper.Tests
                 }), 1000),
             });
             var model = IfcBackend.Reader.Read(path);
-            return (model, ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements[0]);
+            return (model, TestModel.FirstStorey(model).Elements[0]);
         }
 
         private static string WriteBack(IfcHopperModel model)

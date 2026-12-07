@@ -1,5 +1,8 @@
+using System.Collections.Generic;
+using System.Linq;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
+using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
@@ -26,6 +29,23 @@ namespace IfcHopper.Components
             if (DA.GetData(index, ref goo) && goo != null && goo.IsValid) return true;
             goo = null;
             return false;
+        }
+
+        /// <summary>Reads an optional edit. A supplied empty input is a change to the default value of T.</summary>
+        public static bool TryReadChange<T>(GH_Component component, IGH_DataAccess DA, int index, out T value)
+        {
+            value = default;
+            var input = component.Params.Input[index];
+            if (!IsSupplied(input) || input.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count > 0) return false;
+            if (!DA.GetData(index, ref value)) value = default;
+            return !(value is IGH_Goo goo) || goo.IsValid;
+        }
+
+        public static IEnumerable<T> ValidItems<T>(IGH_DataAccess DA, int index) where T : class
+        {
+            var items = new List<IfcHopperGoo<T>>();
+            DA.GetDataList(index, items);
+            return items.Where(item => item != null && item.IsValid).Select(item => item.Value);
         }
     }
 }

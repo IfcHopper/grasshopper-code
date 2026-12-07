@@ -46,7 +46,7 @@ namespace IfcHopper.Tests
             var source = TestFiles.NewPath();
             IfcBackend.Writer.Write(new IfcHopperModel(project), source);
             var model = IfcBackend.Reader.Read(source);
-            return (model, ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0]);
+            return (model, TestModel.FirstStorey(model));
         }
 
         private static Element Box(string name, Colour colour, double x = 0)
@@ -89,7 +89,7 @@ namespace IfcHopper.Tests
                 Assert.Empty(Unused(ifc));
                 Assert.Equal(2, ifc.Instances.OfType<IIfcSurfaceStyle>().Count());
             }
-            var read = ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements;
+            var read = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements;
             Assert.Equal(new[] { Red, Blue }, read.Select(e => e.Geometry[0].Colour));
         }
 

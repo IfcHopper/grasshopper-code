@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class StoreyParam : GH_Param<StoreyGoo>
+    public class StoreyParam : IfcParam<StoreyGoo>
     {
         public StoreyParam()
-          : base("Storey", "St", "IfcHopper building storey.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Storey", "St", "IfcHopper building storey.", GH_Exposure.primary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override Bitmap Icon => Properties.Resources.StoreyParam;
 

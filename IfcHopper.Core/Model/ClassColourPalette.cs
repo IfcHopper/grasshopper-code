@@ -12,13 +12,20 @@ namespace IfcHopper.Core.Model
     public sealed class ClassColourPalette
     {
         private readonly Dictionary<string, Colour> _overrides = new Dictionary<string, Colour>(StringComparer.OrdinalIgnoreCase);
+        private readonly ISchemaInfo _schema;
 
         /// <summary>Creates a palette, copying the paired override lists.</summary>
         /// <param name="classes">Exact IFC class names to override, ignoring case and surrounding whitespace. * sets the fallback for all other classes. Null means no overrides.</param>
         /// <param name="colours">Colours paired by index with classes. Null means no overrides.</param>
         /// <exception cref="ArgumentException">List lengths differ, or an override has a blank, unknown or duplicate class or a null colour.</exception>
         public ClassColourPalette(IReadOnlyList<string> classes = null, IReadOnlyList<Colour> colours = null)
+            : this(classes, colours, IfcBackend.Schema) { }
+
+        /// <inheritdoc cref="ClassColourPalette(IReadOnlyList{string},IReadOnlyList{Colour})"/>
+        /// <param name="schema">Schema used to validate the override and requested class names.</param>
+        public ClassColourPalette(IReadOnlyList<string> classes, IReadOnlyList<Colour> colours, ISchemaInfo schema)
         {
+            _schema = schema ?? throw new ArgumentNullException(nameof(schema));
             if ((classes?.Count ?? 0) != (colours?.Count ?? 0))
                 throw new ArgumentException($"Give one Colour per override Class ({classes?.Count ?? 0} classes, {colours?.Count ?? 0} colours).");
             for (int i = 0; i < (classes?.Count ?? 0); i++)
@@ -47,8 +54,8 @@ namespace IfcHopper.Core.Model
             return new Colour((64 + hash[0] % 160) / 255.0, (64 + hash[1] % 160) / 255.0, (64 + hash[2] % 160) / 255.0);
         }
 
-        private static string CanonicalClass(string text) =>
-            !string.IsNullOrWhiteSpace(text) && IfcBackend.Schema.FindClass(text.Trim()) is string name ? name
+        private string CanonicalClass(string text) =>
+            !string.IsNullOrWhiteSpace(text) && _schema.FindClass(text.Trim()) is string name ? name
                 : throw new ArgumentException($"'{text}' is not an IFC class. Give a class name such as IfcWall or IfcSlab.");
     }
 }

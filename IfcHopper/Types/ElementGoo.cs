@@ -20,6 +20,10 @@ namespace IfcHopper.Types
         /// <summary>This wrapper's view of the shared cut meshes of the element and its parts, for <see cref="_metresPerUnit"/>.</summary>
         private Mesh[] _meshes;
         private double _metresPerUnit;
+        private double _toleranceMetres;
+        private Element _preparedElement;
+        private BoundingBox _clippingBox = BoundingBox.Empty;
+        private string _previewWarning;
 
         public ElementGoo() { }
 
@@ -27,59 +31,77 @@ namespace IfcHopper.Types
 
         public override string TypeName => "IFC Element";
 
-        public override string TypeDescription => "IfcHopper element (IfcElement subtype).";
+        public override string TypeDescription => "IfcHopper element (IfcElement subtype). Keep this value wired; it cannot be saved as internalised data.";
 
         public override IGH_Goo Duplicate() => new ElementGoo(Value);
 
-        public override string ToString() => Value == null ? "Null Element" : $"{Value.IfcClass}: {Value.Name}";
+        public override string ToString() => Value == null ? "Null Element" :
+            $"{Value.IfcClass}: {Value.Name}" + (Value == _preparedElement && _previewWarning != null ? $" ({_previewWarning})" : "");
 
         /// <summary>Display colour of each mesh: its own style, else the material colour of its element; null when neither is styled.</summary>
         private Colour[] _colours;
 
         /// <summary>Computes the shared cut meshes now (during a solve), so that drawing finds them ready.</summary>
-        internal void PrepareMeshes() => _ = Meshes;
+        internal string PrepareMeshes(DocumentUnits units)
+        {
+            _ = Meshes(units);
+            return _previewWarning;
+        }
 
         /// <summary>
         /// Body meshes of the element and of its parts (recursively) with their openings subtracted, in document units; empty when there is
         /// none or it cannot be read. Shared with other wrappers through <see cref="CutBodies"/>: never change them.
         /// </summary>
-        private Mesh[] Meshes
+        private Mesh[] Meshes(DocumentUnits units)
         {
-            get
+            var scale = units.MetresPerUnit;
+            if (_meshes != null && _preparedElement == Value && _metresPerUnit == scale && _toleranceMetres == units.ToleranceMetres) return _meshes;
+            var bounds = BoundingBox.Empty;
+            string warning = null;
+            var body = new List<(Mesh Mesh, Colour Colour)>();
+            try
             {
-                var scale = DocumentUnits.MetresPerUnit();
-                if (_meshes != null && _metresPerUnit == scale) return _meshes;
-                _metresPerUnit = scale;
-                try
-                {
-                    var body = Value == null ? new List<(Mesh Mesh, Colour Colour)>() : WithParts(Value).SelectMany(e => CutBodies.Get(e).Body).ToList();
-                    _colours = body.Select(b => b.Colour).ToArray();
-                    _meshes = body.Select(b => b.Mesh).ToArray();
-                    // Display meshes are colour-free; IFC styles remain data until a user
-                    // explicitly previews them, or we restore them on a baked copy (#18).
-                }
-                catch (Exception)
-                {
-                    _colours = Array.Empty<Colour>();
-                    _meshes = Array.Empty<Mesh>();
-                }
-                return _meshes;
+                if (Value != null)
+                    foreach (var element in WithParts(Value))
+                    {
+                        var cut = CutBodies.Get(element, units);
+                        body.AddRange(cut.Body);
+                        bounds.Union(cut.Bounds);
+                        if (cut.Failed && warning == null)
+                            warning = $"Could not subtract openings from {element.IfcClass} '{element.Name}'. The uncut body is displayed.";
+                    }
             }
+            catch (Exception error) when (CutBodies.IsReadFailure(error))
+            {
+                warning = $"Preview unavailable for {Value.IfcClass} '{Value.Name}': {error.Message}";
+                body.Clear();
+                bounds = BoundingBox.Empty;
+            }
+            // Preview meshes carry no IFC colour. Baking restores the colour on a copy.
+            _colours = body.Select(b => b.Colour).ToArray();
+            _meshes = body.Select(b => b.Mesh).ToArray();
+            _clippingBox = bounds;
+            _previewWarning = warning;
+            _preparedElement = Value;
+            _metresPerUnit = scale;
+            _toleranceMetres = units.ToleranceMetres;
+            return _meshes;
         }
 
         private static IEnumerable<Element> WithParts(Element element) => new[] { element }.Concat(element.Parts.SelectMany(WithParts));
 
         /// <summary>All body meshes joined into an owned mesh; optionally restore IFC colours for baking. Null without geometry.</summary>
-        private Mesh JoinedMesh(bool includeIfcColours = false)
+        private Mesh JoinedMesh(DocumentUnits units, bool includeIfcColours = false)
         {
-            if (Meshes.Length == 0) return null;
+            var meshes = Meshes(units);
+            if (meshes.Length == 0) return null;
             var joined = new Mesh();
-            for (int i = 0; i < Meshes.Length; i++)
+            for (int i = 0; i < meshes.Length; i++)
             {
-                if (!includeIfcColours || _colours[i] == null) joined.Append(Meshes[i]);
+                if (!includeIfcColours || _colours[i] == null) joined.Append(meshes[i]);
                 else
                 {
-                    using var coloured = Meshes[i].DuplicateMesh();
+                    using var coloured = meshes[i].DuplicateMesh();
                     coloured.VertexColors.CreateMonotoneMesh(DocumentGeometry.ToColor(_colours[i]));
                     joined.Append(coloured);
                 }
@@ -91,7 +113,7 @@ namespace IfcHopper.Types
         {
             if (typeof(Q).IsAssignableFrom(typeof(GH_Mesh)))
             {
-                var mesh = JoinedMesh();
+                var mesh = JoinedMesh(DocumentUnits.Fallback);
                 if (mesh == null) return false;
                 target = (Q)(object)new GH_Mesh(mesh);
                 return true;
@@ -99,25 +121,27 @@ namespace IfcHopper.Types
             return base.CastTo(ref target);
         }
 
-        public BoundingBox ClippingBox
+        public BoundingBox ClippingBox => Bounds(DocumentUnits.Fallback);
+
+        internal BoundingBox Bounds(DocumentUnits units)
         {
-            get
-            {
-                var box = BoundingBox.Empty;
-                foreach (var mesh in Meshes) box.Union(mesh.GetBoundingBox(false));
-                return box;
-            }
+            _ = Meshes(units);
+            return _clippingBox;
         }
 
         public void DrawViewportMeshes(GH_PreviewMeshArgs args)
         {
-            foreach (var mesh in Meshes) args.Pipeline.DrawMeshShaded(mesh, args.Material);
+            var document = args.Viewport?.ParentView?.Document;
+            var units = document == null ? DocumentUnits.Fallback : DocumentUnits.ForRhino(document);
+            foreach (var mesh in Meshes(units)) args.Pipeline.DrawMeshShaded(mesh, args.Material);
         }
 
         public void DrawViewportWires(GH_PreviewWireArgs args)
         {
             if (!Grasshopper.CentralSettings.PreviewMeshEdges) return;
-            foreach (var mesh in Meshes) args.Pipeline.DrawMeshWires(mesh, args.Color, args.Thickness);
+            var document = args.Viewport?.ParentView?.Document;
+            var units = document == null ? DocumentUnits.Fallback : DocumentUnits.ForRhino(document);
+            foreach (var mesh in Meshes(units)) args.Pipeline.DrawMeshWires(mesh, args.Color, args.Thickness);
         }
 
         public bool BakeGeometry(RhinoDoc doc, ObjectAttributes att, out Guid obj_guid) => BakeGeometry(doc, att, true, out obj_guid);
@@ -130,6 +154,7 @@ namespace IfcHopper.Types
         internal bool BakeGeometry(RhinoDoc doc, ObjectAttributes att, bool asBlock, out Guid obj_guid)
         {
             obj_guid = Guid.Empty;
+            var units = DocumentUnits.ForRhino(doc);
             var attributes = att?.Duplicate() ?? doc.CreateDefaultAttributes();
             attributes.Name = Value.Name;
             attributes.SetUserString(DocumentBlocks.IfcClassKey, Value.IfcClass ?? "");
@@ -141,12 +166,12 @@ namespace IfcHopper.Types
                 if (definition >= 0)
                 {
                     SetColour(attributes, Value.Material?.DisplayColour);
-                    obj_guid = doc.Objects.AddInstanceObject(definition, DocumentBlocks.ToTransform(Value.TypeTransform), attributes);
+                    obj_guid = doc.Objects.AddInstanceObject(definition, DocumentBlocks.ToTransform(Value.TypeTransform, units), attributes);
                     return obj_guid != Guid.Empty;
                 }
             }
 
-            using var mesh = JoinedMesh(includeIfcColours: true);
+            using var mesh = JoinedMesh(units, includeIfcColours: true);
             if (mesh == null) return false;
             SetColour(attributes, _colours.FirstOrDefault(c => c != null));
             obj_guid = doc.Objects.AddMesh(mesh, attributes);

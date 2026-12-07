@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using IfcHopper.Core.Model;
 
+using static IfcHopper.Core.Geometry.Vector3;
+
 namespace IfcHopper.Core.Geometry
 {
     /// <summary>Point and mesh containment in closed meshes, e.g. to tell an element its openings remove entirely from a failed boolean.</summary>
@@ -135,8 +137,6 @@ namespace IfcHopper.Core.Geometry
 
         private static double[] Lerp(double[] a, double[] b, double t) => new[] { a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t };
         private static double[] Sub(double[] a, double[] b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
-        private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        private static double[] Cross(double[] a, double[] b) => new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
         private static double Length(double[] a) => Math.Sqrt(Dot(a, a));
     }
 }

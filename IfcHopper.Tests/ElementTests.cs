@@ -64,7 +64,7 @@ namespace IfcHopper.Tests
             var path = TestFiles.NewPath();
             IfcBackend.Writer.Write(new IfcHopperModel(project), path);
             var readSite = IfcBackend.Reader.Read(path).Project.Sites[0];
-            var elements = ((Building)readSite.Facilities[0]).Storeys[0].Elements;
+            var elements = ((Building)readSite.Facilities[0]).Storeys.First().Elements;
 
             Assert.Equal(new[] { "IfcWall", "IfcColumn", "IfcBuildingElementProxy" }, elements.Select(e => e.IfcClass));
             Assert.Equal("SOLIDWALL", elements[0].PredefinedType);

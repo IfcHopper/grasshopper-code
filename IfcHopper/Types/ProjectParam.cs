@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class ProjectParam : GH_Param<ProjectGoo>
+    public class ProjectParam : IfcParam<ProjectGoo>
     {
         public ProjectParam()
-          : base("Project", "Pr", "IfcHopper project.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Project", "Pr", "IfcHopper project.", GH_Exposure.primary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override Bitmap Icon => Properties.Resources.ProjectParam;
 

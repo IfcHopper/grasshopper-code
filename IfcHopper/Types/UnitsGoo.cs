@@ -14,7 +14,13 @@ namespace IfcHopper.Types
 
         public override string TypeDescription => "IfcHopper project units (IfcUnitAssignment).";
 
-        public override IGH_Goo Duplicate() => new UnitsGoo(Value);
+        public override IGH_Goo Duplicate() => new UnitsGoo(Value == null ? null : new Units
+        {
+            Length = Value.Length,
+            Area = Value.Area,
+            Volume = Value.Volume,
+            Angle = Value.Angle,
+        });
 
         public override string ToString() =>
             Value == null ? "Null Units" : $"IfcUnitAssignment: {Value.Length.Symbol}, {Value.Area.Symbol}, {Value.Volume.Symbol}, {Value.Angle.Symbol}";

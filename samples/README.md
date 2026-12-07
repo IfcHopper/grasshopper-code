@@ -26,6 +26,8 @@ Samples that write a file write it to `ifc/` next to the definition. The Write t
 
 ## Regenerating
 
+SampleBuilder derives stable Grasshopper object and document IDs from the sample number and the order in which the objects are created. Repeated builds with the same Rhino version and settings may differ in the Grasshopper definition date, the IFC `FILE_NAME` timestamp and IFC2X3 owner-history timestamps. The builder keeps an existing companion Rhino file when its model contents match. Set `IFCHOPPER_SAMPLE_OUTPUT` to an empty scratch directory to verify a full regeneration before replacing tracked samples.
+
 The definitions are generated; do not edit them by hand. Each one is built in code by `tools/SampleBuilder` (one class per sample in `tools/SampleBuilder/Samples`). The builder runs Rhino 8 headless (Rhino.Inside), loads IfcHopper from its build output, and solves every definition. It fails when a component reports an error, an unexpected warning or remark, or when objects overlap on the canvas. It then saves the `.gh` files, the `.3dm` of sample 07 and the IFC files.
 
 Samples explicitly show advanced parameters for discoverability, including Deconstruct outputs. New components with secondary metadata placed from the toolbar start compact; use the bottom arrow to expand and the top arrow to collapse unused metadata. Connected parameters and configured inputs remain visible. See [compact parameters](../docs/ADVANCED_INPUTS.md) for the groups and compatibility behavior.
@@ -38,6 +40,8 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- --describe     # i
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --docs ../grasshopper-documentation   # component pages of the docs site
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --find Block   # Grasshopper components by name
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs # compact input layout, persistence and undo regressions
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-goo # goo duplication, archive roundtrips and bake document units
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-saved-samples # open the checked-in Grasshopper definitions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-large-coordinates # synthetic survey IFCs, definitions and precision checks
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-custom-preview # native material override, plain geometry and bake-style regressions
 

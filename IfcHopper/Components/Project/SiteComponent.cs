@@ -39,35 +39,16 @@ namespace IfcHopper.Components
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
-            string name = null, description = null;
-            var sites = new List<SiteGoo>();
-            var facilities = new List<FacilityGoo>();
-            var spaces = new List<SpaceGoo>();
-            var elements = new List<ElementGoo>();
-            if (!DA.GetData(0, ref name)) return;
+            string description = null;
+            if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
-            DA.GetDataList(2, sites);
-            DA.GetDataList(3, facilities);
-            DA.GetDataList(4, spaces);
-            DA.GetDataList(5, elements);
 
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
-                return;
-            }
-
-            var site = new Site(name.Trim()) { Description = description };
-            site.Sites.AddRange(sites.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            site.Facilities.AddRange(facilities.Where(f => f != null && f.IsValid).Select(f => f.Value));
-            site.Spaces.AddRange(spaces.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            site.Elements.AddRange(elements.Where(e => e != null && e.IsValid).Select(e => e.Value));
-            var globalId = ComponentGlobalId.Resolve(this, DA, 9);
-            if (globalId == null) return;
-            site.GlobalId = globalId;
-            site.Placement = ComponentPlacement.Read(DA, 8);
-            ComponentPropertySets.Apply(this, DA, 6, site);
-            ComponentClassifications.Apply(this, DA, site);
+            var site = new Site(name) { Description = description };
+            site.Sites.AddRange(ComponentInputs.ValidItems<Site>(DA, 2));
+            site.Facilities.AddRange(ComponentInputs.ValidItems<Facility>(DA, 3));
+            site.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 4));
+            site.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 5));
+            if (!ApplyIdentityAndMetadata(DA, site, 9, 6, 8)) return;
             DA.SetData(0, new SiteGoo(site));
         }
 

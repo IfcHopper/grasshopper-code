@@ -63,7 +63,7 @@ namespace IfcHopper.Components
             set.Layers.AddRange(materials.Select((m, i) => new MaterialLayer
             {
                 Material = (Material)m.Value,
-                Thickness = DocumentUnits.ToMetres(thicknesses[i]),
+                Thickness = DocumentUnits.For(this).ToMetres(thicknesses[i]),
                 Name = names.Count > 0 && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : null,
             }));
             DA.SetData(0, new MaterialGoo(set));

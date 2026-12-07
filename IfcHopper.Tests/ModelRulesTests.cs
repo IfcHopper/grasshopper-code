@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using IfcHopper.Core.Geometry;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
 using Xunit;
@@ -9,6 +11,55 @@ namespace IfcHopper.Tests
     /// <summary>Core rules that do not involve reading or writing files.</summary>
     public class ModelRulesTests
     {
+        [Theory]
+        [InlineData(0.001)]
+        [InlineData(0.3048)]
+        [InlineData(0.0254)]
+        public void UnitScale_ConvertsDimensionlessLengthsAreasAndVolumes(double metresPerUnit)
+        {
+            var factors = new[] { 1, metresPerUnit, metresPerUnit * metresPerUnit, metresPerUnit * metresPerUnit * metresPerUnit };
+            for (int dimension = 0; dimension < factors.Length; dimension++)
+            {
+                var si = UnitScale.ToSi(5, metresPerUnit, dimension);
+                Assert.Equal(5 * factors[dimension], si, 12);
+                Assert.Equal(5, UnitScale.FromSi(si, metresPerUnit, dimension), 12);
+            }
+        }
+
+        [Fact]
+        public void LazyList_RethrowsTheOriginalFailureWithoutPublishingAPartialList()
+        {
+            var list = new LazyList<int>();
+            var expected = new InvalidDataException("Test load failed.");
+            var attempts = 0;
+            IEnumerable<int> Load()
+            {
+                attempts++;
+                yield return 1;
+                throw expected;
+            }
+
+            list.SetLoader(Load);
+            Assert.Same(expected, Assert.Throws<InvalidDataException>(() => list.Value));
+            Assert.Same(expected, Assert.Throws<InvalidDataException>(() => list.Value));
+            Assert.False(list.IsLoaded);
+            Assert.Equal(1, attempts);
+        }
+
+        [Fact]
+        public void SpatialRules_RejectOpeningsAsContainedElementsOrParts()
+        {
+            var opening = new Opening("Window void");
+            var storey = new Storey("L1");
+            var wall = new Element("Wall", "IfcWall");
+
+            Assert.False(SpatialRules.Accepts(storey, opening));
+            Assert.False(SpatialRules.Accepts(wall, opening));
+            Assert.Contains("Openings", SpatialRules.Check(storey, opening));
+            Assert.Contains("Openings", SpatialRules.Check(wall, opening));
+            Assert.True(SpatialRules.Accepts(storey, wall));
+        }
+
         [Fact]
         public void FilePath_UsesDefaults()
         {

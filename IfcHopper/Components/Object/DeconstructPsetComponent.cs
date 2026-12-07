@@ -54,14 +54,15 @@ namespace IfcHopper.Components
             DA.SetData(1, set.Description);
             DA.SetData(2, set.FromType);
             DA.SetDataList(3, set.Properties.Select(p => p.Name));
-            DA.SetDataList(4, set.Properties.Select(Value));
+            var units = DocumentUnits.For(this);
+            DA.SetDataList(4, set.Properties.Select(property => Value(property, units)));
             DA.SetDataList(5, set.Properties.Select(p => p.ValueType));
             DA.SetDataList(6, set.Properties.Select(p => p.Kind.ToString()));
         }
 
-        private static IGH_Goo Value(Property property)
+        private static IGH_Goo Value(Property property, DocumentUnits units)
         {
-            switch (property.WithNumbers(DocumentUnits.FromSi).Value)
+            switch (property.WithNumbers(units.FromSi).Value)
             {
                 case null: return null;
                 case bool b: return new GH_Boolean(b);

@@ -23,14 +23,14 @@ namespace IfcHopper.Tests
         {
             var model = IfcBackend.Reader.Read(SampleIfc(name));
             Assert.NotNull(model.Project);
-            Assert.NotEmpty(Descendants(model.Project).OfType<Element>());
+            Assert.NotEmpty(TestModel.Descendants(model.Project).OfType<Element>());
         }
 
         [Fact]
         public void TypesAndBlocksSample_ContainsColumnsAndChairsInOneStorey()
         {
             var model = IfcBackend.Reader.Read(SampleIfc("07 Types and blocks"));
-            var storey = Assert.Single(Descendants(model.Project).OfType<Storey>());
+            var storey = Assert.Single(TestModel.Descendants(model.Project).OfType<Storey>());
             var elements = storey.Elements;
             Assert.Equal(5, elements.Count);
 
@@ -76,9 +76,7 @@ namespace IfcHopper.Tests
         }
 
         private static List<Element> Elements(string name) =>
-            Descendants(IfcBackend.Reader.Read(SampleIfc(name)).Project).OfType<Element>().ToList();
+            TestModel.Descendants(IfcBackend.Reader.Read(SampleIfc(name)).Project).OfType<Element>().ToList();
 
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) =>
-            parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
     }
 }

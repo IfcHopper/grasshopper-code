@@ -12,7 +12,7 @@ using Grasshopper.Kernel.Attributes;
 namespace IfcHopper.Components
 {
     /// <summary>Compacts unused metadata parameters and draws expand/collapse controls without altering the parameter server.</summary>
-    internal sealed class CollapsibleComponentAttributes : GH_ComponentAttributes
+    internal sealed partial class CollapsibleComponentAttributes : GH_ComponentAttributes
     {
         // GH1 8.20 stores the rendered tag list internally; IGH_Param.StateTags returns
         // a fresh list, so updating it cannot move the icons used by rendering/tooltips.
@@ -201,12 +201,9 @@ namespace IfcHopper.Components
             if (!interactive) RenderControls(canvas, graphics, false);
         }
 
-        private void CanvasPrePaintOverlay(GH_Canvas canvas)
+        private void PaintOverlay(GH_Canvas canvas, List<(IGH_DocumentObject Object, RectangleF Bounds)> visible)
         {
-            if (canvas.DrawingMode != GH_CanvasMode.Control || _button.IsEmpty
-                || !ReferenceEquals(canvas.Document, _component.OnPingDocument())) return;
-            var bounds = Bounds;
-            if (!canvas.Viewport.IsVisible(ref bounds, 10)) return;
+            if (_button.IsEmpty) return;
             var graphics = canvas.Graphics;
             var state = graphics.Save();
             try
@@ -223,13 +220,10 @@ namespace IfcHopper.Components
                     var outlineState = graphics.Save();
                     try
                     {
-                        foreach (var other in canvas.Document.Objects)
+                        foreach (var other in visible)
                         {
-                            if (ReferenceEquals(other, Owner) || other.Attributes == null) continue;
-                            var otherBounds = other.Attributes.Bounds;
-                            if (!otherBounds.IntersectsWith(Bounds)) continue;
-                            using var occlusion = new Region(otherBounds);
-                            graphics.ExcludeClip(occlusion);
+                            if (ReferenceEquals(other.Object, Owner) || !other.Bounds.IntersectsWith(Bounds)) continue;
+                            graphics.SetClip(other.Bounds, CombineMode.Exclude);
                         }
                         capsule.SetJaggedEdges(Owner.Params.Input.Count == 0, Owner.Params.Output.Count == 0);
                         var style = GH_CapsuleRenderEngine.GetImpliedStyle(palette, Selected, Owner.Locked, Owner.Hidden);
@@ -370,84 +364,6 @@ namespace IfcHopper.Components
             }
             return base.RespondToMouseDown(sender, e);
         }
-
-        private void AttachHoverCanvas(GH_Canvas canvas)
-        {
-            if (ReferenceEquals(canvas, _hoverCanvas)) return;
-            DetachHoverCanvas();
-            if (!ReferenceEquals(canvas.Document, _component.OnPingDocument())) return;
-            _hoverCanvas = canvas;
-            _cursorControl = canvas.PointToClient(Cursor.Position);
-            _hasCursor = canvas.ClientRectangle.Contains(_cursorControl);
-            // Canvas events cover the approach region outside the component's hit bounds.
-            // Component-level RespondToMouseMove is deliberately not used for hover refresh.
-            canvas.MouseMove += CanvasMouseMove;
-            canvas.MouseLeave += CanvasMouseLeave;
-            canvas.CanvasPrePaintOverlay += CanvasPrePaintOverlay;
-            canvas.DocumentChanged += CanvasDocumentChanged;
-            canvas.Disposed += CanvasDisposed;
-        }
-
-        internal void DetachHoverCanvas()
-        {
-            if (_hoverCanvas != null)
-            {
-                _hoverCanvas.MouseMove -= CanvasMouseMove;
-                _hoverCanvas.MouseLeave -= CanvasMouseLeave;
-                _hoverCanvas.CanvasPrePaintOverlay -= CanvasPrePaintOverlay;
-                _hoverCanvas.DocumentChanged -= CanvasDocumentChanged;
-                _hoverCanvas.Disposed -= CanvasDisposed;
-                _hoverCanvas = null;
-            }
-            _hasCursor = false;
-            _hoverRadius = 1.5f;
-            _collapseRadius = 1.5f;
-            for (int i = 0; i < _parameterRadii.Length; i++) _parameterRadii[i] = 1.5f;
-        }
-
-        private void CanvasMouseMove(object sender, MouseEventArgs e)
-        {
-            if (_hoverCanvas == null) return;
-            if (!ReferenceEquals(_hoverCanvas.Document, _component.OnPingDocument()))
-            {
-                DetachHoverCanvas();
-                return;
-            }
-            _cursorControl = e.Location;
-            _hasCursor = true;
-            UpdateHoverRadius(ButtonRadius(Distance(ButtonCenter, _hoverCanvas.Viewport.UnprojectPoint(e.Location))));
-            UpdateParameterRadii(_hoverCanvas.Viewport.UnprojectPoint(e.Location));
-        }
-
-        private void CanvasMouseLeave(object sender, EventArgs e)
-        {
-            _hasCursor = false;
-            UpdateHoverRadius(1.5f);
-            UpdateParameterRadii(null);
-        }
-
-        private void UpdateParameterRadii(PointF? cursor)
-        {
-            bool changed = false;
-            var collapseRadius = cursor.HasValue && !_collapseButton.IsEmpty ? ButtonRadius(Distance(CenterOf(_collapseButton), cursor.Value)) : 1.5f;
-            if (_collapseRadius != collapseRadius) { _collapseRadius = collapseRadius; changed = true; }
-            for (int i = 0; i < _parameterControls.Count; i++)
-            {
-                var radius = cursor.HasValue ? ButtonRadius(Distance(_parameterControls[i].Center, cursor.Value)) : 1.5f;
-                if (_parameterRadii[i] != radius) { _parameterRadii[i] = radius; changed = true; }
-            }
-            if (changed) _hoverCanvas?.Invalidate();
-        }
-
-        private void UpdateHoverRadius(float value)
-        {
-            if (_hoverRadius == value) return;
-            _hoverRadius = value;
-            _hoverCanvas?.Invalidate();
-        }
-
-        private void CanvasDocumentChanged(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => DetachHoverCanvas();
-        private void CanvasDisposed(object sender, EventArgs e) => DetachHoverCanvas();
 
         private static float Distance(PointF a, PointF b)
         {

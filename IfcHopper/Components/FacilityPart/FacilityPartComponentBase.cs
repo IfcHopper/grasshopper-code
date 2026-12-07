@@ -51,17 +51,11 @@ namespace IfcHopper.Components
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
-            string name = null, description = null, type = null, usageText = null;
-            if (!DA.GetData(0, ref name)) return;
+            string description = null, type = null, usageText = null;
+            if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
             DA.GetData(2, ref type);
             DA.GetData(3, ref usageText);
-
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
-                return;
-            }
 
             var usage = FacilityUsage.NotDefined;
             if (!string.IsNullOrWhiteSpace(usageText) &&
@@ -71,28 +65,17 @@ namespace IfcHopper.Components
                 return;
             }
 
-            var part = new FacilityPart(PartKind, name.Trim()) { Description = description, Usage = usage };
+            var part = new FacilityPart(PartKind, name) { Description = description, Usage = usage };
             if (!part.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
-            var nested = new List<FacilityPartGoo>();
-            DA.GetDataList(4, nested);
-            foreach (var child in nested.Where(p => p != null && p.IsValid).Select(p => p.Value))
+            foreach (var child in ComponentInputs.ValidItems<FacilityPart>(DA, 4))
             {
                 if (part.Accepts(child)) part.Parts.Add(child);
                 else AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{child.IfcClass} '{child.Name}' cannot be part of {part.IfcClass} and was skipped.");
             }
-            var globalId = ComponentGlobalId.Resolve(this, DA, 10);
-            if (globalId == null) return;
-            part.GlobalId = globalId;
-            part.Placement = ComponentPlacement.Read(DA, 9);
-            ComponentPropertySets.Apply(this, DA, 7, part);
-            ComponentClassifications.Apply(this, DA, part);
-            var spaces = new List<SpaceGoo>();
-            DA.GetDataList(5, spaces);
-            part.Spaces.AddRange(spaces.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            var elements = new List<ElementGoo>();
-            DA.GetDataList(6, elements);
-            part.Elements.AddRange(elements.Where(e => e != null && e.IsValid).Select(e => e.Value));
+            if (!ApplyIdentityAndMetadata(DA, part, 10, 7, 9)) return;
+            part.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 5));
+            part.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 6));
             DA.SetData(0, new FacilityPartGoo(part));
         }
     }

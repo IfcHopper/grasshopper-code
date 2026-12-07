@@ -7,6 +7,8 @@ using Grasshopper.Kernel.Parameters;
 using Grasshopper.Kernel.Types;
 using IfcHopper.Core.Model;
 
+using static SampleBuilder.HostCheck;
+
 namespace SampleBuilder
 {
     internal static class ClassColourChecks
@@ -103,11 +105,6 @@ namespace SampleBuilder
                 }
             }
             Console.WriteLine("Class Colours: tree/null correspondence, repeated solves, reordering, partial overrides, transparency, spatial/types, invalid inputs and upstream preservation passed.");
-        }
-
-        private static void Require(bool condition, string message)
-        {
-            if (!condition) throw new InvalidOperationException(message);
         }
     }
 }

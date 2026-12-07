@@ -39,7 +39,7 @@ namespace IfcHopper.Components
             foreach (var goo in colourGoo)
                 colours.Add(goo == null || !goo.IsValid || goo.Value.IsEmpty ? null : DocumentGeometry.ToColour(goo.Value));
             ClassColourPalette palette;
-            try { palette = new ClassColourPalette(classes, colours); }
+            try { palette = new ClassColourPalette(classes, colours, PluginBackend.Schema); }
             catch (ArgumentException ex)
             {
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);

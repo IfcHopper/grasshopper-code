@@ -6,31 +6,10 @@ using IfcHopper.Core.IO;
 
 namespace IfcHopper.Core.Model
 {
-    public class Element : TypedModelObject
+    public class Element : ProductDefinition
     {
         public const string DefaultIfcClass = "IfcBuildingElementProxy";
         public const string DefaultName = "Hopper Object";
-
-        /// <summary>IFC entity name, e.g. "IfcWall". Must be an instantiable IfcElement subclass.</summary>
-        public string IfcClass { get; set; }
-
-        /// <summary>Predefined types of <see cref="IfcClass"/>, from the active backend's schema.</summary>
-        public override IReadOnlyList<string> PredefinedTypes => IfcBackend.Schema.GetPredefinedTypes(IfcClass);
-
-        /// <summary>Identifier of the element, e.g. a mark or the id of the authoring tool (IfcElement.Tag); null when not set.</summary>
-        public string Tag { get; set; }
-
-        private Lazy<Dictionary<string, object>> _attributes = new Lazy<Dictionary<string, object>>(() => new Dictionary<string, object>());
-
-        /// <summary>
-        /// Attributes of <see cref="IfcClass"/> beyond those modelled here, e.g. OverallHeight of IfcDoor (see ISchemaInfo.GetAttributes):
-        /// text, double (lengths in metres, areas in m², volumes in m³), long, bool, or the name of an enumeration value.
-        /// </summary>
-        public Dictionary<string, object> Attributes => _attributes.Value;
-        internal bool AttributesLoaded => _attributes.IsValueCreated;
-
-        /// <summary>Reads <see cref="Attributes"/> on first access (models read from a file).</summary>
-        internal void LoadAttributes(Func<Dictionary<string, object>> loader) => _attributes = new Lazy<Dictionary<string, object>>(loader);
 
         /// <summary>Elements this one is made of (IfcRelAggregates), e.g. the parts of an IfcElementAssembly.</summary>
         public ChildView<Element> Parts => new ChildView<Element>(this);
@@ -44,52 +23,14 @@ namespace IfcHopper.Core.Model
         /// <summary>Fills <see cref="Openings"/> on first access (models read from a file).</summary>
         internal void LoadOpenings(Func<IEnumerable<Opening>> loader) => _openings.SetLoader(loader);
 
-        private LazyList<MeshGeometry> _geometry = new LazyList<MeshGeometry>();
-        /// <summary>Body geometry in world coordinates (metres). Written relative to the element placement.</summary>
-        public List<MeshGeometry> Geometry => _geometry.Value;
-        /// <summary>True when the geometry was accessed or edited, so it must be compared with the file on write back.</summary>
-        internal bool GeometryLoaded => _geometry.IsLoaded || _geometryEdited;
-        private bool _geometryEdited;
+        /// <summary>The element's direct material assignment. Loads the material on first access for read elements.</summary>
+        public MaterialDefinition OwnMaterial => base.Material;
 
-        private List<string> _skippedGeometry = new List<string>();
-        /// <summary>IFC classes of representation items that could not be faceted when <see cref="Geometry"/> was read from a file.</summary>
-        public IReadOnlyList<string> SkippedGeometry
-        {
-            get
-            {
-                _ = Geometry;
-                return _skippedGeometry;
-            }
-        }
+        /// <summary>Material of the element, or of its type if it has no direct assignment.</summary>
+        public override MaterialDefinition Material => OwnMaterial ?? Type?.Material;
 
-        private Lazy<MaterialDefinition> _ownMaterial = new Lazy<MaterialDefinition>(() => null);
-
-        /// <summary>The element's own material (IfcRelAssociatesMaterial); null when it has none.</summary>
-        public MaterialDefinition OwnMaterial => _ownMaterial.Value;
-
-        /// <summary>Material of the element, or of its type when the element has none of its own; null when there is none.</summary>
-        public MaterialDefinition Material => OwnMaterial ?? Type?.Material;
-
-        /// <summary>True when <see cref="Material"/> is inherited from the element's type.</summary>
+        /// <summary>True when the material is inherited from the element's type. Can load the material and type on first access.</summary>
         public bool MaterialFromType => OwnMaterial == null && Material != null;
-
-        /// <summary>Reads <see cref="OwnMaterial"/> on first access (models read from a file).</summary>
-        internal void LoadMaterial(Func<MaterialDefinition> loader) => _ownMaterial = new Lazy<MaterialDefinition>(loader);
-
-        /// <summary>True when the own material was accessed or set, so it must be compared with the file on write back.</summary>
-        internal bool MaterialLoaded => _ownMaterial.IsValueCreated || _materialSet;
-        private bool _materialSet;
-
-        /// <summary>
-        /// Gives the element its own material (IfcRelAssociatesMaterial); null removes it, so the element shows its type's material.
-        /// Layer sets are written with a layer set usage (defaults: along the thickness of slabs, plates, coverings and roofs, across that
-        /// of other elements).
-        /// </summary>
-        public void SetMaterial(MaterialDefinition material)
-        {
-            _ownMaterial = new Lazy<MaterialDefinition>(() => material);
-            _materialSet = true;
-        }
 
         private Lazy<ElementType> _type = new Lazy<ElementType>(() => null);
 
@@ -125,10 +66,7 @@ namespace IfcHopper.Core.Model
         {
             _type = new Lazy<ElementType>(() => type);
             _typeTransform = new Lazy<Affine>(() => transform);
-            _geometry = new LazyList<MeshGeometry>();
-            _geometry.SetLoader(() => type.Geometry.Select(m => Placed(m, transform)));
-            _skippedGeometry = new List<string>();
-            _geometryEdited = true;
+            ReplaceGeometryOnAccess(() => type.Geometry.Select(mesh => Placed(mesh, transform)));
         }
 
         /// <summary>A mesh moved by <paramref name="transform"/>, its faces reversed when the transform mirrors.</summary>
@@ -138,23 +76,10 @@ namespace IfcHopper.Core.Model
             return transform.IsMirrored ? placed.Flip() : placed;
         }
 
-        /// <summary>Colour to show a mesh of this element in: its own style, else the colour of the element's material.</summary>
-        public Colour DisplayColour(MeshGeometry mesh) => mesh.Colour ?? Material?.DisplayColour;
-
-        /// <summary>Fills <see cref="Geometry"/> on first access (models read from a file); the loader reports skipped items.</summary>
-        internal void LoadGeometry(Func<ICollection<string>, IEnumerable<MeshGeometry>> loader)
+        /// <inheritdoc />
+        public override void ReplaceGeometry(IEnumerable<MeshGeometry> meshes)
         {
-            var skipped = _skippedGeometry;
-            _geometry.SetLoader(() => loader(skipped));
-        }
-
-        /// <summary>Replaces the geometry; on write back the Body representation of the source is replaced (unless it is unchanged).</summary>
-        public void ReplaceGeometry(IEnumerable<MeshGeometry> meshes)
-        {
-            _geometry = new LazyList<MeshGeometry>();
-            _geometry.Value.AddRange(meshes);
-            _skippedGeometry = new List<string>();
-            _geometryEdited = true;
+            base.ReplaceGeometry(meshes);
             _typeTransform = new Lazy<Affine>(() => null);
         }
 
@@ -188,35 +113,22 @@ namespace IfcHopper.Core.Model
             return new Affine(origin, Axis(transform.X), Axis(transform.Y), Axis(transform.Z));
         }
 
-        /// <summary>
-        /// Gives every mesh <paramref name="colour"/> (null removes colours). Geometry not yet read stays unread until accessed.
-        /// The geometry is then no longer the type's geometry as it is.
-        /// </summary>
-        public void SetColour(Colour colour)
+        /// <summary>Sets the surface colour of all meshes and detaches the geometry from the type's representation.</summary>
+        public override void SetColour(Colour colour)
         {
-            MapGeometry(m => m.WithColour(colour));
+            base.SetColour(colour);
             _typeTransform = new Lazy<Affine>(() => null);
         }
 
-        private void MapGeometry(Func<MeshGeometry, MeshGeometry> map)
-        {
-            var source = _geometry;
-            _geometry = new LazyList<MeshGeometry>();
-            _geometry.SetLoader(() => source.Value.Select(map));
-            _geometryEdited = true;
-        }
+        public Element(string name = DefaultName, string ifcClass = DefaultIfcClass) : this(name, ifcClass, IfcBackend.Schema) { }
 
-        public Element(string name = DefaultName, string ifcClass = DefaultIfcClass) : base(name)
-        {
-            IfcClass = ifcClass;
-        }
+        /// <summary>Creates an occurrence whose IFC class metadata comes from <paramref name="schema"/>.</summary>
+        public Element(string name, string ifcClass, ISchemaInfo schema) : base(name, ifcClass, schema) { }
 
         protected override void CopyChildren()
         {
-            _geometry = LazyList<MeshGeometry>.CopyOf(_geometry);
+            base.CopyChildren();
             _openings = LazyList<Opening>.CopyOf(_openings);
-            var attributes = _attributes;
-            _attributes = new Lazy<Dictionary<string, object>>(() => new Dictionary<string, object>(attributes.Value));
         }
     }
 }

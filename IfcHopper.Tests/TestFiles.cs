@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using IfcHopper.Core.IO;
+using IfcHopper.Core.Model;
 
 namespace IfcHopper.Tests
 {
@@ -22,6 +24,13 @@ namespace IfcHopper.Tests
             var directory = Path.Combine(Path.GetTempPath(), "IfcHopper.Tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             return Path.Combine(directory, fileName);
+        }
+
+        public static IfcHopperModel WriteAndRead(IfcHopperModel model, out string path, IfcSchema? schema = null, string fileName = "test.ifc")
+        {
+            path = NewPath(fileName);
+            IfcBackend.Writer.Write(model, path, schema);
+            return IfcBackend.Reader.Read(path);
         }
 
         private static string FindRepositoryRoot()

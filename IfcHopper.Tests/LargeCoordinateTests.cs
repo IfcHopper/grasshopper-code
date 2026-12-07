@@ -61,7 +61,7 @@ namespace IfcHopper.Tests
             model.Project.Georeference = new Georeference("EPSG:32632") { Eastings = 500000, Northings = 5000000 };
             var element = new Element();
             element.Geometry.Add(GeometryTests.Cube());
-            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Add(element);
+            TestModel.FirstStorey(model).Elements.Add(element);
             var path = TestFiles.NewPath();
             IfcBackend.Writer.Write(model, path);
             var read = IfcBackend.Reader.Read(path);
@@ -84,7 +84,7 @@ namespace IfcHopper.Tests
             Assert.Single(IfcBackend.Reader.Read(path).ReadWarnings);
         }
 
-        private static Element Wall(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements[0];
+        private static Element Wall(IfcHopperModel model) => TestModel.FirstStorey(model).Elements[0];
 
         private static void AssertThickness(Element wall)
         {

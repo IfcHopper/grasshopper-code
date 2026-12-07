@@ -85,7 +85,7 @@ namespace IfcHopper.Components
                 }
             }
 
-            var set = new PropertySet(name.Trim()) { Description = description };
+            var set = new PropertySet(name.Trim(), PluginBackend.Schema) { Description = description };
             for (int i = 0; i < names.Count; i++)
             {
                 try
@@ -94,7 +94,7 @@ namespace IfcHopper.Components
                     var kind = kinds.Count == 0 ? null : kinds[kinds.Count == 1 ? 0 : i];
                     var property = set.Add(names[i], Value(values[i]), type, kind);
                     // Nested properties come from Pset components and are in SI units already.
-                    if (property.Kind != PropertyKind.Complex) set.Properties[set.Properties.Count - 1] = property.WithNumbers(DocumentUnits.ToSi);
+                    if (property.Kind != PropertyKind.Complex) set.Properties[set.Properties.Count - 1] = property.WithNumbers(DocumentUnits.For(this).ToSi);
                 }
                 catch (ArgumentException e)
                 {

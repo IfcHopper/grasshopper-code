@@ -12,6 +12,8 @@ namespace IfcHopper.Core.IO
         /// Reads a model. Only the project is converted; children are loaded on first access,
         /// and each object keeps a link to its source entity for in-place writing.
         /// </summary>
+        /// <remarks>Use the resulting model and lazy values from the same source on one thread at a time.
+        /// Read again for a fresh object graph after a lazy loader reports a failure.</remarks>
         IfcHopperModel Read(string path);
 
         /// <summary>

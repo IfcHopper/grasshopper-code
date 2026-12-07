@@ -1,4 +1,5 @@
 using System;
+using IfcHopper.Core.Geometry;
 using System.IO;
 using System.Linq;
 using IfcHopper.Core.IO;
@@ -9,6 +10,31 @@ namespace IfcHopper.Tests
 {
     public class PlacementTests
     {
+        [Fact]
+        public void GeometryValues_ProtectTheirCoordinateStorage()
+        {
+            Placement.World.Origin[0] = 9;
+            Placement.World.XAxis[0] = 9;
+            Assert.Equal(new[] { 0.0, 0.0, 0.0 }, Placement.World.Origin);
+            Assert.Equal(new[] { 1.0, 0.0, 0.0 }, Placement.World.XAxis);
+
+            var origin = new[] { 2.0, 0.0, 0.0 };
+            var transform = new Affine(origin, Placement.World.XAxis, Placement.World.YAxis, Placement.World.ZAxis);
+            origin[0] = 9;
+            transform.Origin[0] = 99;
+            Assert.Equal(2, transform.Origin[0]);
+
+            var vertex = new[] { 1.0, 0.0, 0.0 };
+            var mesh = new MeshGeometry(new[] { new[] { 0.0, 0.0, 0.0 }, vertex, new[] { 0.0, 1.0, 0.0 } },
+                new[] { new[] { 0, 1, 2 } });
+            var coloured = mesh.WithColour(new Colour(1, 0, 0));
+            vertex[0] = 9;
+            coloured.Vertices[1][0] = 99;
+            coloured.Faces[0][1] = 99;
+            Assert.Equal(1, mesh.Vertices[1][0]);
+            Assert.Equal(1, mesh.Faces[0][1]);
+        }
+
         private static readonly Placement Rotated = new Placement(new[] { 10.0, 20.0, 1.0 }, new[] { 0.0, 1.0, 0.0 }, new[] { 0.0, 0.0, 1.0 });
 
         private static void AssertClose(double[] expected, double[] actual, int digits = 9)
@@ -65,7 +91,7 @@ namespace IfcHopper.Tests
             AssertSame(Rotated, read.Facilities[0].Placement);
             AssertSame(partPlacement, read.Facilities[0].Parts[0].Placement);
             AssertSame(Placement.Translation(100, 0, 0), read.Facilities[1].Placement);
-            AssertSame(Placement.Translation(100, 0, 3), ((Building)read.Facilities[1]).Storeys[0].Placement);
+            AssertSame(Placement.Translation(100, 0, 3), ((Building)read.Facilities[1]).Storeys.First().Placement);
         }
 
         [Fact]

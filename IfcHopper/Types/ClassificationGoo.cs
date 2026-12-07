@@ -14,8 +14,6 @@ namespace IfcHopper.Types
 
         public override string TypeDescription => "IfcHopper classification reference (IfcClassificationReference).";
 
-        public override IGH_Goo Duplicate() => new ClassificationGoo(Value);
-
         public override string ToString()
         {
             if (Value == null) return "Null Classification";

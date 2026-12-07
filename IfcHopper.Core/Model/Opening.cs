@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using IfcHopper.Core.IO;
 
 namespace IfcHopper.Core.Model
 {
@@ -28,6 +29,9 @@ namespace IfcHopper.Core.Model
         public Opening(string name = DefaultOpeningName, string ifcClass = DefaultOpeningClass) : base(name, ifcClass)
         {
         }
+
+        /// <summary>Creates an opening whose IFC class metadata comes from <paramref name="schema"/>.</summary>
+        public Opening(string name, string ifcClass, ISchemaInfo schema) : base(name, ifcClass, schema) { }
 
         protected override void CopyChildren()
         {

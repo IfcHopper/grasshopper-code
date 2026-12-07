@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using IfcHopper.Core.Geometry;
+using IfcHopper.Core.Model;
+using Xbim.Common;
+using Xbim.Common.Metadata;
+using Xbim.Common.Step21;
+using Xbim.Ifc4.Interfaces;
+using Xbim.Ifc4.MeasureResource;
+using Xbim.IO.Memory;
+using Builder = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder;
+using Frame = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder.Frame;
+
+namespace IfcHopper.Core.Backends.Xbim
+{
+    internal sealed partial class XbimInPlaceEditor
+    {
+        /// <summary>Applies an object onto its entity in the file, then its children.</summary>
+        private void ApplyObject(ModelObject obj, IIfcObjectDefinition entity, Scope parent)
+        {
+            var ifcClass = SpatialRules.IfcClassOf(obj);
+            if (!string.Equals(ifcClass, entity.ExpressType.Name, StringComparison.OrdinalIgnoreCase))
+                throw new NotSupportedException($"'{obj.Name}' changes class ({entity.ExpressType.Name} to {ifcClass}); this is not supported in place.");
+            var source = obj.Source as IIfcObjectDefinition ?? entity;
+            var baseline = Loader(source).LoadObject(source);
+            ApplyRoot(obj, entity, baseline);
+            if (obj.PropertySetsLoaded) ApplyPropertySets(obj, entity, baseline);
+            if (obj.ClassificationsLoaded) ApplyClassifications(obj, entity, baseline);
+
+            var product = (IIfcProduct)entity;
+            Scope scope;
+            switch (obj)
+            {
+                case Storey storey:
+                    scope = ApplyStorey(storey, (IIfcBuildingStorey)entity, (Storey)baseline, parent);
+                    break;
+                case FacilityPart part:
+                    if (part.Usage != ((FacilityPart)baseline).Usage) Builder.SetEnum(entity, "UsageType", part.Usage.ToString());
+                    scope = ApplyPlacement(obj, product, baseline, parent, null);
+                    break;
+                default:
+                    scope = ApplyPlacement(obj, product, baseline, parent, null);
+                    break;
+            }
+            if (obj is Element element)
+            {
+                ApplyElementType(element, (IIfcElement)entity, (Element)baseline);
+                if (element.MaterialLoaded) ApplyMaterial(element.OwnMaterial, entity, ((Element)baseline).OwnMaterial);
+                ApplyAttributes(entity, element.Tag, ((Element)baseline).Tag, element.AttributesLoaded ? element.Attributes : null, ((Element)baseline).Attributes);
+                if (element.GeometryLoaded) ApplyGeometry(element, (IIfcElement)entity, (Element)baseline);
+                if (element.OpeningsLoaded) ApplyOpenings(element, (IIfcElement)entity, scope);
+                if (element is Opening opening && opening.FillsLoaded && entity is IIfcOpeningElement ifcOpening) ApplyFills(opening, ifcOpening);
+            }
+            ApplyChildren(obj, entity, scope);
+        }
+
+        /// <summary>
+        /// Matches loaded children with the entity's mapped children by GlobalId: matches are applied, missing ones deleted and new ones
+        /// created (spatial objects and element parts aggregated, elements in spatial objects contained). Unmapped children are kept.
+        /// </summary>
+        private void ApplyChildren(ModelObject obj, IIfcObjectDefinition entity, Scope scope)
+        {
+            if (!obj.ChildrenLoaded) return;
+            Diff(XbimModelLoader.MappedChildren(entity), obj.Children,
+                (child, e) => ApplyObject(child, e, scope),
+                child => Builder.AddChild(obj, child, scope.Frame),
+                created =>
+                {
+                    if (entity is IIfcSpatialElement spatial)
+                    {
+                        AttachAggregated(entity, created.Where(c => !(c is IIfcElement)).ToList());
+                        AttachContained(spatial, created.OfType<IIfcElement>().ToList());
+                    }
+                    else AttachAggregated(entity, created);
+                });
+        }
+
+        /// <summary>A new elevation moves the storey by the difference, unless it is also given an explicit placement.</summary>
+        private Scope ApplyStorey(Storey storey, IIfcBuildingStorey entity, Storey baseline, Scope parent)
+        {
+            Placement target = null;
+            var delta = storey.Elevation - baseline.Elevation;
+            if (Math.Abs(delta) > LengthTolerance)
+            {
+                entity.Elevation = storey.Elevation / _toMetres;
+                var current = Moved(storey.Placement, baseline.Placement) ? storey.Placement : Unmoved(baseline, parent);
+                target = new Placement(new[] { current.Origin[0], current.Origin[1], current.Origin[2] + delta }, current.XAxis, current.ZAxis);
+            }
+            return ApplyPlacement(storey, entity, baseline, parent, target);
+        }
+
+        /// <summary>
+        /// Matches the wanted objects with the file's children by GlobalId: matches are edited, missing children are deleted
+        /// with their subtree and new objects are created and attached.
+        /// </summary>
+        private void Diff<T, TCreated>(IEnumerable<IIfcObjectDefinition> current, List<T> wanted,
+            Action<T, IIfcObjectDefinition> applyExisting, Func<T, TCreated> create, Action<List<TCreated>> attach) where T : ModelObject
+        {
+            var existing = current.Distinct().ToDictionary(e => (string)e.GlobalId, StringComparer.Ordinal);
+            var created = new List<TCreated>();
+            foreach (var item in wanted)
+            {
+                if (item.GlobalId != null && existing.TryGetValue(item.GlobalId, out var entity))
+                {
+                    existing.Remove(item.GlobalId);
+                    applyExisting(item, entity);
+                }
+                else if (item.GlobalId != null && _byGlobalId.ContainsKey(item.GlobalId))
+                    throw new NotSupportedException($"'{item.Name}' ({item.GlobalId}) is used twice or moved to another parent; moving objects in place is not supported yet.");
+                else
+                    created.Add(create(item));
+            }
+            _deletionRoots.AddRange(existing.Values);
+            if (created.Count > 0) attach(created);
+        }
+
+        private void AttachAggregated(IIfcObjectDefinition parent, List<IIfcObjectDefinition> children)
+        {
+            if (children.Count == 0) return;
+            var rel = parent.IsDecomposedBy.FirstOrDefault();
+            if (rel != null) foreach (var child in children) rel.RelatedObjects.Add(child);
+            else Builder.Aggregate(parent, children);
+        }
+
+        private void AttachContained(IIfcSpatialElement structure, List<IIfcElement> elements)
+        {
+            if (elements.Count == 0) return;
+            var rel = structure.ContainsElements.FirstOrDefault();
+            if (rel != null) foreach (var element in elements) rel.RelatedElements.Add(element);
+            else Builder.Contain(structure, elements);
+        }
+
+        private void ApplyRoot(ModelObject obj, IIfcRoot entity, ModelObject baseline)
+        {
+            if (obj.Name != baseline.Name) entity.Name = obj.Name == null ? (IfcLabel?)null : new IfcLabel(obj.Name);
+            if (obj.Description != baseline.Description) entity.Description = obj.Description == null ? (IfcText?)null : new IfcText(obj.Description);
+
+            if (obj is TypedModelObject typed && baseline is TypedModelObject typedBaseline &&
+                (typed.PredefinedType != typedBaseline.PredefinedType || typed.ObjectType != typedBaseline.ObjectType))
+            {
+                // Clear the old values, then write the new ones exactly as a new file would (#49): a value the file schema
+                // lacks becomes USERDEFINED with the value as ObjectType/ElementType, with a warning, and entities without a
+                // PredefinedType in this schema (e.g. IFC2X3 walls) keep their type in ObjectType, where it is read from.
+                switch (entity)
+                {
+                    case IIfcObject ifcObject:
+                        Builder.SetEnum(entity, "PredefinedType", null);
+                        ifcObject.ObjectType = null;
+                        Builder.SetPredefinedType(ifcObject, typed, entity.ExpressType.Name);
+                        break;
+                    case IIfcTypeProduct typeProduct:
+                        if (entity is IIfcElementType elementType) elementType.ElementType = null;
+                        Builder.SetTypePredefinedType(typeProduct, typed, entity.ExpressType.Name);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Writes an explicitly changed placement (or <paramref name="target"/>) relative to the parent, and returns the scope for children.
+        /// Unchanged placements keep their position relative to the parent, so they move with it.
+        /// </summary>
+        private Scope ApplyPlacement(ModelObject obj, IIfcProduct entity, ModelObject baseline, Scope parent, Placement target)
+        {
+            target = target ?? (Moved(obj.Placement, baseline.Placement) ? obj.Placement : null);
+            if (target == null) return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, Unmoved(baseline, parent), parent);
+
+            if (!(entity.ObjectPlacement is IIfcLocalPlacement local))
+                throw new NotSupportedException($"'{obj.Name}' has no local placement and cannot be moved in place.");
+            if (local == parent.Frame.Ifc)
+            {
+                // A child may reuse its parent's placement entity. Reparenting that
+                // shared entity to itself would create a cycle; give the child its own.
+                entity.ObjectPlacement = Builder.NewPlacement(parent.Frame, target);
+                return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+            }
+            // Keep the placement entity: children placements refer to it.
+            // The new relative coordinates below use the containment/aggregation parent.
+            // A source product may instead have been placed relative to world or another
+            // spatial object; update that reference too or XY translation is applied twice.
+            local.PlacementRelTo = parent.Frame.Ifc;
+            Release(local.RelativePlacement as IPersistEntity);
+            local.RelativePlacement = Builder.NewAxis(target.RelativeTo(parent.NewWorld));
+            return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+        }
+
+        /// <summary>Scope of an object's children; buildings start a new base for storey elevations.</summary>
+        private static Scope ChildScope(ModelObject obj, IIfcProduct entity, Placement oldWorld, Placement newWorld, Scope parent) =>
+            new Scope(entity, oldWorld, newWorld, obj is Facility facility && facility.Type == FacilityType.Building ? newWorld : parent.ElevationBase);
+
+        private static Placement Unmoved(ModelObject baseline, Scope parent) =>
+            baseline.Placement == null ? parent.NewWorld : parent.NewWorld.Compose(baseline.Placement.RelativeTo(parent.OldWorld));
+
+        private static bool Moved(Placement wanted, Placement baseline) =>
+            wanted != null && (baseline == null || !SamePlacement(wanted, baseline));
+
+        private static bool SamePlacement(Placement a, Placement b) =>
+            Close(a.Origin, b.Origin, LengthTolerance) && Close(a.XAxis, b.XAxis, DirectionTolerance) && Close(a.ZAxis, b.ZAxis, DirectionTolerance);
+
+        private static bool Close(double[] a, double[] b, double tolerance) =>
+            a.Length == b.Length && a.Zip(b, (x, y) => Math.Abs(x - y) <= tolerance).All(c => c);
+    }
+}

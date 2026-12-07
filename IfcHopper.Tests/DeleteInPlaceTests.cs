@@ -114,13 +114,11 @@ namespace IfcHopper.Tests
             return path;
         }
 
-        private static Storey Storey(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0];
-
         /// <summary>Reads <paramref name="source"/>, leaves out the storey's elements named in <paramref name="names"/>, and writes in place.</summary>
         private static string Delete(string source, IList<string> remarks, out IReadOnlyList<string> warnings, params string[] names)
         {
             var model = IfcBackend.Reader.Read(source);
-            var storey = (Storey)Storey(model).Copy();
+            var storey = (Storey)TestModel.FirstStorey(model).Copy();
             storey.Elements.RemoveAll(e => names.Contains(e.Name));
             var path = TestFiles.NewPath("deleted.ifc");
             warnings = IfcBackend.Writer.Write(ModelEdits.Apply(model, new ModelObject[] { storey }, out _), path, null, remarks);

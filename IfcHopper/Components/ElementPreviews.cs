@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -19,7 +20,20 @@ namespace IfcHopper.Components
     internal static class ElementPreviews
     {
         private static int _watching;
-        private static double _metresPerUnit;
+        private static readonly ConditionalWeakTable<GH_Document, UnitUsage> Usage = new ConditionalWeakTable<GH_Document, UnitUsage>();
+
+        private sealed class UnitUsage
+        {
+            public readonly ConditionalWeakTable<IfcComponent, object> Components = new ConditionalWeakTable<IfcComponent, object>();
+            public double Scale;
+        }
+
+        public static void TrackUnits(IfcComponent component, GH_Document definition, DocumentUnits units)
+        {
+            WatchUnits();
+            var usage = Usage.GetValue(definition, _ => new UnitUsage { Scale = units.MetresPerUnit });
+            usage.Components.GetValue(component, _ => new object());
+        }
 
         /// <summary>
         /// Prepares the visible element previews of a component or parameter whose preview flag changed. Wire to
@@ -40,23 +54,31 @@ namespace IfcHopper.Components
         public static void WatchUnits()
         {
             if (Interlocked.Exchange(ref _watching, 1) == 1) return;
-            _metresPerUnit = DocumentUnits.MetresPerUnit();
             RhinoDoc.DocumentPropertiesChanged += OnDocumentPropertiesChanged;
         }
 
         private static void OnDocumentPropertiesChanged(object sender, DocumentEventArgs e)
         {
-            // Conversions use the active document (#33 tracks resolving units from the owning document).
-            if (e.Document != RhinoDoc.ActiveDoc) return;
-            var scale = DocumentUnits.MetresPerUnit();
-            if (scale == _metresPerUnit) return;
-            _metresPerUnit = scale;
             var server = Instances.DocumentServer;
             if (server == null) return;
-            foreach (GH_Document document in server)
-                foreach (var obj in document.Objects)
-                    foreach (var parameter in ElementParams(obj))
-                        parameter.PrepareMeshes();
+            foreach (GH_Document definition in server)
+                RefreshUnits(definition, e.Document);
+        }
+
+        private static void RefreshUnits(GH_Document definition, RhinoDoc document)
+        {
+            var units = DocumentUnits.ForDocument(definition);
+            if (units.Document?.RuntimeSerialNumber != document.RuntimeSerialNumber) return;
+            var usage = Usage.GetValue(definition, _ => new UnitUsage());
+            if (usage.Scale == units.MetresPerUnit) return;
+            usage.Scale = units.MetresPerUnit;
+            foreach (var obj in definition.Objects)
+                foreach (var parameter in ElementParams(obj))
+                    parameter.PrepareMeshes();
+
+            var components = definition.Objects.OfType<IfcComponent>().Where(component => usage.Components.TryGetValue(component, out _)).ToArray();
+            foreach (var component in components) component.ExpireSolution(false);
+            if (components.Length > 0) definition.ScheduleSolution(1);
         }
 
         private static IEnumerable<ElementParam> ElementParams(IGH_DocumentObject obj) =>

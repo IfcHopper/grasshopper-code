@@ -48,7 +48,7 @@ namespace IfcHopper.Components
                 else AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{item.TypeName} is not an IfcHopper object and was skipped.");
             }
 
-            var result = ModelEdits.Apply(model.Value, edits, out var notFound);
+            var result = ModelEdits.Apply(model.Value, edits, PluginBackend.Reader, out var notFound);
             result = ModelEdits.ApplyMaterials(result, materials, out var materialsNotFound);
             foreach (var name in notFound.Select(e => e.Name).Concat(materialsNotFound.Select(m => m.Name)))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"'{name}' was not found in the model (only objects read from its file can be applied).");

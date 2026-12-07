@@ -30,7 +30,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void MaterialKinds_AreReadInMetresWithColours()
         {
-            var elements = ReadElements(WriteMaterialSample());
+            var elements = TestModel.ElementsByName(WriteMaterialSample());
 
             var wall = Assert.IsType<MaterialLayerSet>(elements["Wall"].Material);
             Assert.False(elements["Wall"].MaterialFromType);
@@ -56,7 +56,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void MaterialOfType_IsUsedWhenTheElementHasNone()
         {
-            var beam = ReadElements(WriteMaterialSample())["Beam"];
+            var beam = TestModel.ElementsByName(WriteMaterialSample())["Beam"];
             Assert.True(beam.MaterialFromType);
             Assert.Equal("Steel", Assert.IsType<Material>(beam.Material).Name);
         }
@@ -64,7 +64,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void DisplayColour_PrefersTheGeometryStyleOverTheMaterial()
         {
-            var elements = ReadElements(WriteMaterialSample());
+            var elements = TestModel.ElementsByName(WriteMaterialSample());
 
             // Wall: first layer material colour; Slab: its own red style over the blue material.
             Assert.Equal(new Colour(0.6, 0.2, 0.1), elements["Wall"].DisplayColour(Assert.Single(elements["Wall"].Geometry)));
@@ -130,7 +130,7 @@ namespace IfcHopper.Tests
                 Assert.Equal(Xbim.Ifc4.Interfaces.IfcLayerSetDirectionEnum.AXIS3, usages["Floor"].LayerSetDirection);
             }
 
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             var wall = Assert.IsType<MaterialLayerSet>(elements["Wall"].Material);
             Assert.Same(wall, elements["Wall 2"].Material);
             Assert.Equal(new[] { "Brick", "Insulation", "Brick" }, wall.Layers.Select(l => l.Material.Name));
@@ -156,7 +156,7 @@ namespace IfcHopper.Tests
         public void EditedMaterial_IsWrittenOntoTheFileMaterialForEveryElement()
         {
             var model = IfcBackend.Reader.Read(WriteMaterialSample());
-            var brick = (Material)((MaterialLayerSet)ReadElements(model)["Wall"].Material).Layers[0].Material.Copy();
+            var brick = (Material)((MaterialLayerSet)TestModel.ElementsByName(model)["Wall"].Material).Layers[0].Material.Copy();
             brick.Name = "Clinker";
             brick.Colour = new Colour(0.3, 0.1, 0.1);
             var path = TestFiles.NewPath();
@@ -164,7 +164,7 @@ namespace IfcHopper.Tests
             IfcBackend.Writer.Write(ModelEdits.ApplyMaterials(model, new[] { brick }, out var notFound), path);
 
             Assert.Empty(notFound);
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             foreach (var name in new[] { "Wall", "Wall 2" })
             {
                 var layers = ((MaterialLayerSet)elements[name].Material).Layers;
@@ -179,7 +179,7 @@ namespace IfcHopper.Tests
         public void MaterialOfReadElements_IsReassignedRemovedAndEditedInPlace()
         {
             var model = IfcBackend.Reader.Read(WriteMaterialSample());
-            var read = ReadElements(model);
+            var read = TestModel.ElementsByName(model);
             var plain = (Element)read["Plain"].Copy();
             plain.SetMaterial(read["Slab"].Material);
             var column = (Element)read["Column"].Copy();
@@ -199,7 +199,7 @@ namespace IfcHopper.Tests
                 Assert.Single(ifc.Instances.OfType<IfcMaterial>(), m => m.Name == "Concrete");
                 Assert.DoesNotContain(ifc.Instances.OfType<IfcRelAssociatesMaterial>(), r => r.RelatingMaterial is IfcMaterialConstituentSet);
             }
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             Assert.Same(elements["Slab"].Material, elements["Plain"].Material);
             Assert.Equal("Precast", ((Material)elements["Plain"].Material).Category);
             Assert.Null(elements["Column"].Material);
@@ -238,7 +238,7 @@ namespace IfcHopper.Tests
 
             var warnings = IfcBackend.Writer.Write(new IfcHopperModel(project), path, schema);
 
-            var elements = ReadElements(path);
+            var elements = TestModel.ElementsByName(path);
             if (schema == IfcSchema.Ifc2x3)
             {
                 Assert.Contains(warnings, w => w.Contains("Material property sets"));
@@ -257,37 +257,29 @@ namespace IfcHopper.Tests
         public void MaterialPropertySets_AreAddedAndRemovedInPlace()
         {
             var model = IfcBackend.Reader.Read(WriteMaterialSample());
-            var concrete = ReadElements(model)["Slab"].Material.Copy();
+            var concrete = TestModel.ElementsByName(model)["Slab"].Material.Copy();
             var set = new PropertySet("Pset_MaterialCommon");
             set.Add("Porosity", 0.1);
             concrete.MergePropertySets(new[] { set });
             var added = TestFiles.NewPath();
             IfcBackend.Writer.Write(ModelEdits.ApplyMaterials(model, new[] { concrete }, out _), added);
 
-            var read = ReadElements(added);
+            var read = TestModel.ElementsByName(added);
             Assert.Equal(0.1, Assert.Single(read["Column"].Material.Materials.First().PropertySets)["Porosity"].Value);
 
             var model2 = IfcBackend.Reader.Read(added);
-            var cleared = ReadElements(model2)["Slab"].Material.Copy();
+            var cleared = TestModel.ElementsByName(model2)["Slab"].Material.Copy();
             cleared.MergePropertySets(new[] { new PropertySet("Pset_MaterialCommon") });
             var removed = TestFiles.NewPath();
             IfcBackend.Writer.Write(ModelEdits.ApplyMaterials(model2, new[] { cleared }, out _), removed);
 
-            Assert.Empty(ReadElements(removed)["Slab"].Material.PropertySets);
+            Assert.Empty(TestModel.ElementsByName(removed)["Slab"].Material.PropertySets);
             using (var ifc = MemoryModel.OpenRead(removed))
             {
                 Assert.Empty(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcMaterialProperties>());
                 Assert.Empty(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcPropertySingleValue>().Where(p => p.Name == "Porosity"));
             }
         }
-
-        private static Dictionary<string, Element> ReadElements(IfcHopperModel model) =>
-            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.ToDictionary(e => e.Name);
-
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) => parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
-
-        private static Dictionary<string, Element> ReadElements(string path) =>
-            ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements.ToDictionary(e => e.Name);
 
         /// <summary>
         /// A millimetre file with elements Wall and Wall 2 (one layer set through two usages), Column (constituent set),

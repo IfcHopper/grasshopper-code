@@ -22,11 +22,11 @@ namespace IfcHopper.Components
         {
             pManager.AddParameter(new ElementTypeParam(), "Element Type", "ET", "IfcHopper element type to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
-            pManager.AddTextParameter("Type", "T", "New predefined type of the class. Unconnected: unchanged.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Type", "T", "New predefined type of the class. Unconnected: unchanged. Connected but empty: clears the type.", GH_ParamAccess.item);
             pManager.AddGenericParameter(ComponentGeometry.Name, ComponentGeometry.NickName,
-                ComponentGeometry.TypeDescription + " Replaces the geometry of every instance when written back. Unconnected: unchanged.", GH_ParamAccess.list);
+                ComponentGeometry.TypeDescription + " Replaces the geometry of every instance when written back. Unconnected: unchanged. Connected but empty: clears the body.", GH_ParamAccess.list);
             pManager.AddColourParameter(ComponentGeometry.ColourName, ComponentGeometry.ColourNickName,
-                "New surface colour of all geometry; alpha sets the transparency. Unconnected: unchanged (new geometry keeps its block colours).", GH_ParamAccess.item);
+                "New surface colour of all geometry; alpha sets the transparency. Unconnected or connected but empty: unchanged (new geometry keeps its block colours).", GH_ParamAccess.item);
             pManager.AddParameter(new MaterialParam(), ComponentMaterial.Name, ComponentMaterial.NickName, ComponentMaterial.ModifyTypeDescription, GH_ParamAccess.item);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);

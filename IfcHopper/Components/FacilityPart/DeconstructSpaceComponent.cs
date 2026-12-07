@@ -43,9 +43,7 @@ namespace IfcHopper.Components
             DA.SetData(3, TypeOf(space));
             DA.SetDataList(4, space.Spaces.Select(s => new SpaceGoo(s)));
             DA.SetDataList(5, space.Elements.Select(e => new ElementGoo(e)));
-            ComponentPropertySets.SetOutput(DA, 6, space);
-            ComponentClassifications.SetOutput(this, DA, space);
-            SetPlacement(DA, 8, space);
+            SetMetadataOutputs(DA, space, 6, 8);
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructSpace;

@@ -62,7 +62,7 @@ namespace IfcHopper.Tests
         }
 
         private static Element ReadWall(string path) =>
-            ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements.Single();
+            TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.Single();
 
         private static void AssertHasVertex(IReadOnlyList<double[]> vertices, double x, double y, double z)
         {
@@ -79,7 +79,7 @@ namespace IfcHopper.Tests
             var wall = new Element("Swept wall", "IfcWall") { Placement = Placement.World };
             wall.Geometry.Add(new MeshGeometry(new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 0.0, 1, 0 } }, new[] { new[] { 0, 1, 2 } }, false));
             var model = IfcHopperModel.CreateDefault();
-            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Add(wall);
+            TestModel.FirstStorey(model).Elements.Add(wall);
             var path = TestFiles.NewPath();
             IfcBackend.Writer.Write(model, path, IfcSchema.Ifc4x3);
 

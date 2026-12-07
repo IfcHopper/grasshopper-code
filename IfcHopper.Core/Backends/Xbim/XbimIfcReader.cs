@@ -1,19 +1,34 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
 using Xbim.Common;
+using Xbim.Common.Configuration;
+using Xbim.Common.Model;
+using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
+using Xbim.IO.Parser;
+using Xbim.IO.Step21.Parser;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
     public class XbimIfcReader : IIfcReader
     {
+        private readonly ISchemaInfo _schema;
+
+        public XbimIfcReader() : this(new XbimSchemaInfo()) { }
+
+        public XbimIfcReader(ISchemaInfo schema) => _schema = schema ?? throw new ArgumentNullException(nameof(schema));
+
         public IfcHeader ReadHeader(string path)
         {
-            var model = XbimDocumentCache.Open(path);
-            var header = model.Header;
+            using var stream = File.OpenRead(path);
+            XbimDocumentCache.CheckStepTerminator(stream, Path.GetFileName(path));
+            var header = StepModel.LoadStep21Header(stream);
+            if (header.FileSchema.Schemas.Count == 0) throw new InvalidDataException("The IFC file has no FILE_SCHEMA declaration.");
+            stream.Position = 0;
             var fileName = header.FileName;
             return new IfcHeader
             {
@@ -27,8 +42,36 @@ namespace IfcHopper.Core.Backends.Xbim
                 OriginatingSystem = fileName.OriginatingSystem,
                 Authorization = fileName.AuthorizationName,
                 Schemas = header.FileSchema.Schemas.ToList(),
-                ProjectName = FindProject(model)?.Name,
+                ProjectName = ReadProjectName(stream),
             };
+        }
+
+        private static string ReadProjectName(Stream stream)
+        {
+            // IfcProject.Name is the third attribute in each supported schema. The lexer handles
+            // comments, multiline declarations and STEP string encoding without building entities.
+            var scanner = new Scanner(stream, XbimServices.Current.GetLoggerFactory());
+            for (int token = scanner.yylex(); token != (int)Tokens.EOF; token = scanner.yylex())
+            {
+                if (token != (int)Tokens.ENTITY) continue;
+                token = scanner.yylex();
+                if (token == '=') token = scanner.yylex();
+                if (token != (int)Tokens.TYPE || !string.Equals(scanner.yylval.strVal, "IFCPROJECT", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (scanner.yylex() != '(') return null;
+                token = scanner.yylex();
+                for (int attribute = 0; attribute < 2; attribute++)
+                {
+                    if (token == (int)Tokens.EOF || scanner.yylex() != ',') return null;
+                    token = scanner.yylex();
+                }
+                if (token != (int)Tokens.STRING && token != (int)Tokens.MLSTRING && token != (int)Tokens.INVALIDSTRING) return null;
+                var name = new PropertyValue();
+                name.Init(scanner.yylval.strVal, StepParserType.String);
+                return name.StringVal;
+            }
+            return null;
         }
 
         public IfcHopperModel Read(string path)
@@ -36,11 +79,14 @@ namespace IfcHopper.Core.Backends.Xbim
             var model = XbimDocumentCache.Open(path);
             var project = FindProject(model) ?? throw new InvalidDataException("The IFC file has no IfcProject.");
             var fileName = model.Header.FileName;
-            return new IfcHopperModel(new XbimModelLoader(model).LoadProject(project))
+            var loader = new XbimModelLoader(model, _schema);
+            return new IfcHopperModel(loader.LoadProject(project))
             {
                 SourcePath = Path.GetFullPath(path),
-                ReadWarnings = XbimCoordinateChecks.Warnings(model).Concat(ProductWarnings(project))
-                    .Concat(XbimAbstractProductChecks.Warnings(model, path)).ToArray(),
+                SourceSchemas = Array.AsReadOnly(model.Header.FileSchema.Schemas.ToArray()),
+                ReadWarnings = XbimDocumentCache.ReadWarnings(model, source => XbimCoordinateChecks.Warnings(model)
+                    .Concat(ProductWarnings(project)).Concat(XbimAbstractProductChecks.Warnings(model, source))
+                    .Concat(loader.PlacementWarnings(model.Instances.OfType<IIfcProduct>())).ToArray()),
                 Author = fileName.AuthorName.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 Organization = fileName.Organization.FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
             };
@@ -109,7 +155,8 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>The aggregating object, or for elements the containing spatial structure.</summary>
         private static IIfcObjectDefinition Parent(IIfcObjectDefinition entity) =>
-            entity.Decomposes.FirstOrDefault()?.RelatingObject ??
+            (entity as IIfcFeatureElementSubtraction)?.VoidsElements?.RelatingBuildingElement ??
+            (IIfcObjectDefinition)entity.Decomposes.FirstOrDefault()?.RelatingObject ??
             (entity as IIfcElement)?.ContainedInStructure.FirstOrDefault()?.RelatingStructure;
 
         private static IIfcProject FindProject(IModel model) => model.Instances.FirstOrDefault<IIfcProject>();

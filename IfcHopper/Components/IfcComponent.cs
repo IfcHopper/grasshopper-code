@@ -1,5 +1,6 @@
 using System.Linq;
 using Grasshopper.Kernel;
+using IfcHopper.Core.Model;
 
 namespace IfcHopper.Components
 {
@@ -17,6 +18,30 @@ namespace IfcHopper.Components
         /// <summary>Whether this solve produced a usable result; side-effect components must also verify their operation succeeded.</summary>
         protected virtual bool HasSuccessfulResults =>
             Params.Output.Any(p => p.VolatileData.AllData(true).Any(item => item != null && item.IsValid));
+
+        protected bool TryReadName(IGH_DataAccess DA, int index, out string name)
+        {
+            name = null;
+            if (!DA.GetData(index, ref name)) return false;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
+                return false;
+            }
+            name = name.Trim();
+            return true;
+        }
+
+        protected bool ApplyIdentityAndMetadata(IGH_DataAccess DA, ModelObject obj, int globalIdIndex, int propertySetsIndex, int? placementIndex = null)
+        {
+            var globalId = ComponentGlobalId.Resolve(this, DA, globalIdIndex);
+            if (globalId == null) return false;
+            obj.GlobalId = globalId;
+            if (placementIndex.HasValue) obj.Placement = ComponentPlacement.Read(this, DA, placementIndex.Value);
+            ComponentPropertySets.Apply(this, DA, propertySetsIndex, obj);
+            ComponentClassifications.Apply(this, DA, obj);
+            return true;
+        }
 
         /// <summary>Classifies diagnostics after all iterations, without changing output data or solving again.</summary>
         protected override void AfterSolveInstance()
