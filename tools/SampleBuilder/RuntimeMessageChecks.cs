@@ -38,6 +38,8 @@ namespace SampleBuilder
                     Check(material, pass, "iteration validation");
                 }
 
+                CheckNullChildItems(canvas);
+
                 // A path is published before writing. It must not downgrade a failed file operation.
                 var model = canvas.Ifc("Model", 0, 0);
                 canvas.Wire(project, model, "Project");
@@ -78,7 +80,45 @@ namespace SampleBuilder
                 }
                 finally { File.Delete(clean); File.Delete(invalid); }
             }
-            Console.WriteLine("Runtime message checks passed: valid/mixed/invalid/recovered input conversions and solve iterations.");
+            Console.WriteLine("Runtime message checks passed: valid/mixed/invalid/recovered input conversions, solve iterations and null child items.");
+        }
+
+        /// <summary>
+        /// A modify component must not replace a child list that contains an empty item (#44): on write-back the children left
+        /// out would be deleted. A failed Space yields a null item; merged with a valid one, Modify Storey must error and output
+        /// nothing, recover once the failed source is removed, and error again when it returns (no stale output).
+        /// </summary>
+        private static void CheckNullChildItems(Canvas canvas)
+        {
+            var storey = canvas.Ifc("Storey", 0, 400);
+            var valid = canvas.Ifc("Space", 0, 400);
+            Canvas.Set(valid, "Name", "Room A");
+            var failed = (GH_Component)canvas.Ifc("Space", 0, 400);
+            Canvas.Set(failed, "Name", " ");
+            var spaces = canvas.Add(new Param_GenericObject(), 0, 400);
+            var modify = (GH_Component)canvas.Ifc("Modify Storey", 300, 400);
+            canvas.Wire(storey, modify, "Storey");
+            canvas.Wire(spaces, modify, "Spaces");
+
+            for (int pass = 0; pass < 3; pass++)
+            {
+                bool withFailed = pass != 1;
+                spaces.RemoveAllSources();
+                spaces.AddSource(Canvas.Output(valid));
+                if (withFailed) spaces.AddSource(Canvas.Output(failed));
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+
+                if (withFailed && failed.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0)
+                    throw new InvalidOperationException("Null child items: the failing Space no longer fails, so the check tests nothing.");
+                var outputs = Canvas.Output(modify).VolatileData.AllData(true)
+                    .Where(g => g != null && g.IsValid).Select(g => g.ScriptVariable()).OfType<IfcHopper.Core.Model.Storey>().ToList();
+                var errors = modify.RuntimeMessages(GH_RuntimeMessageLevel.Error);
+                bool ok = withFailed
+                    ? outputs.Count == 0 && errors.Any(e => e.StartsWith("Spaces: item 1 is empty or invalid", StringComparison.Ordinal))
+                    : errors.Count == 0 && outputs.Count == 1 && outputs[0].Spaces.Count == 1;
+                if (!ok)
+                    throw new InvalidOperationException($"Null child items, pass {pass}: outputs={outputs.Count}, errors={string.Join("; ", errors)}.");
+            }
         }
 
         private static void Check(GH_Component component, int pass, string scenario)
