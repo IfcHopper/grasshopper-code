@@ -12,6 +12,7 @@ namespace IfcHopper.Components
         }
 
         protected override FacilityType FacilityType => FacilityType.Bridge;
+        protected override bool HasTypeInput => true;
 
         protected override string OutputNickName => "Br";
 

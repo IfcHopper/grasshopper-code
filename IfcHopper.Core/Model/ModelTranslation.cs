@@ -23,11 +23,16 @@ namespace IfcHopper.Core.Model
         /// normal copy-based edit APIs; this operation does not make shared metadata deeply immutable. Use on the owning model thread, not concurrently
         /// with mutation. Read-time warnings are preserved as source diagnostics, not recomputed bounds. Writing still requires an explicit writer action.
         /// </remarks>
-        public static IfcHopperModel Move(IfcHopperModel model, double x, double y, bool keepMapLocation = true)
+        public static IfcHopperModel Move(IfcHopperModel model, double x, double y, bool keepMapLocation = true) =>
+            Move(model, x, y, keepMapLocation, IfcBackend.Reader);
+
+        /// <inheritdoc cref="Move(IfcHopperModel,double,double,bool)"/>
+        /// <param name="reader">Reader that checks whether the source supports whole-model translation.</param>
+        public static IfcHopperModel Move(IfcHopperModel model, double x, double y, bool keepMapLocation, IIfcReader reader)
         {
             if (model?.Project == null) throw new ArgumentNullException(nameof(model), "A model with a project is required.");
             if (!IsFinite(x) || !IsFinite(y)) throw new ArgumentException("X and Y must be finite metre offsets.");
-            var limitations = IfcBackend.Reader.GetTranslationLimitations(model);
+            var limitations = reader.GetTranslationLimitations(model);
             if (limitations.Count > 0) throw new NotSupportedException(string.Join(" ", limitations));
             var geo = model.Project.Georeference;
             Georeference adjusted = geo;
@@ -60,6 +65,7 @@ namespace IfcHopper.Core.Model
             {
                 if (active.Contains(node)) throw new NotSupportedException($"'{node.Name}' forms a cycle in the model hierarchy or opening relationships.");
                 if (copies.TryGetValue(node, out var cached)) return cached;
+                node.CheckPlacement();
                 active.Add(node);
                 var copy = node.Copy();
                 copies.Add(node, copy);
@@ -97,6 +103,7 @@ namespace IfcHopper.Core.Model
             var result = new IfcHopperModel(project)
             {
                 SourcePath = model.SourcePath, Author = model.Author, Organization = model.Organization, ReadWarnings = model.ReadWarnings,
+                SourceSchemas = model.SourceSchemas,
             };
             result.Types.AddRange(model.Types);
             result.Materials.AddRange(model.Materials);

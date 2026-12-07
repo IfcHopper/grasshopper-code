@@ -19,10 +19,11 @@ namespace IfcHopper.Components
             component.Params.RegisterInputParam(Optional(new Param_String(), "Tag", "Tag", "Identifier, e.g. a mark or the id of the authoring tool (Tag)." +
                 (modify ? " Connected but empty: removes the tag." : "") + unchanged, GH_ParamAccess.item));
             component.Params.RegisterInputParam(Optional(new Param_String(), "Attribute Names", "AN",
-                "Attributes of the class beyond those of the other inputs, e.g. OverallHeight and OperationType of IfcDoor; an error lists those of the class.", GH_ParamAccess.list));
+                "Attributes of the class beyond those of the other inputs, e.g. OverallHeight and OperationType of IfcDoor; an error lists those of the class." +
+                (modify ? " An unwired or empty list leaves the attributes unchanged." : ""), GH_ParamAccess.list));
             component.Params.RegisterInputParam(Optional(new Param_GenericObject(), "Attribute Values", "AV",
                 "One value per attribute name: text, numbers (lengths, areas and volumes in document units), booleans or enumeration values." +
-                (modify ? " Empty items remove the attribute; others keep their value." : ""), GH_ParamAccess.list));
+                (modify ? " Empty items remove their named attribute. Non-empty attribute names require a matching list of values." : ""), GH_ParamAccess.list));
         }
 
         /// <summary>Adds the Tag, Attribute Names and Attribute Values outputs; call from RegisterOutputParams.</summary>
@@ -50,9 +51,8 @@ namespace IfcHopper.Components
         /// </summary>
         public static bool Apply(GH_Component component, IGH_DataAccess DA, int index, string ifcClass, Action<string> setTag, Dictionary<string, object> attributes)
         {
-            string tag = null;
-            if (DA.GetData(index, ref tag)) setTag(string.IsNullOrWhiteSpace(tag) ? null : tag.Trim());
-            else if (ComponentInputs.IsSupplied(component.Params.Input[index])) setTag(null);
+            if (ComponentInputs.TryReadChange(component, DA, index, out string tag))
+                setTag(string.IsNullOrWhiteSpace(tag) ? null : tag.Trim());
 
             var names = new List<string>();
             var values = new List<IGH_Goo>();
@@ -64,7 +64,7 @@ namespace IfcHopper.Components
                 return false;
             }
 
-            var known = IfcBackend.Schema.GetAttributes(ifcClass);
+            var known = PluginBackend.Schema.GetAttributes(ifcClass);
             for (int i = 0; i < names.Count; i++)
             {
                 var info = known.FirstOrDefault(a => a.Name.Equals(names[i]?.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -79,7 +79,7 @@ namespace IfcHopper.Components
                 {
                     var value = info.Convert(Value(values[i]));
                     if (value == null) attributes.Remove(info.Name);
-                    else attributes[info.Name] = value is double number ? DocumentUnits.ToSi(number, info.Dimension) : value;
+                    else attributes[info.Name] = value is double number ? DocumentUnits.For(component).ToSi(number, info.Dimension) : value;
                 }
                 catch (ArgumentException e)
                 {
@@ -90,12 +90,13 @@ namespace IfcHopper.Components
             return true;
         }
 
-        public static void SetOutputs(IGH_DataAccess DA, int index, string tag, IReadOnlyDictionary<string, object> attributes, string ifcClass)
+        public static void SetOutputs(GH_Component component, IGH_DataAccess DA, int index, string tag, IReadOnlyDictionary<string, object> attributes, string ifcClass)
         {
-            var dimensions = IfcBackend.Schema.GetAttributes(ifcClass).ToDictionary(a => a.Name, a => a.Dimension);
+            var units = DocumentUnits.For(component);
+            var dimensions = PluginBackend.Schema.GetAttributes(ifcClass).ToDictionary(a => a.Name, a => a.Dimension);
             DA.SetData(index, tag);
             DA.SetDataList(index + 1, attributes.Keys);
-            DA.SetDataList(index + 2, attributes.Select(a => Goo(a.Value, dimensions.TryGetValue(a.Key, out var dimension) ? dimension : 0)));
+            DA.SetDataList(index + 2, attributes.Select(a => Goo(a.Value, dimensions.TryGetValue(a.Key, out var dimension) ? dimension : 0, units)));
         }
 
         private static object Value(IGH_Goo goo)
@@ -111,14 +112,14 @@ namespace IfcHopper.Components
             }
         }
 
-        private static IGH_Goo Goo(object value, int dimension)
+        private static IGH_Goo Goo(object value, int dimension, DocumentUnits units)
         {
             switch (value)
             {
                 case bool b: return new GH_Boolean(b);
                 case long l when l >= int.MinValue && l <= int.MaxValue: return new GH_Integer((int)l);
                 case long l: return new GH_Number(l);
-                case double d: return new GH_Number(DocumentUnits.FromSi(d, dimension));
+                case double d: return new GH_Number(units.FromSi(d, dimension));
                 default: return new GH_String(Property.ValueText(value));
             }
         }

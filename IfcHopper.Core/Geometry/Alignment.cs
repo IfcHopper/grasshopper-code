@@ -114,11 +114,33 @@ namespace IfcHopper.Core.Geometry
             _cy = cy;
         }
 
-        private static double Eval(double[] c, double p) => c.Reverse().Aggregate(0.0, (acc, k) => acc * p + k);
-        private static double Derivative(double[] c, double p) => c.Select((k, i) => i * k * Math.Pow(p, Math.Max(0, i - 1))).Sum();
-        private static double Second(double[] c, double p) => c.Select((k, i) => i * (i - 1) * k * Math.Pow(p, Math.Max(0, i - 2))).Sum();
+        private static double Eval(double[] coefficients, double p)
+        {
+            double result = 0;
+            for (int i = coefficients.Length - 1; i >= 0; i--) result = result * p + coefficients[i];
+            return result;
+        }
 
-        private double Speed(double p) => Math.Sqrt(Math.Pow(Derivative(_cx, p), 2) + Math.Pow(Derivative(_cy, p), 2));
+        private static double Derivative(double[] coefficients, double p)
+        {
+            double result = 0;
+            for (int i = coefficients.Length - 1; i >= 1; i--) result = result * p + i * coefficients[i];
+            return result;
+        }
+
+        private static double Second(double[] coefficients, double p)
+        {
+            double result = 0;
+            for (int i = coefficients.Length - 1; i >= 2; i--) result = result * p + i * (i - 1) * coefficients[i];
+            return result;
+        }
+
+        private double Speed(double p)
+        {
+            var x = Derivative(_cx, p);
+            var y = Derivative(_cy, p);
+            return Math.Sqrt(x * x + y * y);
+        }
 
         private double ArcLength(double p)
         {
@@ -213,6 +235,7 @@ namespace IfcHopper.Core.Geometry
     {
         private readonly List<CurveSegment2D> _segments;
         private readonly double[] _starts;
+        private readonly Lazy<(double[] Point, double Angle)[]> _ends;
 
         public double Length { get; }
 
@@ -223,6 +246,7 @@ namespace IfcHopper.Core.Geometry
             _starts = new double[_segments.Count];
             for (int i = 1; i < _segments.Count; i++) _starts[i] = _starts[i - 1] + _segments[i - 1].Length;
             Length = _starts[_segments.Count - 1] + _segments[_segments.Count - 1].Length;
+            _ends = new Lazy<(double[] Point, double Angle)[]>(() => _segments.Select(s => s.At(s.Length)).ToArray());
         }
 
         public IReadOnlyList<CurveSegment2D> Segments => _segments;
@@ -245,20 +269,33 @@ namespace IfcHopper.Core.Geometry
             var first = _segments[0].At(0);
             if (x <= first.Point[0]) return first.Point[1] + (x - first.Point[0]) * Math.Tan(first.Angle);
 
-            var segment = _segments.FirstOrDefault(s => s.At(s.Length).Point[0] >= x);
-            if (segment == null)
+            var ends = _ends.Value;
+            int index = Array.FindIndex(ends, end => end.Point[0] >= x);
+            if (index < 0)
             {
-                var last = _segments[_segments.Count - 1];
-                var end = last.At(last.Length);
+                var end = ends[ends.Length - 1];
                 return end.Point[1] + (x - end.Point[0]) * Math.Tan(end.Angle);
             }
 
+            var segment = _segments[index];
             double lo = 0, hi = segment.Length;
+            var startX = index == 0 ? first.Point[0] : segment.At(0).Point[0];
+            var endX = ends[index].Point[0];
+            var station = endX > startX ? hi * Math.Max(0, Math.Min(1, (x - startX) / (endX - startX))) : hi / 2;
             for (int k = 0; k < 60 && hi - lo > 1e-9; k++)
             {
-                var mid = (lo + hi) / 2;
-                if (segment.At(mid).Point[0] < x) lo = mid;
-                else hi = mid;
+                var sample = segment.At(station);
+                var distance = sample.Point[0] - x;
+                var slope = Math.Cos(sample.Angle);
+                if (distance == 0) return sample.Point[1];
+                var step = distance / slope;
+                if (slope > 0 && Math.Abs(step) < 1e-10) return sample.Point[1];
+                if (distance < 0) lo = station;
+                else hi = station;
+
+                // Newton's station estimate is fast on gentle grades. Keep a bracket for steep or irregular segments.
+                var next = station - step;
+                station = slope > 0 && next > lo && next < hi ? next : (lo + hi) / 2;
             }
             return segment.At((lo + hi) / 2).Point[1];
         }

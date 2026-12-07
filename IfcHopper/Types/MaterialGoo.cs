@@ -16,8 +16,6 @@ namespace IfcHopper.Types
 
         public override string TypeDescription => "IfcHopper material (IfcMaterial or a material set).";
 
-        public override IGH_Goo Duplicate() => new MaterialGoo(Value);
-
         /// <summary>Exposes a material's display colour/alpha to native Custom Preview; unstyled materials do not invent a shader.</summary>
         public override bool CastTo<Q>(ref Q target)
         {

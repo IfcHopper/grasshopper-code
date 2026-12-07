@@ -13,7 +13,7 @@ namespace IfcHopper.Components
     internal static class DocumentGeometry
     {
         /// <summary>The Core mesh of <paramref name="geometry"/>, or null when it is not a mesh, Brep, Extrusion, Surface or SubD, or meshes to nothing.</summary>
-        public static MeshGeometry ToMesh(GeometryBase geometry)
+        public static MeshGeometry ToMesh(GeometryBase geometry, DocumentUnits units)
         {
             using var mesh = Facet(geometry);
             if (mesh == null) return null;
@@ -25,7 +25,7 @@ namespace IfcHopper.Components
             });
             if (mesh.Faces.Count == 0) return null;
 
-            var scale = DocumentUnits.MetresPerUnit();
+            var scale = units.MetresPerUnit;
             // Enumeration exposes Point3f even on a double-precision mesh. Keep the double
             // coordinates on the return path too (#19), or a read/modify/write loses detail.
             var vertices = mesh.Vertices.ToPoint3dArray().Select(v => new[] { v.X * scale, v.Y * scale, v.Z * scale });
@@ -34,12 +34,13 @@ namespace IfcHopper.Components
         }
 
         /// <summary>Colour-free Rhino mesh in document units, unless explicitly including IFC colours for baking. Polygons above 4 vertices are triangulated; creases above 30° are unwelded.</summary>
-        public static Mesh ToRhino(MeshGeometry geometry, bool includeIfcColours = false) => Finish(Welded(geometry), includeIfcColours ? geometry.Colour : null);
+        public static Mesh ToRhino(MeshGeometry geometry, DocumentUnits units, bool includeIfcColours = false) =>
+            Finish(Welded(geometry, units), includeIfcColours ? geometry.Colour : null);
 
         /// <summary>Welded Rhino mesh (document units) of a Core mesh, e.g. for mesh booleans; <see cref="Finish"/> prepares it for display.</summary>
-        public static Mesh Welded(MeshGeometry geometry)
+        public static Mesh Welded(MeshGeometry geometry, DocumentUnits units)
         {
-            var scale = 1.0 / DocumentUnits.MetresPerUnit();
+            var scale = 1.0 / units.MetresPerUnit;
             var mesh = new Mesh();
             // Set before adding vertices: promoting an already rounded Point3f cannot recover
             // survey-coordinate detail. RhinoCommon supports this on the minimum Rhino 8 host.

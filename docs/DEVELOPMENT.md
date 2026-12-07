@@ -9,8 +9,9 @@ Solution layout:
 - `IfcHopper.Core/` – class library (`IfcHopper.Core.dll`) with no Grasshopper or Rhino dependency: IFC CRUD, conversions, utilities.
   - `Model/` – IfcHopper's own model: Model > Project > a tree of Sites, Facilities (Building, Road, Bridge, Railway, Marine Facility, Facility), Storeys, Facility Parts, Spaces and Elements. Every object keeps one `Children` list (for elements: their parts); typed views such as `Site.Facilities` or `Storey.Elements` filter it. `SpatialRules` holds which children each object accepts, following IFC: Project > Site or Facility; Site > Site, Facility, Space or Element; Facility > Facility of its kind, Facility Part of its kind or common, Space or Element (buildings also Storey); Storey > Storey, Space or Element; Facility Part > Facility Part of its kind or common, Space or Element; Space > Space or Element; Element > Element. Independent of any IFC library; built just before writing. Lengths are in metres; components convert from Rhino document units.
   - `Geometry/` – backend-neutral geometry algorithms (polygon triangulation, affine transforms, alignment curves).
-  - `IO/` – backend-neutral contracts (`IIfcReader`, `IIfcWriter`, `IfcHeader`), the active backend (`IfcBackend`) and file path rules.
-  - `Backends/Xbim/` – xBIM implementation. The only place that references xBIM.
+  - `IO/` – backend-neutral contracts (`IIfcReader`, `IIfcWriter`, `ISchemaInfo`, `IfcHeader`) and file path rules.
+  - `Composition/` – read-only xBIM defaults for standalone Core callers. The Grasshopper plugin supplies its own services from `PluginBackend`.
+  - `Backends/Xbim/` – xBIM implementation. IFC mapping delegates clipping, profiles and polygon triangulation to `Geometry/`.
 - `IfcHopper/` – the Grasshopper plugin (`IfcHopper.gha`), referencing `IfcHopper.Core`.
   - `Components/` – Grasshopper components. Input/output and validation only; delegate work to `IfcHopper.Core`. One subfolder per toolbar panel: `File/`, `Project/`, `Facility/`, `FacilityPart/`, `Object/`, `Utilities/`.
   - `Types/` – Grasshopper goo/param types wrapping IFC entities.
@@ -39,6 +40,12 @@ Read IFC reports products omitted from the supported project tree by IFC class a
 xBIM is the first and, for now, only IFC backend because it runs natively in .NET. Support for [IfcOpenShell](https://ifcopenshell.org/) and [ifc-lite](https://github.com/louistrue/ifc-lite) is a planned goal; both are not C# native, so they are deferred. Keep backend-specific code isolated in `Core` behind backend-neutral abstractions so additional backends can be plugged in later without changing components or types.
 
 ### Data flow
+
+The xBIM reader caches up to eight parsed files and their screening warnings by path and file stamp. Eviction releases the cache's reference while existing model objects retain their source. Schema metadata supports concurrent use. Access lazy model values for a given source on one thread.
+
+Grasshopper converts lengths using its associated Rhino document. An unassociated definition uses the active Rhino document, or metres in the absence of a Rhino document. Baking uses the destination document's units.
+
+Apply Edits accepts an edited opening read from the model. It follows the void relationship to the host and replaces the opening by GlobalId in the host's Openings list.
 
 - **Create:** components build an IfcHopper model (element > storey/part > facility > site > project > model) just before writing; the backend writes it as a new file in the schema chosen on Write IFC (IFC4X3_ADD2 by default, IFC4 or IFC2X3). Spatial children and element parts are written with IfcRelAggregates, elements in spatial objects with IfcRelContainedInSpatialStructure; a child its parent does not accept is an error.
 - **Read (lazy):** the backend opens the file once and caches it (reopened only when the file changes). Only the project is converted; the children of an object (aggregated sites, facilities, storeys, parts, spaces and element parts, then contained elements) are converted the first time they are asked for. An element that is a part of another element is listed only under that element. Other entities (e.g. alignments) are not mapped and are kept when writing back. Every read object keeps a link to its source entity and its GlobalId.
@@ -105,6 +112,10 @@ The gaps are scheduled in the [Release plan](#release-plan).
 The order can change with user needs; a release ships when its scope is implemented, tested and has a sample definition.
 
 ### Compatibility after 1.0
+
+Context, Units, Georeference and Placement can be internalised and saved in a Grasshopper definition. Keep other IfcHopper values wired to the components that produce them. Grasshopper reports unsupported internalised data in its archive messages.
+
+The Context, Units and Georeference goo return independent copies from `Duplicate()`. Large model and element goo share their Core values so that passing them between components can preserve lazy loading. Script components that edit such values must use the Core copy APIs. Read-only Core interfaces are the direction for enforcing that contract at the scripting boundary.
 
 Saved Grasshopper definitions restore wires by parameter position and internalised values by parameter type, so from 1.0 on:
 

@@ -33,7 +33,7 @@ namespace IfcHopper.Components
             pManager.AddParameter(new ModelParam(), "Model", "M", "IfcHopper model to write.", GH_ParamAccess.item);
             pManager.AddTextParameter("Name", "N", "File name. '.ifc' is appended when missing.", GH_ParamAccess.item, IfcFilePath.DefaultFileName);
             pManager.AddTextParameter("Directory", "D", "Output directory. Defaults to the IfcHopper folder in the user folder." + DocumentPaths.Note, GH_ParamAccess.item);
-            pManager.AddBooleanParameter("Write", "W", "Set to true to write the file.", GH_ParamAccess.item, false);
+            pManager.AddBooleanParameter("Write", "W", "Writes on every solve while true. Use a Button for one-shot writes.", GH_ParamAccess.item, false);
             pManager.AddTextParameter("Schema", "S",
                 $"IFC schema to write: {string.Join(", ", IfcSchemas.Names)}. Empty: IFC4X3_ADD2 for new models, the schema of the source file for models read from a file. " +
                 "What the schema does not support is downgraded or left out, with a warning.", GH_ParamAccess.item);
@@ -86,13 +86,13 @@ namespace IfcHopper.Components
             }
             if (model == null || !model.IsValid)
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "No valid model to write.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "No valid model to write.");
                 return;
             }
             try
             {
                 var remarks = new List<string>();
-                var warnings = IfcBackend.Writer.Write(model.Value, path, schema, remarks);
+                var warnings = PluginBackend.Writer.Write(model.Value, path, schema, remarks);
                 _hasSuccessfulResults = true;
                 foreach (var warning in warnings) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, warning);
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Written {DateTime.Now:T}");

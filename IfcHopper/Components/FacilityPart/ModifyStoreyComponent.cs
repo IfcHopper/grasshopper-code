@@ -6,7 +6,7 @@ using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
-    public class ModifyStoreyComponent : ModifyComponentBase
+    public class ModifyStoreyComponent : ModifyComponentBase<Storey, StoreyGoo>
     {
         public ModifyStoreyComponent()
           : base("Modify Storey", "ModStorey",
@@ -21,7 +21,7 @@ namespace IfcHopper.Components
         {
             pManager.AddParameter(new StoreyParam(), "Storey", "St", "IfcHopper building storey to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
-            pManager.AddNumberParameter("Elevation", "El", "New elevation in document units; the storey and its contents move with it. Unconnected: unchanged.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Elevation", "El", "New elevation in document units; the storey and its contents move with it. Unconnected or connected but empty: unchanged.", GH_ParamAccess.item);
             pManager.AddParameter(new SpaceParam(), "Spaces", "Sp", "Spaces." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new ElementParam(), "Elements", "E", "Contained objects." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
@@ -34,23 +34,15 @@ namespace IfcHopper.Components
             pManager.AddParameter(new StoreyParam(), "Storey", "St", "Edited IfcHopper building storey.", GH_ParamAccess.item);
         }
 
-        protected override void SolveInstance(IGH_DataAccess DA)
+        protected override bool Edit(IGH_DataAccess DA, Storey storey)
         {
-            StoreyGoo goo = null;
-            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
+            if (!ChildListsValid(DA, 4, 5)) return false;
 
-            if (!ChildListsValid(DA, 4, 5)) return;
-
-            var storey = (Storey)goo.Value.Copy();
-            if (!ApplyCommon(DA, storey)) return;
             double elevation = 0;
-            if (DA.GetData(3, ref elevation)) storey.Elevation = DocumentUnits.ToMetres(elevation);
+            if (DA.GetData(3, ref elevation)) storey.Elevation = DocumentUnits.For(this).ToMetres(elevation);
             ReplaceList(DA, 4, storey.Spaces);
             ReplaceList(DA, 5, storey.Elements);
-            ComponentPropertySets.Apply(this, DA, 6, storey);
-            ComponentClassifications.Apply(this, DA, storey);
-
-            DA.SetData(0, new StoreyGoo(storey));
+            return true;
         }
 
         protected override Bitmap Icon => Properties.Resources.ModifyStorey;

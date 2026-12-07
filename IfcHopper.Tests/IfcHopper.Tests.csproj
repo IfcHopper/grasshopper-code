@@ -7,11 +7,6 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
-    <!-- Keep the language level of the net8.0 build so every target compiles the same source. -->
-    <LangVersion>12.0</LangVersion>
-  </PropertyGroup>
-
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
@@ -21,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../IfcHopper.Core/IfcHopper.Core.csproj" />
+    <Compile Include="../IfcHopper.TestSupport/SyntheticLargeCoordinates.cs" Link="SyntheticLargeCoordinates.cs" />
   </ItemGroup>
 
 </Project>

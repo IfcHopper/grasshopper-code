@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -10,10 +11,13 @@ namespace IfcHopper.Core.Model
     /// </summary>
     public sealed class MeshGeometry
     {
-        /// <summary>Vertex coordinates (X, Y, Z) in metres.</summary>
+        private readonly ArrayCopies<double> _vertices;
+        private readonly ArrayCopies<int> _faces;
+
+        /// <summary>Copies of vertex coordinates (X, Y, Z) in metres. Editing a returned array cannot change this mesh.</summary>
         public IReadOnlyList<double[]> Vertices { get; }
 
-        /// <summary>Faces as 0-based vertex indices, at least 3 per face, in counter-clockwise order seen from outside.</summary>
+        /// <summary>Copies of face indices, zero-based and counter-clockwise from outside, with at least three indices per face.</summary>
         public IReadOnlyList<int[]> Faces { get; }
 
         /// <summary>True when the mesh encloses a volume.</summary>
@@ -26,10 +30,14 @@ namespace IfcHopper.Core.Model
         public MeshGeometry(IEnumerable<double[]> vertices, IEnumerable<int[]> faces, bool isClosed = false, Colour colour = null)
         {
             Colour = colour;
-            Vertices = vertices.Select(v => v != null && v.Length == 3 ? (double[])v.Clone() : throw new ArgumentException("Vertices need 3 coordinates.", nameof(vertices))).ToList();
-            Faces = faces.Select(f => (int[])f.Clone()).ToList();
-            if (Faces.Count == 0) throw new ArgumentException("Mesh has no faces.", nameof(faces));
-            foreach (var face in Faces)
+            _vertices = new ArrayCopies<double>(vertices.Select(v => CopyVertex(v, nameof(vertices))).ToArray());
+            _faces = new ArrayCopies<int>(faces.Select(f => f == null
+                ? throw new ArgumentException("Faces cannot be null.", nameof(faces))
+                : (int[])f.Clone()).ToArray());
+            Vertices = _vertices;
+            Faces = _faces;
+            if (_faces.Count == 0) throw new ArgumentException("Mesh has no faces.", nameof(faces));
+            foreach (var face in _faces.Storage)
             {
                 if (face.Length < 3) throw new ArgumentException("Faces need at least 3 vertices.", nameof(faces));
                 if (face.Any(i => i < 0 || i >= Vertices.Count)) throw new ArgumentException("Face index out of range.", nameof(faces));
@@ -37,29 +45,53 @@ namespace IfcHopper.Core.Model
             IsClosed = isClosed;
         }
 
+        private MeshGeometry(ArrayCopies<double> vertices, ArrayCopies<int> faces, bool isClosed, Colour colour)
+        {
+            Vertices = _vertices = vertices;
+            Faces = _faces = faces;
+            IsClosed = isClosed;
+            Colour = colour;
+        }
+
+        private static double[] CopyVertex(double[] vertex, string parameter) =>
+            vertex != null && vertex.Length == 3 ? (double[])vertex.Clone() : throw new ArgumentException("Vertices need 3 coordinates.", parameter);
+
         /// <summary>A copy with every vertex mapped by <paramref name="map"/>; faces, closure and colour are kept.</summary>
-        public MeshGeometry Transform(Func<double[], double[]> map) => new MeshGeometry(Vertices.Select(map), Faces, IsClosed, Colour);
+        public MeshGeometry Transform(Func<double[], double[]> map) =>
+            new MeshGeometry(new ArrayCopies<double>(Vertices.Select(v => CopyVertex(map(v), nameof(map))).ToArray()), _faces, IsClosed, Colour);
 
         /// <summary>A copy with every face reversed.</summary>
-        public MeshGeometry Flip() => new MeshGeometry(Vertices, Faces.Select(f => f.Reverse().ToArray()), IsClosed, Colour);
+        public MeshGeometry Flip() =>
+            new MeshGeometry(_vertices, new ArrayCopies<int>(_faces.Storage.Select(f => f.Reverse().ToArray()).ToArray()), IsClosed, Colour);
 
         /// <summary>A copy with another colour (null removes it).</summary>
-        public MeshGeometry WithColour(Colour colour) => new MeshGeometry(Vertices, Faces, IsClosed, colour);
+        public MeshGeometry WithColour(Colour colour) => new MeshGeometry(_vertices, _faces, IsClosed, colour);
 
         /// <summary>Signed enclosed volume in m³ (divergence theorem): positive when the faces of a closed mesh point outwards.</summary>
         public double SignedVolume()
         {
             double volume = 0;
-            foreach (var f in Faces)
+            foreach (var f in _faces.Storage)
             {
-                var a = Vertices[f[0]];
+                var a = _vertices.Storage[f[0]];
                 for (int i = 1; i < f.Length - 1; i++)
                 {
-                    double[] b = Vertices[f[i]], c = Vertices[f[i + 1]];
+                    double[] b = _vertices.Storage[f[i]], c = _vertices.Storage[f[i + 1]];
                     volume += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
                 }
             }
             return volume / 6;
+        }
+
+        private sealed class ArrayCopies<T> : IReadOnlyList<T[]>
+        {
+            public T[][] Storage { get; }
+
+            public ArrayCopies(T[][] storage) => Storage = storage;
+            public int Count => Storage.Length;
+            public T[] this[int index] => (T[])Storage[index].Clone();
+            public IEnumerator<T[]> GetEnumerator() => Storage.Select(item => (T[])item.Clone()).GetEnumerator();
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
         }
     }
 }

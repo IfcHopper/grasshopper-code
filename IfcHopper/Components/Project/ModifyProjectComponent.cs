@@ -6,7 +6,7 @@ using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
-    public class ModifyProjectComponent : ModifyComponentBase
+    public class ModifyProjectComponent : ModifyComponentBase<Project, ProjectGoo>
     {
         public ModifyProjectComponent()
           : base("Modify Project", "ModProject",
@@ -23,9 +23,9 @@ namespace IfcHopper.Components
             RegisterCommonInputs(pManager);
             pManager.AddParameter(new SiteParam(), "Sites", "Si", "Sites." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new FacilityParam(), "Facilities", "F", "Facilities directly under the project." + ChildListNote, GH_ParamAccess.list);
-            pManager.AddParameter(new ContextParam(), "Contexts", "Cx", "Representation contexts. Connected: replaces the list.", GH_ParamAccess.list);
-            pManager.AddParameter(new UnitsParam(), "Units", "U", "Units. Changing the units of a file read from disk is not supported.", GH_ParamAccess.item);
-            pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion.", GH_ParamAccess.item);
+            pManager.AddParameter(new ContextParam(), "Contexts", "Cx", "Representation contexts. Connected: replaces the list, including clearing it when empty. Unconnected: unchanged.", GH_ParamAccess.list);
+            pManager.AddParameter(new UnitsParam(), "Units", "U", "Units. Unconnected or connected but empty: unchanged. Changing the units of a file read from disk is not supported.", GH_ParamAccess.item);
+            pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion. Unconnected: unchanged. Connected but empty: removes georeferencing.", GH_ParamAccess.item);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);
             for (int i = 1; i < 9; i++) pManager[i].Optional = true;
@@ -36,26 +36,17 @@ namespace IfcHopper.Components
             pManager.AddParameter(new ProjectParam(), "Project", "Pr", "Edited IfcHopper project.", GH_ParamAccess.item);
         }
 
-        protected override void SolveInstance(IGH_DataAccess DA)
+        protected override bool Edit(IGH_DataAccess DA, Project project)
         {
-            ProjectGoo goo = null;
-            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
+            if (!ChildListsValid(DA, 3, 4, 5)) return false;
 
-            if (!ChildListsValid(DA, 3, 4, 5)) return;
-
-            var project = (Project)goo.Value.Copy();
-            if (!ApplyCommon(DA, project)) return;
             ReplaceList(DA, 3, project.Sites);
             ReplaceList(DA, 4, project.Facilities);
             ReplaceList(DA, 5, project.Contexts);
             UnitsGoo units = null;
             if (ComponentInputs.TryGetValid(DA, 6, ref units)) project.Units = units.Value;
-            GeoreferenceGoo georeference = null;
-            if (ComponentInputs.TryGetValid(DA, 7, ref georeference)) project.Georeference = georeference.Value;
-            ComponentPropertySets.Apply(this, DA, 8, project);
-            ComponentClassifications.Apply(this, DA, project);
-
-            DA.SetData(0, new ProjectGoo(project));
+            if (ComponentInputs.TryReadChange(this, DA, 7, out GeoreferenceGoo georeference)) project.Georeference = georeference?.Value;
+            return true;
         }
 
         protected override Bitmap Icon => Properties.Resources.ModifyProject;

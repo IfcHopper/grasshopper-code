@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class ModelParam : GH_Param<ModelGoo>
+    public class ModelParam : IfcParam<ModelGoo>
     {
         public ModelParam()
-          : base("Model", "M", "IfcHopper model.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Model", "M", "IfcHopper model.", GH_Exposure.primary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override Bitmap Icon => Properties.Resources.ModelParam;
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.Model;
@@ -20,6 +21,7 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         private readonly Dictionary<IIfcObjectPlacement, Affine> _placements = new Dictionary<IIfcObjectPlacement, Affine>();
         private readonly Dictionary<IfcCurve, AlignmentCurve> _curves = new Dictionary<IfcCurve, AlignmentCurve>();
+        private readonly HashSet<IIfcObjectPlacement> _resolving = new HashSet<IIfcObjectPlacement>();
 
         /// <summary>World transform of a placement; throws <see cref="NotSupportedException"/> for unsupported linear placements.</summary>
         public Affine Resolve(IIfcObjectPlacement placement)
@@ -27,20 +29,23 @@ namespace IfcHopper.Core.Backends.Xbim
             if (placement == null) return Affine.Identity;
             if (_placements.TryGetValue(placement, out var cached)) return cached;
 
-            Affine result;
-            switch (placement)
+            if (!_resolving.Add(placement)) throw new InvalidDataException("Cyclic object placement.");
+            try
             {
-                case IfcLinearPlacement linear:
-                    result = Resolve(linear.PlacementRelTo).Compose(Frame(linear.RelativePlacement));
-                    break;
-                case IIfcLocalPlacement local when local.RelativePlacement is IIfcAxis2Placement axis:
-                    result = Resolve(local.PlacementRelTo).Compose(Axis(axis));
-                    break;
-                default:
-                    result = FromMatrix(placement.ToMatrix3D());
-                    break;
+                switch (placement)
+                {
+                    case IfcLinearPlacement linear when linear.RelativePlacement != null:
+                        return _placements[placement] = Resolve(linear.PlacementRelTo).Compose(Frame(linear.RelativePlacement));
+                    case IIfcLocalPlacement local when local.RelativePlacement is IIfcAxis2Placement axis:
+                        return _placements[placement] = Resolve(local.PlacementRelTo).Compose(Axis(axis));
+                    case IfcLinearPlacement _:
+                    case IIfcLocalPlacement _:
+                        throw new InvalidDataException("Missing or invalid relative placement.");
+                    default:
+                        return _placements[placement] = FromMatrix(placement.ToMatrix3D());
+                }
             }
-            return _placements[placement] = result;
+            finally { _resolving.Remove(placement); }
         }
 
         /// <summary>

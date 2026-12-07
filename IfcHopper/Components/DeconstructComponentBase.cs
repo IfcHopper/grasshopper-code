@@ -28,9 +28,16 @@ namespace IfcHopper.Components
         protected static void RegisterPlacementOutput(GH_OutputParamManager pManager) =>
             pManager.AddPlaneParameter("Placement", "Pl", "World placement plane in document units. Empty when unknown.", GH_ParamAccess.item);
 
-        protected static void SetPlacement(IGH_DataAccess DA, int index, ModelObject obj)
+        protected void SetPlacement(IGH_DataAccess DA, int index, ModelObject obj)
         {
-            if (obj.Placement != null) DA.SetData(index, DocumentUnits.ToPlane(obj.Placement));
+            if (obj.Placement != null) DA.SetData(index, DocumentUnits.For(this).ToPlane(obj.Placement));
+        }
+
+        protected void SetMetadataOutputs(IGH_DataAccess DA, ModelObject obj, int propertySetsIndex, int? placementIndex = null)
+        {
+            ComponentPropertySets.SetOutput(DA, propertySetsIndex, obj);
+            ComponentClassifications.SetOutput(this, DA, obj);
+            if (placementIndex.HasValue) SetPlacement(DA, placementIndex.Value, obj);
         }
 
         /// <summary>Predefined type, or the object type when the predefined type is USERDEFINED.</summary>

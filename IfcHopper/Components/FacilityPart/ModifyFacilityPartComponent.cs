@@ -7,7 +7,7 @@ using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
-    public class ModifyFacilityPartComponent : ModifyComponentBase
+    public class ModifyFacilityPartComponent : ModifyComponentBase<FacilityPart, FacilityPartGoo>
     {
         public ModifyFacilityPartComponent()
           : base("Modify Facility Part", "ModPart",
@@ -22,8 +22,8 @@ namespace IfcHopper.Components
         {
             pManager.AddParameter(new FacilityPartParam(), "Part", "FP", "IfcHopper facility part to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
-            pManager.AddTextParameter("Type", "T", "New predefined type. Unconnected: unchanged.", GH_ParamAccess.item);
-            pManager.AddTextParameter("Usage", "U", $"New usage: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}. Unconnected: unchanged.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Type", "T", "New predefined type. Unconnected: unchanged. Connected but empty: clears the type.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Usage", "U", $"New usage: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}. Unconnected or connected but empty: unchanged.", GH_ParamAccess.item);
             pManager.AddParameter(new FacilityPartParam(), "Parts", "FP", "Nested parts." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new SpaceParam(), "Spaces", "Sp", "Spaces." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new ElementParam(), "Elements", "E", "Contained objects." + ChildListNote, GH_ParamAccess.list);
@@ -38,15 +38,10 @@ namespace IfcHopper.Components
             pManager.AddParameter(new FacilityPartParam(), "Part", "FP", "Edited IfcHopper facility part.", GH_ParamAccess.item);
         }
 
-        protected override void SolveInstance(IGH_DataAccess DA)
+        protected override bool Edit(IGH_DataAccess DA, FacilityPart part)
         {
-            FacilityPartGoo goo = null;
-            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
+            if (!ChildListsValid(DA, 5, 6, 7)) return false;
 
-            if (!ChildListsValid(DA, 5, 6, 7)) return;
-
-            var part = (FacilityPart)goo.Value.Copy();
-            if (!ApplyCommon(DA, part)) return;
             ApplyType(DA, 3, part);
 
             string usageText = null;
@@ -55,7 +50,7 @@ namespace IfcHopper.Components
                 if (!Enum.TryParse(usageText?.Trim(), true, out FacilityUsage usage) || !Enum.IsDefined(typeof(FacilityUsage), usage))
                 {
                     AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Unknown usage '{usageText}'. Use one of: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}.");
-                    return;
+                    return false;
                 }
                 part.Usage = usage;
             }
@@ -68,11 +63,7 @@ namespace IfcHopper.Components
                 }
             ReplaceList(DA, 6, part.Spaces);
             ReplaceList(DA, 7, part.Elements);
-            ComponentPropertySets.Apply(this, DA, 8, part);
-            ComponentClassifications.Apply(this, DA, part);
-            ApplyPlacement(DA, 10, part);
-
-            DA.SetData(0, new FacilityPartGoo(part));
+            return true;
         }
 
         protected override Bitmap Icon => Properties.Resources.ModifyFacilityPart;

@@ -14,7 +14,20 @@ namespace IfcHopper.Types
 
         public override string TypeDescription => "IfcHopper georeference (IfcMapConversion to an IfcProjectedCRS).";
 
-        public override IGH_Goo Duplicate() => new GeoreferenceGoo(Value);
+        public override IGH_Goo Duplicate() => new GeoreferenceGoo(Value == null ? null : new Georeference(Value.CrsName)
+        {
+            CrsDescription = Value.CrsDescription,
+            GeodeticDatum = Value.GeodeticDatum,
+            VerticalDatum = Value.VerticalDatum,
+            MapProjection = Value.MapProjection,
+            MapZone = Value.MapZone,
+            Eastings = Value.Eastings,
+            Northings = Value.Northings,
+            OrthogonalHeight = Value.OrthogonalHeight,
+            XAxisAbscissa = Value.XAxisAbscissa,
+            XAxisOrdinate = Value.XAxisOrdinate,
+            Scale = Value.Scale,
+        });
 
         public override string ToString() =>
             Value == null ? "Null Georeference" : $"IfcMapConversion: {Value.CrsName} E {Value.Eastings:0.###} N {Value.Northings:0.###}";

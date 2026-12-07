@@ -203,7 +203,13 @@ namespace IfcHopper.Core.Model
 
         public override int Count => Properties.Count;
 
-        public PropertySet(string name) : base(name) { }
+        private readonly ISchemaInfo _schema;
+
+        public PropertySet(string name) : this(name, IfcBackend.Schema) { }
+
+        /// <summary>Creates a property set with value type names and kinds provided by <paramref name="schema"/>.</summary>
+        public PropertySet(string name, ISchemaInfo schema) : base(name) =>
+            _schema = schema ?? throw new ArgumentNullException(nameof(schema));
 
         public Property this[string name] => Properties.FirstOrDefault(p => p.Name == name);
 
@@ -236,13 +242,13 @@ namespace IfcHopper.Core.Model
             {
                 string type;
                 if (!string.IsNullOrWhiteSpace(valueType))
-                    type = IfcBackend.Schema.FindValueType(valueType) ?? throw new ArgumentException($"'{valueType}' is not an IFC value type (e.g. IfcLabel, IfcBoolean, IfcLengthMeasure).");
+                    type = _schema.FindValueType(valueType) ?? throw new ArgumentException($"'{valueType}' is not an IFC value type (e.g. IfcLabel, IfcBoolean, IfcLengthMeasure).");
                 else if (enumerated)
                     type = "IfcLabel";
                 else
-                    type = IfcBackend.Schema.FindValueType(template?.ValueType) ?? Infer(Sample(value, resolved));
+                    type = _schema.FindValueType(template?.ValueType) ?? Infer(Sample(value, resolved));
 
-                object Converted(object item) => Convert(item, IfcBackend.Schema.GetValueKind(type).Value, name, type);
+                object Converted(object item) => Convert(item, _schema.GetValueKind(type).Value, name, type);
                 object converted;
                 switch (resolved)
                 {
@@ -256,7 +262,7 @@ namespace IfcHopper.Core.Model
                     case PropertyKind.Table:
                         var table = value as TableValue ?? Table(value, name);
                         var definingType = table.DefiningValueType ?? Infer(table.DefiningValues.FirstOrDefault());
-                        converted = new TableValue(table.DefiningValues.Select(v => Convert(v, IfcBackend.Schema.GetValueKind(definingType).Value, name, definingType)),
+                        converted = new TableValue(table.DefiningValues.Select(v => Convert(v, _schema.GetValueKind(definingType).Value, name, definingType)),
                             table.DefinedValues.Select(Converted), definingType);
                         break;
                     case PropertyKind.Enumerated:
@@ -377,7 +383,12 @@ namespace IfcHopper.Core.Model
                 {
                     case ValueKind.Boolean: return ToBool(value) ?? throw new FormatException();
                     case ValueKind.Logical: return ToBool(value);
-                    case ValueKind.Integer: return value is string s ? long.Parse(s.Trim(), CultureInfo.InvariantCulture) : System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                    case ValueKind.Integer:
+                        if (value is double d && d != Math.Truncate(d) ||
+                            value is float f && f != Math.Truncate(f) ||
+                            value is decimal m && m != decimal.Truncate(m))
+                            throw new FormatException();
+                        return value is string s ? long.Parse(s.Trim(), CultureInfo.InvariantCulture) : System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
                     // NumberStyles.Float, not the overload's default Float | AllowThousands: that would silently read a
                     // decimal comma ("1,5", usual in many locales) as a thousands separator, i.e. 15.
                     case ValueKind.Real: return value is string t ? double.Parse(t.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture) : System.Convert.ToDouble(value, CultureInfo.InvariantCulture);

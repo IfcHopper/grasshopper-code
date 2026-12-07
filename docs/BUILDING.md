@@ -9,6 +9,8 @@ powershell -File tools/FetchTestFixtures.ps1
 dotnet test IfcHopper.sln
 ```
 
+`global.json` selects a stable .NET 10 SDK feature band. Use `dotnet restore IfcHopper.sln --force-evaluate` to refresh package lock files after an intentional dependency change, and include the updated files with that change. CI restores in locked mode and treats warnings as errors.
+
 The plugin and SampleBuilder explicitly reference McNeel's Grasshopper SDK
 `8.20.25147.11001-rc`, which pins RhinoCommon to the same version. This is the last
 published 8.20 SDK package; NuGet marks it unlisted and labels it `-rc`, so keep the

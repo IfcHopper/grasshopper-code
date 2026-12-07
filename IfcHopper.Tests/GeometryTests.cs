@@ -28,19 +28,13 @@ namespace IfcHopper.Tests
             return new MeshGeometry(vertices, faces, true);
         }
 
-        internal static string Write(Element element, Units units = null)
+        internal static string Write(Element element, Units units = null, IfcSchema? schema = null)
         {
-            var storey = new Storey();
-            storey.Elements.Add(element);
-            var building = new Building();
-            building.Storeys.Add(storey);
-            var site = new Site();
-            site.Facilities.Add(building);
-            var project = new Project { Units = units };
-            project.Sites.Add(site);
+            var model = TestModel.WithElements(element);
+            model.Project.Units = units;
 
             var path = TestFiles.NewPath();
-            IfcBackend.Writer.Write(new IfcHopperModel(project), path);
+            IfcBackend.Writer.Write(model, path, schema);
             return path;
         }
 
@@ -103,7 +97,7 @@ namespace IfcHopper.Tests
             var model = IfcBackend.Reader.Read(path);
             var added = new Element("B");
             added.Geometry.Add(Cube(5));
-            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Add(added);
+            TestModel.FirstStorey(model).Elements.Add(added);
             var edited = TestFiles.NewPath();
             IfcBackend.Writer.Write(model, edited);
 

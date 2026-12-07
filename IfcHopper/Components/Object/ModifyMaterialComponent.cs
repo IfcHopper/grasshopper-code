@@ -21,11 +21,11 @@ namespace IfcHopper.Components
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             pManager.AddParameter(new MaterialParam(), "Material", "Mat", "IfcHopper material or material set to edit.", GH_ParamAccess.item);
-            pManager.AddTextParameter("Name", "N", "New name. Unconnected: unchanged.", GH_ParamAccess.item);
-            pManager.AddTextParameter("Description", "D", "New description (IFC4 and later). Unconnected: unchanged.", GH_ParamAccess.item);
-            pManager.AddTextParameter("Category", "Cat", "New category of a single material (IFC4 and later). Unconnected: unchanged.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Name", "N", "New name. Unconnected: unchanged. Connected but empty: clears the name of a set; single materials require a name.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Description", "D", "New description (IFC4 and later). Unconnected: unchanged. Connected but empty or blank: removes the description.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Category", "Cat", "New category of a single material (IFC4 and later). Unconnected: unchanged. Connected but empty or blank: removes the category.", GH_ParamAccess.item);
             pManager.AddColourParameter(ComponentGeometry.ColourName, ComponentGeometry.ColourNickName,
-                "New surface colour of a single material; alpha sets the transparency. Unconnected: unchanged.", GH_ParamAccess.item);
+                "New surface colour of a single material; alpha sets the transparency. Unconnected or connected but empty: unchanged.", GH_ParamAccess.item);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyMaterialDescription, GH_ParamAccess.list);
             for (int i = 1; i < 6; i++) pManager[i].Optional = true;
         }
@@ -41,8 +41,7 @@ namespace IfcHopper.Components
             if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var definition = goo.Value.Copy();
-            string name = null, description = null, category = null;
-            if (DA.GetData(1, ref name))
+            if (ComponentInputs.TryReadChange(this, DA, 1, out string name))
             {
                 if (definition is Material && string.IsNullOrWhiteSpace(name))
                 {
@@ -51,10 +50,11 @@ namespace IfcHopper.Components
                 }
                 definition.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
             }
-            if (DA.GetData(2, ref description)) definition.Description = string.IsNullOrWhiteSpace(description) ? null : description;
+            if (ComponentInputs.TryReadChange(this, DA, 2, out string description))
+                definition.Description = string.IsNullOrWhiteSpace(description) ? null : description;
 
             var colour = ComponentGeometry.ReadColour(DA, 4);
-            var hasCategory = DA.GetData(3, ref category);
+            var hasCategory = ComponentInputs.TryReadChange(this, DA, 3, out string category);
             if (definition is Material material)
             {
                 if (hasCategory) material.Category = string.IsNullOrWhiteSpace(category) ? null : category.Trim();

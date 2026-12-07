@@ -29,7 +29,7 @@ Outputs in ignored `artifacts/`:
 
 - `IfcHopper-<version>.zip`: food4Rhino manual download (also suitable for GitHub Releases).
 - `ifchopper-<version>-rh<major>_<service>-any.yak`: Windows/macOS Package Manager distribution.
-- `yak-stage-<id>/IfcHopper/`: inspectable Yak input, including manifest and icon.
+- `yak-stage-<id>/IfcHopper/`: inspectable Yak input, including manifest and icon, when using `-KeepStage`.
 
 Both archives carry the plugin, dependency DLLs/runtime folders, installation
 instructions, project licence and third-party notices. Host SDK assemblies and PDBs

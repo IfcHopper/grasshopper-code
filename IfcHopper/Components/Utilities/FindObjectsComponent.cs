@@ -55,7 +55,7 @@ namespace IfcHopper.Components
             var root = ComponentObjects.Root(this, goo, out _);
             if (root == null) return;
 
-            var query = new ObjectQuery { NumberToSi = DocumentUnits.ToSi };
+            var query = new ObjectQuery { NumberToSi = DocumentUnits.For(this).ToSi };
             var classes = new List<string>();
             DA.GetDataList(1, classes);
             query.Classes.AddRange(classes);
@@ -75,7 +75,7 @@ namespace IfcHopper.Components
             try
             {
                 query.Properties.AddRange(filters.Where(f => !string.IsNullOrWhiteSpace(f)).Select(PropertyFilter.Parse));
-                found = ModelSearch.Find(root, query).ToList();
+                found = ModelSearch.Find(root, query, PluginBackend.Schema).ToList();
             }
             catch (RegexMatchTimeoutException)
             {

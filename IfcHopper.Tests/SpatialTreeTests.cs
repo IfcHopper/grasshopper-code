@@ -121,7 +121,7 @@ namespace IfcHopper.Tests
             var room = Assert.Single(Assert.Single(building.Storeys).Spaces);
             Assert.Equal(("Room", "INTERNAL"), (room.Name, room.PredefinedType));
             Assert.Equal("Table", Assert.Single(room.Elements).Name);
-            Assert.Equal("Wall", Assert.Single(building.Storeys[0].Elements).Name);
+            Assert.Equal("Wall", Assert.Single(building.Storeys.First().Elements).Name);
 
             var ancestors = IfcBackend.Reader.GetAncestorIds(truss.Parts[0]);
             Assert.Equal(truss.GlobalId, ancestors.Last());
@@ -180,7 +180,7 @@ namespace IfcHopper.Tests
             }
 
             var building = (Building)IfcBackend.Reader.Read(path).Project.Sites[0].Sites[0].Facilities[0];
-            Assert.Equal("Wall", Assert.Single(building.Storeys[0].Elements).Name);
+            Assert.Equal("Wall", Assert.Single(building.Storeys.First().Elements).Name);
             Assert.Equal(2, building.Elements[1].Parts.Count);
         }
 

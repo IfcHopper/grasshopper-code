@@ -49,7 +49,7 @@ namespace IfcHopper.Tests
             Assert.Equal(5.0, ((QuantitySet)wall.PropertySets.Single(s => s.Name == "Qto_WallBaseQuantities"))["Length"].Value, 9);
 
             var bridge = site.Facilities.Single(f => f.Name == "Bridge");
-            var course = Descendants(bridge).OfType<Element>().Single();
+            var course = TestModel.Descendants(bridge).OfType<Element>().Single();
             if (schema == IfcSchema.Ifc4x3)
             {
                 Assert.Empty(warnings);
@@ -84,7 +84,7 @@ namespace IfcHopper.Tests
             var source = TestFiles.NewPath();
             IfcBackend.Writer.Write(new IfcHopperModel(SampleProject()), source, IfcSchema.Ifc2x3);
             var model = IfcBackend.Reader.Read(source);
-            var storey = ((Building)model.Project.Sites[0].Facilities.Single(f => f.Name == "Building")).Storeys[0];
+            var storey = ((Building)model.Project.Sites[0].Facilities.Single(f => f.Name == "Building")).Storeys.First();
 
             var added = new PropertySet("Added");
             added.Add("Note", "edited");
@@ -102,7 +102,7 @@ namespace IfcHopper.Tests
                 Assert.All(ifc.Instances.OfType<IIfcRoot>(), r => Assert.NotNull(r.OwnerHistory));
             }
 
-            var read = ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities.Single(f => f.Name == "Building")).Storeys[0];
+            var read = ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities.Single(f => f.Name == "Building")).Storeys.First();
             Assert.Equal("edited", ((PropertySet)read.Elements[0].PropertySets.Single(s => s.Name == "Added"))["Note"].Value);
             Assert.Single(read.Elements.Single(e => e.Name == "Column").Geometry);
         }
@@ -120,7 +120,7 @@ namespace IfcHopper.Tests
 
             var project = IfcBackend.Reader.Read(path).Project;
             Assert.Equal(model.Project.GlobalId, project.GlobalId);
-            var wall = ((Building)project.Sites[0].Facilities.Single(f => f.Name == "Building")).Storeys[0].Elements[0];
+            var wall = ((Building)project.Sites[0].Facilities.Single(f => f.Name == "Building")).Storeys.First().Elements[0];
             Assert.Single(wall.Geometry);
             Assert.Contains(wall.PropertySets, s => s.Name == "Pset_WallCommon");
         }
@@ -133,8 +133,6 @@ namespace IfcHopper.Tests
             Assert.Equal(IfcSchema.Ifc2x3, IfcSchemas.Parse("IFC2x3"));
             Assert.Null(IfcSchemas.Parse("IFC5"));
         }
-
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) => parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
 
         /// <summary>
         /// A millimetre project with a georeference, a building with a red typed wall (property and quantity sets, one value type

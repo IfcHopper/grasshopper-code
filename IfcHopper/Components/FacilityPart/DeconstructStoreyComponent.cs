@@ -39,12 +39,10 @@ namespace IfcHopper.Components
             if (!ComponentInputs.TryGetValid(DA, 0, ref storey)) return;
 
             SetCommonOutputs(DA, storey.Value);
-            DA.SetData(3, DocumentUnits.FromMetres(storey.Value.Elevation));
+            DA.SetData(3, DocumentUnits.For(this).FromMetres(storey.Value.Elevation));
             DA.SetDataList(4, storey.Value.Spaces.Select(s => new SpaceGoo(s)));
             DA.SetDataList(5, storey.Value.Elements.Select(e => new ElementGoo(e)));
-            ComponentPropertySets.SetOutput(DA, 6, storey.Value);
-            ComponentClassifications.SetOutput(this, DA, storey.Value);
-            SetPlacement(DA, 8, storey.Value);
+            SetMetadataOutputs(DA, storey.Value, 6, 8);
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructStorey;

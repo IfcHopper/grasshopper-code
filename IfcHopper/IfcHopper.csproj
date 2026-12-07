@@ -6,15 +6,11 @@
     <TargetFrameworks>net8.0;net10.0;net48</TargetFrameworks>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <TargetExt>.gha</TargetExt>
-    <NoWarn>NU1701;NETSDK1086</NoWarn>
+    <!-- McNeel's pinned Grasshopper SDK includes Framework assets for Rhino 8 Framework mode. -->
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Required for Bitmap resources in .resx on .NET (uses System.Resources.Extensions) -->
     <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
-    <!-- Keep the language level of the net8.0 build so every target compiles the same source. -->
-    <LangVersion>12.0</LangVersion>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class SpaceParam : GH_Param<SpaceGoo>
+    public class SpaceParam : IfcParam<SpaceGoo>
     {
         public SpaceParam()
-          : base("Space", "Sp", "IfcHopper space.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Space", "Sp", "IfcHopper space.", GH_Exposure.primary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override Bitmap Icon => Properties.Resources.SpaceParam;
 

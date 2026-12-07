@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class FacilityParam : GH_Param<FacilityGoo>
+    public class FacilityParam : IfcParam<FacilityGoo>
     {
         public FacilityParam()
-          : base("Facility", "F", "IfcHopper facility.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Facility", "F", "IfcHopper facility.", GH_Exposure.primary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override Bitmap Icon => Properties.Resources.FacilityParam;
 

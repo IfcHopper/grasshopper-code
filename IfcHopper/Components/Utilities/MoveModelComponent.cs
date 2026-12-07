@@ -34,7 +34,7 @@ namespace IfcHopper.Components
                 || !DA.GetData(1, ref x) || !DA.GetData(2, ref y) || !DA.GetData(3, ref keep)) return;
             try
             {
-                var result = ModelTranslation.Move(goo.Value, DocumentUnits.ToMetres(x), DocumentUnits.ToMetres(y), keep);
+                var result = ModelTranslation.Move(goo.Value, DocumentUnits.For(this).ToMetres(x), DocumentUnits.For(this).ToMetres(y), keep, PluginBackend.Reader);
                 DA.SetData(0, new ModelGoo(result));
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, keep && result.Project.Georeference != null
                     ? "Model geometry and placement origins translated; georeference compensated to keep map positions unchanged."

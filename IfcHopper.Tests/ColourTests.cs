@@ -21,6 +21,18 @@ namespace IfcHopper.Tests
         private static readonly Colour Blue = new Colour(0, 0, 1);
 
         [Fact]
+        public void ColourEquality_UsesTheSameRoundedChannelsAsHashing()
+        {
+            var belowBoundary = new Colour(0.49999, 0, 0);
+            var aboveBoundary = new Colour(0.50001, 0, 0);
+            var sameRoundedValue = new Colour(0.5015, 0, 0);
+
+            Assert.NotEqual(belowBoundary, aboveBoundary);
+            Assert.Equal(aboveBoundary, sameRoundedValue);
+            Assert.Equal(aboveBoundary.GetHashCode(), sameRoundedValue.GetHashCode());
+        }
+
+        [Fact]
         public void Colours_RoundTripAndShareStyles()
         {
             var element = new Element("Boxes");
@@ -78,7 +90,7 @@ namespace IfcHopper.Tests
             var source = GeometryTests.Write(element);
 
             var model = IfcBackend.Reader.Read(source);
-            var read = ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements[0];
+            var read = TestModel.FirstStorey(model).Elements[0];
             Assert.Equal(Blue, read.Geometry[0].Colour);
             var unchanged = TestFiles.NewPath();
             IfcBackend.Writer.Write(model, unchanged);

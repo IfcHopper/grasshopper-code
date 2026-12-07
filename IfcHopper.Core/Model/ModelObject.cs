@@ -4,8 +4,10 @@ using System.Collections.Generic;
 namespace IfcHopper.Core.Model
 {
     /// <summary>
-    /// Base class for every object of the IfcHopper model.
+    /// Base class for IfcHopper objects. Properties on read objects can load data from their retained source model on first access.
     /// </summary>
+    /// <remarks>Use objects from the same source on one thread at a time, including access to their lazy properties.
+    /// A failed lazy load rethrows the same error on later access. Read the file again to create a fresh object graph.</remarks>
     public abstract class ModelObject
     {
         /// <summary>IFC GlobalId (22 chars). Generated on write when empty.</summary>
@@ -18,6 +20,12 @@ namespace IfcHopper.Core.Model
         /// their placement is set on read only. Not used for projects.
         /// </summary>
         public Placement Placement { get; set; }
+        internal string PlacementWarning { get; set; }
+
+        internal void CheckPlacement()
+        {
+            if (Placement == null && PlacementWarning != null) throw new NotSupportedException(PlacementWarning);
+        }
 
         /// <summary>Backend entity this object was read from; null for objects created in Grasshopper.</summary>
         public object Source { get; internal set; }
@@ -28,6 +36,7 @@ namespace IfcHopper.Core.Model
         /// Child objects: spatial objects and the elements they contain, or the parts of an element.
         /// Allowed children are given by <see cref="SpatialRules"/>; typed views (e.g. Site.Facilities) filter this list.
         /// </summary>
+        /// <remarks>Loads the immediate children on first access for objects read from a file.</remarks>
         public List<ModelObject> Children => _children.Value;
         internal bool ChildrenLoaded => _children.IsLoaded;
 
@@ -40,6 +49,7 @@ namespace IfcHopper.Core.Model
         /// Property and quantity sets (IfcRelDefinesByProperties). Sets of the object's type are included with
         /// <see cref="PropertySetDefinition.FromType"/>, unless the object has its own set of the same name.
         /// </summary>
+        /// <remarks>Loads property and quantity sets on first access for objects read from a file.</remarks>
         public List<PropertySetDefinition> PropertySets => _propertySets.Value;
         internal bool PropertySetsLoaded => _propertySets.IsLoaded;
 
@@ -66,6 +76,7 @@ namespace IfcHopper.Core.Model
         /// Classification references (IfcRelAssociatesClassification). References of the object's type are included with
         /// <see cref="ClassificationReference.FromType"/>, unless the object has its own reference in the same system.
         /// </summary>
+        /// <remarks>Loads classification references on first access for objects read from a file.</remarks>
         public List<ClassificationReference> Classifications => _classifications.Value;
         internal bool ClassificationsLoaded => _classifications.IsLoaded;
 

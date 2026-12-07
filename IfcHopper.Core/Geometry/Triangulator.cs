@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using static IfcHopper.Core.Geometry.Vector3;
+
 namespace IfcHopper.Core.Geometry
 {
     /// <summary>Ear-clipping triangulation of planar 3D polygons, optionally with holes.</summary>
@@ -19,7 +21,7 @@ namespace IfcHopper.Core.Geometry
             if (length < 1e-30) return new List<int[]>();
             normal = Scale(normal, 1.0 / length);
 
-            // 2D basis (u, v) with u × v = normal, so the outer loop is counter-clockwise in 2D.
+            // 2D basis (u, v) with u Ã— v = normal, so the outer loop is counter-clockwise in 2D.
             var u = Normalize(Math.Abs(normal[0]) < 0.9 ? Cross(new[] { 1.0, 0, 0 }, normal) : Cross(new[] { 0, 1.0, 0 }, normal));
             var v = Cross(normal, u);
             var points = outer.Concat(holes.SelectMany(h => h)).Select(p => new[] { Dot(p, u), Dot(p, v) }).ToList();
@@ -83,11 +85,11 @@ namespace IfcHopper.Core.Geometry
             polygon.InsertRange(best + 1, bridge);
         }
 
-        /// <summary>True when direction a→b points into the polygon interior at vertex a (counter-clockwise polygon).</summary>
+        /// <summary>True when direction aâ†’b points into the polygon interior at vertex a (counter-clockwise polygon).</summary>
         private static bool LocallyInside(double[] prev, double[] a, double[] next, double[] b) =>
-            Cross(prev, a, next) >= 0
-                ? Cross(a, next, b) >= 0 && Cross(prev, a, b) >= 0
-                : Cross(a, next, b) >= 0 || Cross(prev, a, b) >= 0;
+            Cross2D(prev, a, next) >= 0
+                ? Cross2D(a, next, b) >= 0 && Cross2D(prev, a, b) >= 0
+                : Cross2D(a, next, b) >= 0 || Cross2D(prev, a, b) >= 0;
 
         /// <summary>True when segment p-q properly crosses an edge of the loop that does not touch p or q.</summary>
         private static bool Crosses(List<double[]> points, List<int> loop, double[] p, double[] q)
@@ -97,7 +99,7 @@ namespace IfcHopper.Core.Geometry
                 var a = points[loop[i]];
                 var b = points[loop[(i + 1) % loop.Count]];
                 if (Same(a, p) || Same(a, q) || Same(b, p) || Same(b, q)) continue;
-                if (Math.Sign(Cross(p, q, a)) * Math.Sign(Cross(p, q, b)) < 0 && Math.Sign(Cross(a, b, p)) * Math.Sign(Cross(a, b, q)) < 0) return true;
+                if (Math.Sign(Cross2D(p, q, a)) * Math.Sign(Cross2D(p, q, b)) < 0 && Math.Sign(Cross2D(a, b, p)) * Math.Sign(Cross2D(a, b, q)) < 0) return true;
             }
             return false;
         }
@@ -112,7 +114,7 @@ namespace IfcHopper.Core.Geometry
                 for (int i = 0; i < ring.Count && !clipped; i++)
                 {
                     int a = ring[(i + ring.Count - 1) % ring.Count], b = ring[i], c = ring[(i + 1) % ring.Count];
-                    if (Cross(points[a], points[b], points[c]) <= eps || ContainsOther(points, ring, a, b, c)) continue;
+                    if (Cross2D(points[a], points[b], points[c]) <= eps || ContainsOther(points, ring, a, b, c)) continue;
                     triangles.Add(new[] { a, b, c });
                     ring.RemoveAt(i);
                     clipped = true;
@@ -121,12 +123,12 @@ namespace IfcHopper.Core.Geometry
 
                 // No ear: drop a collinear vertex, or clip anyway so the loop always ends (self-intersecting input).
                 var degenerate = Enumerable.Range(0, ring.Count).FirstOrDefault(i =>
-                    Math.Abs(Cross(points[ring[(i + ring.Count - 1) % ring.Count]], points[ring[i]], points[ring[(i + 1) % ring.Count]])) <= eps);
-                if (Math.Abs(Cross(points[ring[(degenerate + ring.Count - 1) % ring.Count]], points[ring[degenerate]], points[ring[(degenerate + 1) % ring.Count]])) > eps)
+                    Math.Abs(Cross2D(points[ring[(i + ring.Count - 1) % ring.Count]], points[ring[i]], points[ring[(i + 1) % ring.Count]])) <= eps);
+                if (Math.Abs(Cross2D(points[ring[(degenerate + ring.Count - 1) % ring.Count]], points[ring[degenerate]], points[ring[(degenerate + 1) % ring.Count]])) > eps)
                     triangles.Add(new[] { ring[ring.Count - 1], ring[0], ring[1] });
                 ring.RemoveAt(degenerate);
             }
-            if (ring.Count == 3 && Cross(points[ring[0]], points[ring[1]], points[ring[2]]) > eps) triangles.Add(ring.ToArray());
+            if (ring.Count == 3 && Cross2D(points[ring[0]], points[ring[1]], points[ring[2]]) > eps) triangles.Add(ring.ToArray());
             return triangles;
         }
 
@@ -138,7 +140,7 @@ namespace IfcHopper.Core.Geometry
             {
                 var p = points[i];
                 if (Same(p, pa) || Same(p, pb) || Same(p, pc)) continue;
-                if (Cross(pa, pb, p) >= 0 && Cross(pb, pc, p) >= 0 && Cross(pc, pa, p) >= 0) return true;
+                if (Cross2D(pa, pb, p) >= 0 && Cross2D(pb, pc, p) >= 0 && Cross2D(pc, pa, p) >= 0) return true;
             }
             return false;
         }
@@ -170,11 +172,7 @@ namespace IfcHopper.Core.Geometry
         }
 
         private static bool Same(double[] a, double[] b) => a[0] == b[0] && a[1] == b[1];
-        private static double Cross(double[] a, double[] b, double[] c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        private static double Cross2D(double[] a, double[] b, double[] c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         private static double Distance2(double[] a, double[] b) => (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]);
-        private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        private static double[] Cross(double[] a, double[] b) => new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-        private static double[] Scale(double[] a, double s) => new[] { a[0] * s, a[1] * s, a[2] * s };
-        private static double[] Normalize(double[] a) => Scale(a, 1.0 / Math.Sqrt(Dot(a, a)));
     }
 }

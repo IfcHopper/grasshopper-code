@@ -6,7 +6,7 @@ using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
-    public class ModifySpaceComponent : ModifyComponentBase
+    public class ModifySpaceComponent : ModifyComponentBase<Space, SpaceGoo>
     {
         public ModifySpaceComponent()
           : base("Modify Space", "ModSpace",
@@ -21,7 +21,7 @@ namespace IfcHopper.Components
         {
             pManager.AddParameter(new SpaceParam(), "Space", "Sp", "IfcHopper space to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
-            pManager.AddTextParameter("Type", "T", "New predefined type. Unconnected: unchanged.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Type", "T", "New predefined type. Unconnected: unchanged. Connected but empty: clears the type.", GH_ParamAccess.item);
             pManager.AddParameter(new SpaceParam(), "Spaces", "Sp", "Nested spaces." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new ElementParam(), "Elements", "E", "Contained objects." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
@@ -35,23 +35,14 @@ namespace IfcHopper.Components
             pManager.AddParameter(new SpaceParam(), "Space", "Sp", "Edited IfcHopper space.", GH_ParamAccess.item);
         }
 
-        protected override void SolveInstance(IGH_DataAccess DA)
+        protected override bool Edit(IGH_DataAccess DA, Space space)
         {
-            SpaceGoo goo = null;
-            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
+            if (!ChildListsValid(DA, 4, 5)) return false;
 
-            if (!ChildListsValid(DA, 4, 5)) return;
-
-            var space = (Space)goo.Value.Copy();
-            if (!ApplyCommon(DA, space)) return;
             ApplyType(DA, 3, space);
             ReplaceList(DA, 4, space.Spaces);
             ReplaceList(DA, 5, space.Elements);
-            ComponentPropertySets.Apply(this, DA, 6, space);
-            ComponentClassifications.Apply(this, DA, space);
-            ApplyPlacement(DA, 8, space);
-
-            DA.SetData(0, new SpaceGoo(space));
+            return true;
         }
 
         protected override Bitmap Icon => Properties.Resources.ModifySpace;

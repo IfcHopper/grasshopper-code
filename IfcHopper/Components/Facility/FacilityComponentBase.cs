@@ -21,22 +21,23 @@ namespace IfcHopper.Components
 
         public override GH_Exposure Exposure => GH_Exposure.primary;
 
-        /// <summary>Predefined types of this facility, null when its IFC entity has none (no Type input).</summary>
-        private IReadOnlyList<string> PredefinedTypes => Facility.GetPredefinedTypes(FacilityType);
+        /// <summary>Whether this component's saved input layout includes a Type input.</summary>
+        protected abstract bool HasTypeInput { get; }
 
         /// <summary>Index of the children input (parts or storeys), after the optional Type input.</summary>
-        protected int ChildrenIndex => PredefinedTypes == null ? 2 : 3;
+        protected int ChildrenIndex => HasTypeInput ? 3 : 2;
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             pManager.AddTextParameter("Name", "N", "Facility name.", GH_ParamAccess.item, Facility.GetDefaultName(FacilityType));
             pManager.AddTextParameter("Description", "D", "Facility description.", GH_ParamAccess.item);
             pManager[1].Optional = true;
-            if (PredefinedTypes != null)
+            if (HasTypeInput)
             {
-                var values = PredefinedTypes.Count == 0
+                var predefinedTypes = Facility.GetPredefinedTypes(FacilityType);
+                var values = predefinedTypes == null || predefinedTypes.Count == 0
                     ? "IFC defines no predefined values; any value"
-                    : $"Predefined type: {string.Join(", ", PredefinedTypes)}. Other values";
+                    : $"Predefined type: {string.Join(", ", predefinedTypes)}. Other values";
                 pManager.AddTextParameter("Type", "T", $"{values} is written as USERDEFINED with the value as object type.", GH_ParamAccess.item);
                 pManager[2].Optional = true;
             }
@@ -63,33 +64,18 @@ namespace IfcHopper.Components
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
-            string name = null, description = null, type = null;
-            if (!DA.GetData(0, ref name)) return;
+            string description = null, type = null;
+            if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
-            if (PredefinedTypes != null) DA.GetData(2, ref type);
+            if (HasTypeInput) DA.GetData(2, ref type);
 
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
-                return;
-            }
-
-            var facility = CreateFacility(DA, name.Trim());
+            var facility = CreateFacility(DA, name);
             facility.Description = description;
             if (facility.HasPredefinedType && !facility.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
-            var spaces = new List<SpaceGoo>();
-            DA.GetDataList(ChildrenIndex + 1, spaces);
-            facility.Spaces.AddRange(spaces.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            var elements = new List<ElementGoo>();
-            DA.GetDataList(ChildrenIndex + 2, elements);
-            facility.Elements.AddRange(elements.Where(e => e != null && e.IsValid).Select(e => e.Value));
-            var globalId = ComponentGlobalId.Resolve(this, DA, ChildrenIndex + 6);
-            if (globalId == null) return;
-            facility.GlobalId = globalId;
-            facility.Placement = ComponentPlacement.Read(DA, ChildrenIndex + 5);
-            ComponentPropertySets.Apply(this, DA, ChildrenIndex + 3, facility);
-            ComponentClassifications.Apply(this, DA, facility);
+            facility.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, ChildrenIndex + 1));
+            facility.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, ChildrenIndex + 2));
+            if (!ApplyIdentityAndMetadata(DA, facility, ChildrenIndex + 6, ChildrenIndex + 3, ChildrenIndex + 5)) return;
             DA.SetData(0, new FacilityGoo(facility));
         }
 
@@ -97,9 +83,7 @@ namespace IfcHopper.Components
         protected virtual Facility CreateFacility(IGH_DataAccess DA, string name)
         {
             var facility = new Facility(FacilityType, name);
-            var parts = new List<FacilityPartGoo>();
-            DA.GetDataList(ChildrenIndex, parts);
-            foreach (var part in parts.Where(p => p != null && p.IsValid).Select(p => p.Value))
+            foreach (var part in ComponentInputs.ValidItems<FacilityPart>(DA, ChildrenIndex))
             {
                 if (facility.Accepts(part)) facility.Parts.Add(part);
                 else AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{part.IfcClass} '{part.Name}' cannot be part of {facility.IfcClass} and was skipped.");

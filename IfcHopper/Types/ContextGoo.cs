@@ -14,7 +14,21 @@ namespace IfcHopper.Types
 
         public override string TypeDescription => "IfcHopper representation context (IfcGeometricRepresentationContext with subcontexts).";
 
-        public override IGH_Goo Duplicate() => new ContextGoo(Value);
+        public override IGH_Goo Duplicate()
+        {
+            if (Value == null) return new ContextGoo();
+            var copy = new RepresentationContext(Value.ContextType, Value.Dimension)
+            {
+                Precision = Value.Precision,
+                TrueNorth = Value.TrueNorth == null ? null : (double[])Value.TrueNorth.Clone(),
+            };
+            foreach (var subcontext in Value.SubContexts)
+            {
+                var view = subcontext.TargetView == RepresentationSubContext.UserDefined ? subcontext.UserDefinedTargetView : subcontext.TargetView;
+                copy.SubContexts.Add(new RepresentationSubContext(subcontext.Identifier, view) { TargetScale = subcontext.TargetScale });
+            }
+            return new ContextGoo(copy);
+        }
 
         public override string ToString() =>
             Value == null ? "Null Context" : $"IfcGeometricRepresentationContext: {Value.ContextType} ({Value.SubContexts.Count} subcontexts)";

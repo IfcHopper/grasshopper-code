@@ -50,14 +50,14 @@ namespace IfcHopper.Components
             DA.GetData(1, ref description);
             DA.GetData(2, ref type);
 
-            var opening = new Opening(name.Trim()) { Description = description };
+            var opening = new Opening(name.Trim(), Opening.DefaultOpeningClass, PluginBackend.Schema) { Description = description };
             if (!string.IsNullOrWhiteSpace(type) && !opening.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type of {opening.IfcClass} ({string.Join(", ", opening.PredefinedTypes)}); written as USERDEFINED.");
 
             var globalId = ComponentGlobalId.Resolve(this, DA, 8);
             if (globalId == null) return;
             opening.GlobalId = globalId;
-            opening.Placement = ComponentPlacement.Read(DA, 7);
+            opening.Placement = ComponentPlacement.Read(this, DA, 7);
             opening.Geometry.AddRange(ComponentGeometry.Read(this, DA, 3));
             if (opening.Geometry.Count == 0) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "The opening has no geometry, so it voids nothing.");
 

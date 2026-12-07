@@ -6,6 +6,8 @@ using IfcHopper.Core.Model;
 using Xbim.Common;
 using Xbim.Ifc4.Interfaces;
 
+using IfcHopper.Core.IO;
+
 namespace IfcHopper.Core.Backends.Xbim
 {
     /// <summary>
@@ -20,8 +22,11 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <param name="toMetres">Factor from the file length unit to metres.</param>
         /// <param name="units">File units, for areas and volumes.</param>
-        public XbimPropertySets(double toMetres, Units units)
+        private readonly ISchemaInfo _schema;
+
+        public XbimPropertySets(double toMetres, Units units, ISchemaInfo schema)
         {
+            _schema = schema;
             _toMetres = toMetres;
             _units = units ?? new Units();
         }
@@ -41,7 +46,7 @@ namespace IfcHopper.Core.Backends.Xbim
         public IEnumerable<PropertySet> ReadMaterial(IIfcMaterialDefinition material) =>
             material.HasProperties.Where(p => !string.IsNullOrEmpty(p.Name) || p.Properties.Any()).Select(p =>
             {
-                var set = new PropertySet(p.Name) { Description = p.Description, Source = p };
+                var set = new PropertySet(p.Name, _schema) { Description = p.Description, Source = p };
                 set.Properties.AddRange(p.Properties.Select(Property));
                 return set;
             }).ToList();
@@ -80,7 +85,7 @@ namespace IfcHopper.Core.Backends.Xbim
             switch (definition)
             {
                 case IIfcPropertySet properties:
-                    var propertySet = new PropertySet(properties.Name);
+                    var propertySet = new PropertySet(properties.Name, _schema);
                     propertySet.Properties.AddRange(properties.HasProperties.Select(Property));
                     set = propertySet;
                     break;

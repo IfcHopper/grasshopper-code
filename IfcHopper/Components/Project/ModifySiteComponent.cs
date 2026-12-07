@@ -6,7 +6,7 @@ using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
-    public class ModifySiteComponent : ModifyComponentBase
+    public class ModifySiteComponent : ModifyComponentBase<Site, SiteGoo>
     {
         public ModifySiteComponent()
           : base("Modify Site", "ModSite",
@@ -36,24 +36,15 @@ namespace IfcHopper.Components
             pManager.AddParameter(new SiteParam(), "Site", "Si", "Edited IfcHopper site.", GH_ParamAccess.item);
         }
 
-        protected override void SolveInstance(IGH_DataAccess DA)
+        protected override bool Edit(IGH_DataAccess DA, Site site)
         {
-            SiteGoo goo = null;
-            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
+            if (!ChildListsValid(DA, 3, 4, 5, 6)) return false;
 
-            if (!ChildListsValid(DA, 3, 4, 5, 6)) return;
-
-            var site = (Site)goo.Value.Copy();
-            if (!ApplyCommon(DA, site)) return;
             ReplaceList(DA, 3, site.Sites);
             ReplaceList(DA, 4, site.Facilities);
             ReplaceList(DA, 5, site.Spaces);
             ReplaceList(DA, 6, site.Elements);
-            ComponentPropertySets.Apply(this, DA, 7, site);
-            ComponentClassifications.Apply(this, DA, site);
-            ApplyPlacement(DA, 9, site);
-
-            DA.SetData(0, new SiteGoo(site));
+            return true;
         }
 
         protected override Bitmap Icon => Properties.Resources.ModifySite;

@@ -1,53 +1,80 @@
+using System;
+using System.Linq;
+using Grasshopper;
+using Grasshopper.Kernel;
+using IfcHopper.Core.Geometry;
 using IfcHopper.Core.Model;
 using Rhino;
 using Rhino.Geometry;
 
 namespace IfcHopper.Components
 {
-    /// <summary>Converts lengths between the active Rhino document units and the Core model (metres), and maps Rhino units to IFC units.</summary>
-    internal static class DocumentUnits
+    /// <summary>Converts between the Rhino document units and the Core model (metres).</summary>
+    internal readonly struct DocumentUnits
     {
-        public static double ToMetres(double value) => value * MetresPerUnit();
+        public RhinoDoc Document { get; }
+        public UnitSystem System { get; }
+        public double MetresPerUnit { get; }
+        public double ToleranceMetres { get; }
 
-        public static double FromMetres(double value) => value / MetresPerUnit();
-
-        /// <summary>A value of a length dimension (1 length, 2 area, 3 volume) in document units to metres, m² or m³; other dimensions are unchanged.</summary>
-        public static double ToSi(double value, int dimension) => dimension == 0 ? value : value * global::System.Math.Pow(MetresPerUnit(), dimension);
-
-        public static double FromSi(double value, int dimension) => dimension == 0 ? value : value / global::System.Math.Pow(MetresPerUnit(), dimension);
-
-        public static double MetresPerUnit()
+        private DocumentUnits(RhinoDoc doc)
         {
-            var doc = RhinoDoc.ActiveDoc;
-            return doc == null ? 1.0 : RhinoMath.UnitScale(doc.ModelUnitSystem, UnitSystem.Meters);
+            Document = doc;
+            System = doc?.ModelUnitSystem ?? UnitSystem.Meters;
+            MetresPerUnit = RhinoMath.UnitScale(System, UnitSystem.Meters);
+            ToleranceMetres = (doc?.ModelAbsoluteTolerance ?? 0.001) * MetresPerUnit;
         }
 
-        public static UnitSystem System => RhinoDoc.ActiveDoc?.ModelUnitSystem ?? UnitSystem.Meters;
-
-        /// <summary>Rhino plane (document units) to a Core placement (metres).</summary>
-        public static Placement ToPlacement(Plane plane)
+        public static DocumentUnits For(IGH_DocumentObject owner)
         {
-            var scale = MetresPerUnit();
-            return new Placement(
-                new[] { plane.OriginX * scale, plane.OriginY * scale, plane.OriginZ * scale },
-                new[] { plane.XAxis.X, plane.XAxis.Y, plane.XAxis.Z },
-                new[] { plane.ZAxis.X, plane.ZAxis.Y, plane.ZAxis.Z });
+            var definition = owner?.OnPingDocument();
+            var units = ForDocument(definition);
+            if (owner is IfcComponent component && definition != null)
+                ElementPreviews.TrackUnits(component, definition, units);
+            return units;
         }
 
-        /// <summary>Core placement (metres) to a Rhino plane (document units).</summary>
-        public static Plane ToPlane(Placement placement)
+        public static DocumentUnits ForDocument(GH_Document definition)
         {
-            var scale = 1.0 / MetresPerUnit();
-            var origin = new Point3d(placement.Origin[0] * scale, placement.Origin[1] * scale, placement.Origin[2] * scale);
+            if (!string.IsNullOrEmpty(definition?.FilePath))
+            {
+                var associated = Instances.DocumentAssociationServer.GetRhinoAssociations(definition.FilePath);
+                if (associated != null && associated.Any())
+                {
+                    var match = RhinoDoc.OpenDocuments(true).FirstOrDefault(doc => associated.Any(path =>
+                        string.Equals(path, doc.Path, StringComparison.OrdinalIgnoreCase)));
+                    if (match != null) return ForRhino(match);
+                }
+            }
+            return Fallback;
+        }
+
+        public static DocumentUnits ForRhino(RhinoDoc document) => new DocumentUnits(document);
+
+        /// <summary>Unassociated definitions and document-free calls use active Rhino units, or metres without an active Rhino document.</summary>
+        public static DocumentUnits Fallback => ForRhino(RhinoDoc.ActiveDoc);
+
+        public double ToMetres(double value) => value * MetresPerUnit;
+        public double FromMetres(double value) => value / MetresPerUnit;
+        public double ToSi(double value, int dimension) => UnitScale.ToSi(value, MetresPerUnit, dimension);
+        public double FromSi(double value, int dimension) => UnitScale.FromSi(value, MetresPerUnit, dimension);
+
+        public Placement ToPlacement(Plane plane) => new Placement(
+            new[] { plane.OriginX * MetresPerUnit, plane.OriginY * MetresPerUnit, plane.OriginZ * MetresPerUnit },
+            new[] { plane.XAxis.X, plane.XAxis.Y, plane.XAxis.Z },
+            new[] { plane.ZAxis.X, plane.ZAxis.Y, plane.ZAxis.Z });
+
+        public Plane ToPlane(Placement placement)
+        {
+            var scale = 1.0 / MetresPerUnit;
+            var point = placement.Origin;
+            var x = placement.XAxis;
             var y = placement.YAxis;
-            return new Plane(origin, new Vector3d(placement.XAxis[0], placement.XAxis[1], placement.XAxis[2]), new Vector3d(y[0], y[1], y[2]));
+            return new Plane(new Point3d(point[0] * scale, point[1] * scale, point[2] * scale),
+                new Vector3d(x[0], x[1], x[2]), new Vector3d(y[0], y[1], y[2]));
         }
 
-        /// <summary>Rhino absolute tolerance in metres.</summary>
-        public static double ToleranceMetres => (RhinoDoc.ActiveDoc?.ModelAbsoluteTolerance ?? 0.001) * MetresPerUnit();
-
-        /// <summary>IFC length unit of the document, or null when IFC has no matching unit (e.g. microns, yards).</summary>
-        public static UnitDefinition LengthUnit => Units.FromFactor(UnitKind.Length, RhinoMath.UnitScale(System, UnitSystem.Meters));
+        public UnitDefinition LengthUnit => Units.FromFactor(UnitKind.Length, MetresPerUnit);
 
         /// <summary>Rhino unit system of an IFC length unit, or null when Rhino has no matching unit.</summary>
         public static UnitSystem? ToRhino(UnitDefinition length)

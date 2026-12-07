@@ -42,32 +42,17 @@ namespace IfcHopper.Components
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
-            string name = null, description = null, type = null;
-            var spaces = new List<SpaceGoo>();
-            var elements = new List<ElementGoo>();
-            if (!DA.GetData(0, ref name)) return;
+            string description = null, type = null;
+            if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
             DA.GetData(2, ref type);
-            DA.GetDataList(3, spaces);
-            DA.GetDataList(4, elements);
 
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
-                return;
-            }
-
-            var space = new Space(name.Trim()) { Description = description };
+            var space = new Space(name) { Description = description };
             if (!space.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
-            space.Spaces.AddRange(spaces.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            space.Elements.AddRange(elements.Where(e => e != null && e.IsValid).Select(e => e.Value));
-            var globalId = ComponentGlobalId.Resolve(this, DA, 8);
-            if (globalId == null) return;
-            space.GlobalId = globalId;
-            space.Placement = ComponentPlacement.Read(DA, 7);
-            ComponentPropertySets.Apply(this, DA, 5, space);
-            ComponentClassifications.Apply(this, DA, space);
+            space.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 3));
+            space.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 4));
+            if (!ApplyIdentityAndMetadata(DA, space, 8, 5, 7)) return;
             DA.SetData(0, new SpaceGoo(space));
         }
 

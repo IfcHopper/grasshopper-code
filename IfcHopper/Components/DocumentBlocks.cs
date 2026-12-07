@@ -40,7 +40,7 @@ namespace IfcHopper.Components
                     attribute.ObjectColor = DocumentGeometry.ToColor(mesh.Colour);
                     attribute.ColorSource = ObjectColorSource.ColorFromObject;
                 }
-                geometry.Add(DocumentGeometry.ToRhino(mesh, includeIfcColours: true));
+                geometry.Add(DocumentGeometry.ToRhino(mesh, DocumentUnits.ForRhino(doc), includeIfcColours: true));
                 attributes.Add(attribute);
             }
 
@@ -57,9 +57,9 @@ namespace IfcHopper.Components
         }
 
         /// <summary>The document block definition of a block instance, a Grasshopper block definition or a Rhino one; null for other data.</summary>
-        public static InstanceDefinition Find(object data)
+        public static InstanceDefinition Find(object data, DocumentUnits units)
         {
-            var doc = RhinoDoc.ActiveDoc;
+            var doc = units.Document;
             if (doc == null) return null;
             switch (data)
             {
@@ -68,7 +68,7 @@ namespace IfcHopper.Components
                 // Definitions from Query Model Block Definitions may have no Id; their name identifies them in the document.
                 case ModelInstanceDefinition definition:
                     return definition.Id is Guid id ? doc.InstanceDefinitions.FindId(id) : doc.InstanceDefinitions.Find(definition.Name.ToString());
-                case IGH_Goo goo when goo.ScriptVariable() is object inner && inner != data: return Find(inner);
+                case IGH_Goo goo when goo.ScriptVariable() is object inner && inner != data: return Find(inner, units);
                 default: return null;
             }
         }
@@ -77,19 +77,19 @@ namespace IfcHopper.Components
         /// Meshes (metres) of the objects of a block definition moved by <paramref name="transform"/> (document units); nested blocks are
         /// flattened. Objects coloured by object keep their colour; others take the colour of the element.
         /// </summary>
-        public static List<MeshGeometry> Meshes(InstanceDefinition definition, Transform transform)
+        public static List<MeshGeometry> Meshes(InstanceDefinition definition, Transform transform, DocumentUnits units)
         {
             var meshes = new List<MeshGeometry>();
             foreach (var obj in definition.GetObjects())
             {
                 if (obj is InstanceObject nested)
                 {
-                    meshes.AddRange(Meshes(nested.InstanceDefinition, transform * nested.InstanceXform));
+                    meshes.AddRange(Meshes(nested.InstanceDefinition, transform * nested.InstanceXform, units));
                     continue;
                 }
                 var geometry = obj.Geometry.Duplicate();
                 geometry.Transform(transform);
-                var mesh = DocumentGeometry.ToMesh(geometry);
+                var mesh = DocumentGeometry.ToMesh(geometry, units);
                 if (mesh == null) continue;
                 meshes.Add(obj.Attributes.ColorSource == ObjectColorSource.ColorFromObject ? mesh.WithColour(DocumentGeometry.ToColour(obj.Attributes.ObjectColor)) : mesh);
             }
@@ -100,11 +100,11 @@ namespace IfcHopper.Components
         /// The element type of a block definition: named after it, with its geometry in block coordinates. Its GlobalId is the one baked on
         /// the definition, else derived from the definition, so every type made from the same block is written as one type.
         /// </summary>
-        public static ElementType TypeOf(InstanceDefinition definition, string ifcClass) => new ElementType(definition.Name, ifcClass)
+        public static ElementType TypeOf(InstanceDefinition definition, string ifcClass, DocumentUnits units) => new ElementType(definition.Name, ifcClass, PluginBackend.Schema)
         {
             Description = string.IsNullOrWhiteSpace(definition.Description) ? null : definition.Description,
             GlobalId = GlobalIdOf(definition),
-        }.WithGeometry(Meshes(definition, Transform.Identity));
+        }.WithGeometry(Meshes(definition, Transform.Identity, units));
 
         /// <summary>The GlobalId baked on a block definition, else one derived from the definition.</summary>
         public static string GlobalIdOf(InstanceDefinition definition) =>
@@ -117,9 +117,9 @@ namespace IfcHopper.Components
         }
 
         /// <summary>Core transform (metres) of a Rhino transform (document units).</summary>
-        public static Affine ToAffine(Transform transform)
+        public static Affine ToAffine(Transform transform, DocumentUnits units)
         {
-            var scale = DocumentUnits.MetresPerUnit();
+            var scale = units.MetresPerUnit;
             double[] Column(int column) => new[] { transform[0, column], transform[1, column], transform[2, column] };
             return new Affine(Column(3).Select(v => v * scale).ToArray(), Column(0), Column(1), Column(2));
         }
@@ -138,16 +138,20 @@ namespace IfcHopper.Components
         }
 
         /// <summary>Rhino transform (document units) of a Core transform (metres).</summary>
-        public static Transform ToTransform(Affine affine)
+        public static Transform ToTransform(Affine affine, DocumentUnits units)
         {
-            var scale = 1.0 / DocumentUnits.MetresPerUnit();
+            var scale = 1.0 / units.MetresPerUnit;
+            var x = affine.X;
+            var y = affine.Y;
+            var z = affine.Z;
+            var origin = affine.Origin;
             var transform = Transform.Identity;
             for (int row = 0; row < 3; row++)
             {
-                transform[row, 0] = affine.X[row];
-                transform[row, 1] = affine.Y[row];
-                transform[row, 2] = affine.Z[row];
-                transform[row, 3] = affine.Origin[row] * scale;
+                transform[row, 0] = x[row];
+                transform[row, 1] = y[row];
+                transform[row, 2] = z[row];
+                transform[row, 3] = origin[row] * scale;
             }
             return transform;
         }

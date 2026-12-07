@@ -42,14 +42,15 @@ namespace IfcHopper.Components
         {
             var data = new List<IGH_Goo>();
             DA.GetDataList(index, data);
+            var units = DocumentUnits.For(component);
             var meshes = new List<MeshGeometry>();
             firstBlock = null;
             foreach (var goo in data.Where(g => g != null))
             {
-                if (DocumentBlocks.Find(goo) is InstanceDefinition block)
+                if (DocumentBlocks.Find(goo, units) is InstanceDefinition block)
                 {
                     firstBlock = firstBlock ?? block;
-                    meshes.AddRange(DocumentBlocks.Meshes(block, Rhino.Geometry.Transform.Identity));
+                    meshes.AddRange(DocumentBlocks.Meshes(block, Rhino.Geometry.Transform.Identity, units));
                 }
                 else if (goo is IGH_GeometricGoo geometry) meshes.AddRange(Read(component, new[] { geometry }));
                 else component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{goo.TypeName} is not geometry or a block and is ignored.");
@@ -60,16 +61,17 @@ namespace IfcHopper.Components
         /// <summary>Meshes of geometry items; block instances are exploded and items that cannot be meshed are skipped with a warning.</summary>
         public static List<MeshGeometry> Read(GH_Component component, IEnumerable<IGH_GeometricGoo> geometry)
         {
+            var units = DocumentUnits.For(component);
             var meshes = new List<MeshGeometry>();
             foreach (var goo in geometry)
             {
                 if (goo == null) continue;
-                if (goo is GH_InstanceReference instance && DocumentBlocks.Find(instance) is InstanceDefinition block)
+                if (goo is GH_InstanceReference instance && DocumentBlocks.Find(instance, units) is InstanceDefinition block)
                 {
-                    meshes.AddRange(DocumentBlocks.Meshes(block, instance.Value.Xform));
+                    meshes.AddRange(DocumentBlocks.Meshes(block, instance.Value.Xform, units));
                     continue;
                 }
-                var mesh = DocumentGeometry.ToMesh(GH_Convert.ToGeometryBase(goo));
+                var mesh = DocumentGeometry.ToMesh(GH_Convert.ToGeometryBase(goo), units);
                 if (mesh != null) meshes.Add(mesh);
                 else component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{goo.TypeName} cannot be converted to a mesh and is ignored.");
             }

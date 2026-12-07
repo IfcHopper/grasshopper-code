@@ -16,7 +16,7 @@ namespace IfcHopper.Tests
 {
     public class ModelTranslationTests
     {
-        private static Element Wall(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements[0];
+        private static Element Wall(IfcHopperModel model) => TestModel.FirstStorey(model).Elements[0];
 
         [Theory]
         [InlineData(IfcSchema.Ifc2x3, "m")]
@@ -85,7 +85,7 @@ namespace IfcHopper.Tests
         public void PartsOpeningsFillsAndTypeInstances_MoveWithoutChangingUpstream()
         {
             var model = IfcHopperModel.CreateDefault();
-            var storey = ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0];
+            var storey = TestModel.FirstStorey(model);
             var type = new ElementType("Wall type", "IfcWallType");
             type.Geometry.Add(GeometryTests.Cube());
             var wall = new Element("Wall", "IfcWall") { Placement = Placement.Translation(10, 20, 3) };
@@ -104,7 +104,7 @@ namespace IfcHopper.Tests
             Assert.Equal(new[] { 0.0, 0, 3 }, result.Placement.Origin);
             Assert.Equal(new[] { 1.0, 2, 4 }, result.Parts[0].Placement.Origin);
             Assert.Equal(new[] { 2.0, 3, 3 }, result.Openings[0].Placement.Origin);
-            Assert.Same(result.Openings[0].Fills[0], ((Building)moved.Project.Sites[0].Facilities[0]).Storeys[0].Elements[1]);
+            Assert.Same(result.Openings[0].Fills[0], TestModel.FirstStorey(moved).Elements[1]);
             Assert.Equal(new[] { 2.0, 3, 3 }, result.Openings[0].Fills[0].Placement.Origin);
             Assert.Equal(new[] { 0.0, 0, 3 }, result.TypeTransform.Origin);
             Assert.Same(type, result.Type);
@@ -133,7 +133,7 @@ namespace IfcHopper.Tests
         public void InheritedPlacementsAndStoreyElevations_ArePreserved()
         {
             var source = IfcHopperModel.CreateDefault();
-            var storey = ((Building)source.Project.Sites[0].Facilities[0]).Storeys[0];
+            var storey = TestModel.FirstStorey(source);
             storey.Elevation = 3;
             storey.Elements.Add(new Element());
             var moved = ModelTranslation.Move(source, 10, -20);
@@ -143,7 +143,7 @@ namespace IfcHopper.Tests
             IfcBackend.Writer.Write(moved, path);
             var read = IfcBackend.Reader.Read(path);
             Assert.Equal(new[] { 10.0, -20, 3 }, Wall(read).Placement.Origin);
-            Assert.Equal(3, ((Building)read.Project.Sites[0].Facilities[0]).Storeys[0].Elevation);
+            Assert.Equal(3, TestModel.FirstStorey(read).Elevation);
         }
 
         [Fact]

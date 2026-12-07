@@ -45,12 +45,13 @@ namespace IfcHopper.Components
             SetCommonOutputs(DA, type);
             DA.SetData(3, type.IfcClass);
             DA.SetData(4, type.HasPredefinedType ? TypeOf(type) : type.ObjectType);
-            DA.SetDataList(5, type.Geometry.Select(m => DocumentGeometry.ToRhino(m)));
+            var units = DocumentUnits.For(this);
+            DA.SetDataList(5, type.Geometry.Select(m => DocumentGeometry.ToRhino(m, units)));
             DA.SetDataList(6, type.Geometry.Select(type.DisplayColour).Select(c => c == null ? null : new GH_Colour(DocumentGeometry.ToColor(c))));
             if (type.Material != null) DA.SetData(7, new MaterialGoo(type.Material));
             ComponentPropertySets.SetOutput(DA, 8, type);
             ComponentClassifications.SetOutput(this, DA, type);
-            ComponentAttributes.SetOutputs(DA, 10, type.Tag, type.Attributes, type.IfcClass);
+            ComponentAttributes.SetOutputs(this, DA, 10, type.Tag, type.Attributes, type.IfcClass);
 
             if (type.SkippedGeometry.Count > 0)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Geometry not converted: " +

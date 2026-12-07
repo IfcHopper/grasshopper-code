@@ -156,8 +156,13 @@ namespace IfcHopper.Core.Model
         /// <remarks>Reading objects and property filters can load data from the source file. Geometry is not loaded by the search.
         /// Name matching has a 100 ms limit per object, following Microsoft's guidance to bound regex matching:
         /// https://learn.microsoft.com/dotnet/standard/base-types/best-practices-regex#use-time-out-values .</remarks>
-        public static IEnumerable<SearchResult> Find(ModelObject root, ObjectQuery query)
+        public static IEnumerable<SearchResult> Find(ModelObject root, ObjectQuery query) => Find(root, query, IfcBackend.Schema);
+
+        /// <inheritdoc cref="Find(ModelObject,ObjectQuery)"/>
+        /// <param name="schema">Schema to validate class names and resolve subclasses.</param>
+        public static IEnumerable<SearchResult> Find(ModelObject root, ObjectQuery query, ISchemaInfo schema)
         {
+            if (schema == null) throw new ArgumentNullException(nameof(schema));
             var classes = query.Classes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c =>
             {
                 var text = c.Trim();
@@ -165,7 +170,7 @@ namespace IfcHopper.Core.Model
                 var className = (exclude ? text.Substring(1) : text).Trim();
                 if (className.Length == 0)
                     throw new ArgumentException("Classes exclusion needs an IFC class after !, e.g. !IfcWall.");
-                var resolved = IfcBackend.Schema.FindClass(className)
+                var resolved = schema.FindClass(className)
                     ?? throw new ArgumentException($"'{className}' is not an IFC class. Use a class name, optionally prefixed with ! to exclude it.");
                 return (Name: resolved, Exclude: exclude);
             }).ToArray();
@@ -191,7 +196,7 @@ namespace IfcHopper.Core.Model
             {
                 var ifcClass = SpatialRules.IfcClassOf(obj);
                 bool IsClass(string wanted) => query.ExactClass ? string.Equals(ifcClass, wanted, StringComparison.OrdinalIgnoreCase)
-                    : IfcBackend.Schema.IsClassOf(ifcClass, wanted);
+                    : schema.IsClassOf(ifcClass, wanted);
                 if (includedClasses.Length > 0 && !includedClasses.Any(IsClass))
                     return false;
                 if (excludedClasses.Any(IsClass)) return false;

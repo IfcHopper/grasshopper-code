@@ -16,7 +16,7 @@ namespace SampleBuilder.Samples
             "An element type (e.g. IfcColumnType) holds geometry in its own coordinates, like a block definition; objects with a type and no geometry\n" +
             "are its instances at their placements. Open '07 Types and blocks.3dm' first: the chair type is made from its Chair block. Bake the objects as block instances.";
 
-        public override bool PrepareRhino(RhinoDoc doc)
+        public override bool PrepareRhino(RhinoDoc doc, string outputDirectory)
         {
             var parts = new GeometryBase[]
             {
@@ -53,6 +53,7 @@ namespace SampleBuilder.Samples
             var chairType = c.Ifc("Element Type", Canvas.RightOf(query), y);
             Canvas.Set(chairType, "Class", "IfcFurnitureType");
             Canvas.Set(chairType, "Type", "CHAIR");
+            Canvas.Set(chairType, "GlobalId", IfcHopper.Core.Model.GlobalIds.FromSeed("sample/07/chair-type"));
             c.Wire(query, chairType, "Geometry");
             var chairs = c.Ifc("Object", Canvas.RightOf(chairType, 80), y);
             Canvas.Set(chairs, "Name", "Chair");

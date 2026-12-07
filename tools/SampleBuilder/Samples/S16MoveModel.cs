@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Grasshopper.Kernel;
 using IfcHopper.Core.IO;
@@ -18,20 +19,20 @@ namespace SampleBuilder.Samples
             "Large placement or geometry coordinates detected", "Model geometry and placement origins translated",
         };
 
-        public override bool PrepareRhino(RhinoDoc doc)
+        public override bool PrepareRhino(RhinoDoc doc, string outputDirectory)
         {
             var model = SyntheticLargeCoordinates.Create(true);
             model.Project.Georeference = new Georeference("EPSG:32632");
-            IfcBackend.Writer.Write(model, SourcePath);
+            AssignIds(model.Project, "sample/16/survey-source");
+            IfcBackend.Writer.Write(model, Path.Combine(outputDirectory, "ifc", "16 Survey source.ifc"));
             return false;
         }
 
-        private static string SourcePath => Path.Combine(TestFilesRoot(), "samples", "ifc", "16 Survey source.ifc");
-        private static string TestFilesRoot()
+        private static void AssignIds(ModelObject parent, string seed)
         {
-            var dir = new DirectoryInfo(System.AppContext.BaseDirectory);
-            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "IfcHopper.sln"))) dir = dir.Parent;
-            return dir?.FullName ?? throw new DirectoryNotFoundException("IfcHopper repository root not found.");
+            parent.GlobalId = GlobalIds.FromSeed(seed);
+            for (int i = 0; i < parent.Children.Count; i++)
+                AssignIds(parent.Children[i], FormattableString.Invariant($"{seed}/{i}"));
         }
 
         protected override void BuildBody(Canvas c)

@@ -10,20 +10,13 @@ namespace IfcHopper.Tests
     /// <summary>Models written with the IFC writer and read back with the IFC reader.</summary>
     public class RoundTripTests
     {
-        private static IfcHopperModel WriteAndRead(IfcHopperModel model, out string path)
-        {
-            path = TestFiles.NewPath();
-            IfcBackend.Writer.Write(model, path);
-            return IfcBackend.Reader.Read(path);
-        }
-
-        private static IfcHopperModel WriteAndRead(Project project) => WriteAndRead(new IfcHopperModel(project), out _);
+        private static IfcHopperModel WriteAndRead(Project project) => TestFiles.WriteAndRead(new IfcHopperModel(project), out _);
 
         [Fact]
         public void Header_IsWrittenAndRead()
         {
             var model = new IfcHopperModel(new Project("My Project")) { Author = "Tester", Organization = "Org" };
-            WriteAndRead(model, out var path);
+            TestFiles.WriteAndRead(model, out var path);
 
             var header = IfcBackend.Reader.ReadHeader(path);
             Assert.Equal("My Project", header.ProjectName);
@@ -133,11 +126,11 @@ namespace IfcHopper.Tests
             var project = new Project { Units = new Units { Length = Units.Find(UnitKind.Length, "mm") } };
             project.Sites.Add(site);
 
-            var read = WriteAndRead(new IfcHopperModel(project), out var path).Project;
+            var read = TestFiles.WriteAndRead(new IfcHopperModel(project), out var path).Project;
 
             Assert.Contains(File.ReadLines(path), l => l.Contains("IFCBUILDINGSTOREY") && l.EndsWith(",3200.);"));
             Assert.Equal("Millimetre", read.Units.Length.Name);
-            Assert.Equal(3.2, ((Building)read.Sites[0].Facilities[0]).Storeys[0].Elevation, 9);
+            Assert.Equal(3.2, TestModel.FirstStorey(read).Elevation, 9);
             Assert.Equal(RepresentationContext.DefaultPrecision, read.Contexts[0].Precision, 12);
         }
 
@@ -169,7 +162,7 @@ namespace IfcHopper.Tests
             var project = new Project();
             project.Sites.Add(site);
 
-            var element = Assert.Single(((Building)WriteAndRead(project).Project.Sites[0].Facilities[0]).Storeys[0].Elements);
+            var element = Assert.Single(TestModel.FirstStorey(WriteAndRead(project)).Elements);
             Assert.Equal(("W1", "IfcWall"), (element.Name, element.IfcClass));
         }
 

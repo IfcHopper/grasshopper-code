@@ -12,6 +12,7 @@ namespace IfcHopper.Components
         }
 
         protected override FacilityType FacilityType => FacilityType.MarineFacility;
+        protected override bool HasTypeInput => true;
 
         protected override string OutputNickName => "MF";
 

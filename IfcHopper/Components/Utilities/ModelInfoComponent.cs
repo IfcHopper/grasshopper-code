@@ -3,7 +3,6 @@ using System.Drawing;
 using System.Linq;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
-using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
 using IfcHopper.Types;
 
@@ -43,17 +42,7 @@ namespace IfcHopper.Components
             bool listElements = false;
             DA.GetData(1, ref listElements);
 
-            if (model?.SourcePath != null)
-            {
-                try
-                {
-                    DA.SetData(0, string.Join(", ", IfcBackend.Reader.ReadHeader(model.SourcePath).Schemas));
-                }
-                catch (Exception ex)
-                {
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"The schema could not be read: {ex.Message}");
-                }
-            }
+            if (model?.SourceSchemas.Count > 0) DA.SetData(0, string.Join(", ", model.SourceSchemas));
             if (root is Project project && project.Units != null) DA.SetData(1, new UnitsGoo(project.Units));
 
             var counts = ModelSearch.CountByClass(root);

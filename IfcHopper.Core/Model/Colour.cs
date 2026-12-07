@@ -5,8 +5,6 @@ namespace IfcHopper.Core.Model
     /// <summary>Surface colour of a mesh (IfcSurfaceStyleShading): red, green, blue and transparency, each from 0 to 1.</summary>
     public sealed class Colour : IEquatable<Colour>
     {
-        private const double Tolerance = 1e-3;
-
         public double Red { get; }
         public double Green { get; }
         public double Blue { get; }
@@ -22,10 +20,12 @@ namespace IfcHopper.Core.Model
             Transparency = Clamp(transparency);
         }
 
-        /// <summary>Equal within the precision of 8-bit colour channels.</summary>
+        /// <summary>Compares RGB and transparency after rounding each channel to its 8-bit value.</summary>
+        /// <param name="other">The colour to compare, which may be null.</param>
+        /// <returns>True when all four rounded channels match.</returns>
         public bool Equals(Colour other) =>
-            other != null && Math.Abs(Red - other.Red) < Tolerance && Math.Abs(Green - other.Green) < Tolerance &&
-            Math.Abs(Blue - other.Blue) < Tolerance && Math.Abs(Transparency - other.Transparency) < Tolerance;
+            other != null && Round(Red) == Round(other.Red) && Round(Green) == Round(other.Green) &&
+            Round(Blue) == Round(other.Blue) && Round(Transparency) == Round(other.Transparency);
 
         public override bool Equals(object obj) => Equals(obj as Colour);
 

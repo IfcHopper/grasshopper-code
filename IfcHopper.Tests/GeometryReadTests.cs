@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using IfcHopper.Core.Backends.Xbim;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
@@ -179,7 +180,56 @@ namespace IfcHopper.Tests
             Assert.Equal(1 + 3, mesh.Vertices.Max(v => v[0]), 9);
         }
 
-        private static IEnumerable<ModelObject> Descendants(ModelObject parent) => parent.Children.SelectMany(c => new[] { c }.Concat(Descendants(c)));
+        [Theory]
+        [InlineData(IfcSchema.Ifc2x3)]
+        [InlineData(IfcSchema.Ifc4)]
+        [InlineData(IfcSchema.Ifc4x3)]
+        public void ExtrusionClippingAndMapping_ReadInEverySchema(IfcSchema schema)
+        {
+            var path = GeometryTests.Write(new Element("Wall", "IfcWall"), new Units { Length = Units.Find(UnitKind.Length, "mm") }, schema);
+            int wallLabel, placementLabel, contextLabel;
+            using (var file = MemoryModel.OpenRead(path))
+            {
+                var wall = file.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcElement>().Single();
+                wallLabel = wall.EntityLabel;
+                placementLabel = wall.ObjectPlacement.EntityLabel;
+                contextLabel = file.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcGeometricRepresentationContext>().First().EntityLabel;
+            }
+
+            var lines = File.ReadAllLines(path);
+            int entityLine = Array.FindIndex(lines, line => line.StartsWith($"#{wallLabel}=", StringComparison.Ordinal));
+            lines[entityLine] = lines[entityLine].Replace($"#{placementLabel},$", $"#{placementLabel},#900012");
+            var items = new[]
+            {
+                "#900000=IFCCARTESIANPOINT((0.,0.,0.));",
+                "#900001=IFCAXIS2PLACEMENT3D(#900000,$,$);",
+                "#900002=IFCCARTESIANPOINT((0.,0.));",
+                "#900003=IFCAXIS2PLACEMENT2D(#900002,$);",
+                "#900004=IFCRECTANGLEPROFILEDEF(.AREA.,$,#900003,2000.,1000.);",
+                "#900005=IFCDIRECTION((0.,0.,1.));",
+                "#900006=IFCEXTRUDEDAREASOLID(#900004,#900001,#900005,3000.);",
+                "#900007=IFCCARTESIANPOINT((0.,0.,2000.));",
+                "#900008=IFCAXIS2PLACEMENT3D(#900007,$,$);",
+                "#900009=IFCPLANE(#900008);",
+                "#900010=IFCHALFSPACESOLID(#900009,.T.);",
+                "#900011=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#900006,#900010);",
+                "#900012=IFCPRODUCTDEFINITIONSHAPE($,$,(#900016));",
+                $"#900013=IFCSHAPEREPRESENTATION(#{contextLabel},'Body','Clipping',(#900011));",
+                "#900014=IFCREPRESENTATIONMAP(#900001,#900013);",
+                "#900015=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#900000,$,$);",
+                $"#900016=IFCSHAPEREPRESENTATION(#{contextLabel},'Body','MappedRepresentation',(#900017));",
+                "#900017=IFCMAPPEDITEM(#900014,#900015);"
+            };
+            int end = Array.FindLastIndex(lines, line => line.Trim() == "ENDSEC;");
+            File.WriteAllLines(path, lines.Take(end).Concat(items).Concat(lines.Skip(end)));
+
+            var element = ReadElement(path);
+            Assert.Empty(element.SkippedGeometry);
+            var mesh = Assert.Single(element.Geometry);
+            Assert.True(mesh.IsClosed);
+            Assert.Equal(4, mesh.SignedVolume(), 9);
+            Assert.Equal(2, mesh.Vertices.Max(vertex => vertex[2]), 9);
+        }
 
         [Fact]
         public void MirroredMappedItem_KeepsOutwardFaces()
@@ -221,6 +271,18 @@ namespace IfcHopper.Tests
             var mesh = Assert.Single(ReadElement(path).Geometry);
             Assert.Equal(2 * 0.2 * 0.02 + 0.36 * 0.01, mesh.SignedVolume(), 9);
             Assert.Equal(6, (mesh.Vertices.Min(v => v[0]) + mesh.Vertices.Max(v => v[0])) / 2, 9);
+
+            using var ifc = MemoryModel.OpenRead(path);
+            var product = ifc.Instances.OfType<IfcElement>().Single();
+            var facets = new XbimGeometryReader.FacetCache();
+            var alignments = new XbimAlignments();
+            var first = new XbimGeometryReader(0.001, alignments, new List<string>(), facets);
+            var second = new XbimGeometryReader(0.001, alignments, new List<string>(), facets);
+            var firstMesh = Assert.Single(first.Read(product));
+            var secondMesh = Assert.Single(second.Read(product));
+            Assert.NotSame(firstMesh, secondMesh);
+            Assert.Equal(mesh.SignedVolume(), secondMesh.SignedVolume(), 9);
+            Assert.Equal(1, facets.Computations);
         }
 
         [Fact]
@@ -243,7 +305,7 @@ namespace IfcHopper.Tests
         private static IEnumerable<Element> AllElements(FacilityPart part) => part.Elements.Concat(part.Parts.SelectMany(AllElements));
 
         internal static Element ReadElement(string path) =>
-            Assert.Single(((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements);
+            Assert.Single(TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements);
 
         /// <summary>A file with one element at x = 1 m (millimetre units) whose Body holds the given items.</summary>
         internal static string WriteWithBody(Func<IModel, IEnumerable<IfcRepresentationItem>> items)

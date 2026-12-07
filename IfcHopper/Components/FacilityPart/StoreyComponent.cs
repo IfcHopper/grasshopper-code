@@ -38,30 +38,16 @@ namespace IfcHopper.Components
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
-            string name = null, description = null;
+            string description = null;
             double elevation = 0.0;
-            if (!DA.GetData(0, ref name)) return;
+            if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
             DA.GetData(2, ref elevation);
 
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Name cannot be empty.");
-                return;
-            }
-
-            var storey = new Storey(name.Trim(), DocumentUnits.ToMetres(elevation)) { Description = description };
-            var globalId = ComponentGlobalId.Resolve(this, DA, 7);
-            if (globalId == null) return;
-            storey.GlobalId = globalId;
-            var spaces = new List<SpaceGoo>();
-            DA.GetDataList(3, spaces);
-            storey.Spaces.AddRange(spaces.Where(s => s != null && s.IsValid).Select(s => s.Value));
-            var elements = new List<ElementGoo>();
-            DA.GetDataList(4, elements);
-            storey.Elements.AddRange(elements.Where(e => e != null && e.IsValid).Select(e => e.Value));
-            ComponentPropertySets.Apply(this, DA, 5, storey);
-            ComponentClassifications.Apply(this, DA, storey);
+            var storey = new Storey(name, DocumentUnits.For(this).ToMetres(elevation)) { Description = description };
+            storey.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 3));
+            storey.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 4));
+            if (!ApplyIdentityAndMetadata(DA, storey, 7, 5)) return;
             DA.SetData(0, new StoreyGoo(storey));
         }
 

@@ -22,7 +22,7 @@ namespace SampleBuilder
         public static int Run(string[] args)
         {
             var root = FindRepositoryRoot();
-            var output = Path.Combine(root, "samples");
+            var output = Path.GetFullPath(Environment.GetEnvironmentVariable("IFCHOPPER_SAMPLE_OUTPUT") ?? Path.Combine(root, "samples"));
             args = TakeConfiguration(args, out var configuration);
             // IfcHopper is loaded as a package from its build output, like the matching Rhino launch profile of the plugin.
             // --configuration selects the build (Debug by default, Release before a release); IFCHOPPER_PLUGIN_DIR
@@ -96,6 +96,24 @@ namespace SampleBuilder
                         Path.Combine(root, "artifacts", "profile"));
                 }
 
+                if (args.Contains("--check-goo"))
+                {
+                    GooChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-saved-samples"))
+                {
+                    CheckSavedSamples(Path.Combine(root, "samples"));
+                    return 0;
+                }
+
+                if (args.Contains("--profile-canvas"))
+                {
+                    CollapsibleInputChecks.Profile();
+                    return 0;
+                }
+
                 if (args.Contains("--check-inputs"))
                     return CollapsibleInputChecks.Run(Path.Combine(root, "artifacts", "input-checks"));
 
@@ -161,6 +179,23 @@ namespace SampleBuilder
             }
         }
 
+        private static void CheckSavedSamples(string directory)
+        {
+            var files = Directory.GetFiles(directory, "*.gh");
+            foreach (var file in files)
+            {
+                var archive = new GH_IO.Serialization.GH_Archive();
+                if (!archive.ReadFromFile(file)) throw new IOException($"Could not read '{file}'.");
+                var expected = archive.GetRootNode.FindChunk("Definition").FindChunk("DefinitionObjects").GetInt32("ObjectCount");
+                var io = new GH_DocumentIO();
+                if (!io.Open(file)) throw new IOException($"Could not open '{file}'.");
+                using (io.Document)
+                    if (io.Document.ObjectCount != expected)
+                        throw new InvalidDataException($"'{file}' contains {expected} archived objects but opened with {io.Document.ObjectCount}.");
+            }
+            Console.WriteLine($"All {files.Length} saved sample definitions opened with their registered objects.");
+        }
+
         /// <summary>
         /// Removes <c>--configuration &lt;Debug|Release&gt;</c> from <paramref name="args"/> so its value is not read as a sample filter.
         /// </summary>
@@ -182,13 +217,13 @@ namespace SampleBuilder
         {
             // Each sample is solved with an emptied Rhino document in metres (one headless document: only the first can become active).
             var rhinoDoc = RhinoDocument();
-            if (sample.PrepareRhino(rhinoDoc))
+            if (sample.PrepareRhino(rhinoDoc, Path.GetDirectoryName(path)))
             {
                 var model = Path.ChangeExtension(path, ".3dm");
                 if (!WriteAnonymous(rhinoDoc, model)) throw new IOException($"Could not save '{model}'.");
             }
 
-            var canvas = new Canvas();
+            var canvas = new Canvas(sampleNumber: sample.Number);
             sample.Build(canvas);
             var document = canvas.Document;
             // Relative paths in the sample resolve against its folder.
@@ -230,7 +265,7 @@ namespace SampleBuilder
             foreach (var action in canvas.BeforeSave) action();
             var io = new GH_DocumentIO(document);
             if (!io.SaveQuiet(path)) throw new IOException($"Could not save '{path}'.");
-            VerifySavedObjects(path, document);
+            VerifySavedObjects(path, document, sample.Number);
             document.Enabled = false;
             document.Dispose();
             return ok;
@@ -240,15 +275,24 @@ namespace SampleBuilder
         /// Fails when a saved definition lacks an object chunk it declares. SaveQuiet can report success for such a
         /// file, which then opens with "Missing object chunk in archive" and loses the object (#40).
         /// </summary>
-        private static void VerifySavedObjects(string path, GH_Document document)
+        private static void VerifySavedObjects(string path, GH_Document document, int sampleNumber)
         {
             var archive = new GH_IO.Serialization.GH_Archive();
             if (!archive.ReadFromFile(path)) throw new IOException($"Could not read back '{path}'.");
-            var objects = archive.GetRootNode.FindChunk("Definition")?.FindChunk("DefinitionObjects")
+            var definition = archive.GetRootNode.FindChunk("Definition");
+            var objects = definition?.FindChunk("DefinitionObjects")
                 ?? throw new InvalidDataException($"'{path}' has no definition objects.");
             var count = objects.GetInt32("ObjectCount");
             var missing = Enumerable.Range(0, count).Where(i => objects.FindChunk("Object", i) == null).ToList();
-            if (missing.Count == 0) return;
+            if (missing.Count == 0)
+            {
+                var header = (GH_IO.Serialization.GH_IWriter)definition.FindChunk("DocumentHeader");
+                header.RemoveItem("DocumentID");
+                header.SetGuid("DocumentID", Canvas.SampleId(sampleNumber, "document"));
+                if (!archive.WriteToFile(path, overwrite: true, rememberPath: false))
+                    throw new IOException($"Could not save the stable document ID in '{path}'.");
+                return;
+            }
             // Name the failing objects: write each one into its own archive and report its messages or exception.
             foreach (var obj in document.Objects)
             {
@@ -287,8 +331,37 @@ namespace SampleBuilder
                         objects.Select(o => o.Geometry), objects.Select(o => o.Attributes));
                 }
                 foreach (var obj in doc.Objects) file.Objects.Add(obj.Geometry, obj.Attributes);
+                if (File.Exists(path))
+                {
+                    using var previous = Rhino.FileIO.File3dm.Read(path);
+                    if (previous != null && SameRhinoSample(previous, file)) return true;
+                }
                 return file.Write(path, 8);
             }
+        }
+
+        private static bool SameRhinoSample(Rhino.FileIO.File3dm previous, Rhino.FileIO.File3dm current)
+        {
+            if (previous.Settings.ModelUnitSystem != current.Settings.ModelUnitSystem) return false;
+            var oldDefinitions = previous.AllInstanceDefinitions.ToArray();
+            var newDefinitions = current.AllInstanceDefinitions.ToArray();
+            if (oldDefinitions.Length != newDefinitions.Length) return false;
+            if (!oldDefinitions.Zip(newDefinitions).All(pair => pair.First.Name == pair.Second.Name &&
+                pair.First.Description == pair.Second.Description && pair.First.GetObjectIds().Length == pair.Second.GetObjectIds().Length))
+                return false;
+
+            var oldObjects = previous.Objects.Where(obj => obj != null).ToArray();
+            var newObjects = current.Objects.Where(obj => obj != null).ToArray();
+            if (oldObjects.Length != newObjects.Length) return false;
+            var options = new Rhino.FileIO.SerializationOptions();
+            return oldObjects.Zip(newObjects).All(pair =>
+            {
+                if (!Rhino.Geometry.GeometryBase.GeometryEquals(pair.First.Geometry, pair.Second.Geometry)) return false;
+                using var oldAttributes = pair.First.Attributes.Duplicate();
+                using var newAttributes = pair.Second.Attributes.Duplicate();
+                oldAttributes.ObjectId = newAttributes.ObjectId = Guid.Empty;
+                return oldAttributes.ToJSON(options) == newAttributes.ToJSON(options);
+            });
         }
 
         internal static RhinoDoc RhinoDocument()

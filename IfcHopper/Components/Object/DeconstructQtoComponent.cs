@@ -50,7 +50,8 @@ namespace IfcHopper.Components
             DA.SetData(2, set.FromType);
             DA.SetData(3, set.MethodOfMeasurement);
             DA.SetDataList(4, set.Quantities.Select(q => q.Name));
-            DA.SetDataList(5, set.Quantities.Select(q => DocumentUnits.FromSi(q.Value, Quantity.Dimension(q.Kind))));
+            var units = DocumentUnits.For(this);
+            DA.SetDataList(5, set.Quantities.Select(q => units.FromSi(q.Value, Quantity.Dimension(q.Kind))));
             DA.SetDataList(6, set.Quantities.Select(q => q.Kind.ToString()));
             DA.SetDataList(7, set.Quantities.Select(q => q.Formula));
         }

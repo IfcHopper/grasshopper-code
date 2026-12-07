@@ -13,11 +13,17 @@ namespace IfcHopper.Core.Model
         /// Only the branches leading to the edits are loaded and copied; the input model is not changed.
         /// Edits that are not part of the model (no source, other file, removed) are returned in <paramref name="notFound"/>.
         /// </summary>
-        public static IfcHopperModel Apply(IfcHopperModel model, IEnumerable<ModelObject> edits, out IReadOnlyList<ModelObject> notFound)
+        public static IfcHopperModel Apply(IfcHopperModel model, IEnumerable<ModelObject> edits, out IReadOnlyList<ModelObject> notFound) =>
+            Apply(model, edits, IfcBackend.Reader, out notFound);
+
+        /// <inheritdoc cref="Apply(IfcHopperModel,IEnumerable{ModelObject},out IReadOnlyList{ModelObject})"/>
+        /// <param name="reader">Reader that identifies the source ancestry of the edited objects.</param>
+        public static IfcHopperModel Apply(IfcHopperModel model, IEnumerable<ModelObject> edits, IIfcReader reader, out IReadOnlyList<ModelObject> notFound)
         {
             var missing = new List<ModelObject>();
             var byId = new Dictionary<string, ModelObject>();
             var onPath = new HashSet<string>();
+            var openingHosts = new HashSet<string>();
             var types = model.Types.ToList();
             foreach (var edit in edits.Where(e => e != null))
             {
@@ -31,7 +37,7 @@ namespace IfcHopper.Core.Model
                     }
                     continue;
                 }
-                var ancestors = edit.GlobalId == null ? null : IfcBackend.Reader.GetAncestorIds(edit);
+                var ancestors = edit.GlobalId == null ? null : reader.GetAncestorIds(edit);
                 if (ancestors == null)
                 {
                     missing.Add(edit);
@@ -39,9 +45,10 @@ namespace IfcHopper.Core.Model
                 }
                 byId[edit.GlobalId] = edit;
                 onPath.UnionWith(ancestors);
+                if (edit is Opening && ancestors.Count > 0) openingHosts.Add(ancestors[ancestors.Count - 1]);
             }
 
-            var visitor = new Visitor(byId, onPath);
+            var visitor = new Visitor(byId, onPath, openingHosts);
             var project = (Project)visitor.Visit(model.Project);
             missing.AddRange(byId.Values.Where(e => !visitor.Applied.Contains(e.GlobalId)));
             notFound = missing;
@@ -51,6 +58,7 @@ namespace IfcHopper.Core.Model
                 Author = model.Author,
                 Organization = model.Organization,
                 SourcePath = model.SourcePath,
+                SourceSchemas = model.SourceSchemas,
             };
             result.Types.AddRange(types);
             result.Materials.AddRange(model.Materials);
@@ -68,6 +76,7 @@ namespace IfcHopper.Core.Model
                 Author = model.Author,
                 Organization = model.Organization,
                 SourcePath = model.SourcePath,
+                SourceSchemas = model.SourceSchemas,
             };
             result.Types.AddRange(model.Types);
             result.Materials.AddRange(model.Materials);
@@ -90,13 +99,15 @@ namespace IfcHopper.Core.Model
         {
             private readonly Dictionary<string, ModelObject> _edits;
             private readonly HashSet<string> _onPath;
+            private readonly HashSet<string> _openingHosts;
 
             public HashSet<string> Applied { get; } = new HashSet<string>();
 
-            public Visitor(Dictionary<string, ModelObject> edits, HashSet<string> onPath)
+            public Visitor(Dictionary<string, ModelObject> edits, HashSet<string> onPath, HashSet<string> openingHosts)
             {
                 _edits = edits;
                 _onPath = onPath;
+                _openingHosts = openingHosts;
             }
 
             /// <summary>The edit of <paramref name="node"/> if any; when it is an ancestor of other edits, a copy with its children visited.</summary>
@@ -113,6 +124,11 @@ namespace IfcHopper.Core.Model
                 result = result.Copy();
                 var children = result.Children;
                 for (int i = 0; i < children.Count; i++) children[i] = Visit(children[i]);
+                if (result is Element element && _openingHosts.Contains(node.GlobalId))
+                {
+                    var openings = element.Openings;
+                    for (int i = 0; i < openings.Count; i++) openings[i] = (Opening)Visit(openings[i]);
+                }
                 return result;
             }
         }

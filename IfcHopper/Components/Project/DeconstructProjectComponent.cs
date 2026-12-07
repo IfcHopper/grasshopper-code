@@ -46,8 +46,7 @@ namespace IfcHopper.Components
             DA.SetDataList(5, project.Value.Contexts.Select(c => new ContextGoo(c)));
             if (project.Value.Units != null) DA.SetData(6, new UnitsGoo(project.Value.Units));
             if (project.Value.Georeference != null) DA.SetData(7, new GeoreferenceGoo(project.Value.Georeference));
-            ComponentPropertySets.SetOutput(DA, 8, project.Value);
-            ComponentClassifications.SetOutput(this, DA, project.Value);
+            SetMetadataOutputs(DA, project.Value, 8);
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructProject;

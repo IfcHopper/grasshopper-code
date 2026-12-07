@@ -51,6 +51,17 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void Vertical_HeightsFollowAParabolicGradient()
+        {
+            var horizontal = new Polycurve2D(new[] { new CurveSegment2D(new LineCurve(new[] { 0.0, 0 }, 0), 0, 150, new[] { 0.0, 0 }, 0) });
+            var polynomial = new PolynomialCurve(new[] { 0.0, 0 }, 0, new[] { 0.0, 1 }, new[] { 0.0, 0, 0.0007 });
+            var vertical = new Polycurve2D(new[] { new CurveSegment2D(polynomial, 0, 152, new[] { 0.0, 10 }, 0) });
+            var curve = new AlignmentCurve(horizontal, vertical);
+            foreach (var station in new[] { 0.0, 0.1, 25, 50, 100, 150 })
+                Assert.Equal(10 + 0.0007 * station * station, curve.At(station).Point[2], 9);
+        }
+
+        [Fact]
         public void Vertical_HeightsFollowTheGradientCurve()
         {
             var slope = Math.Atan(0.02);

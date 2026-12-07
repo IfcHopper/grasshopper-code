@@ -22,7 +22,6 @@ namespace IfcHopper.Types
         public override string TypeDescription => "IfcHopper placement: a world plane in document units.";
 
         public override IGH_Goo Duplicate() => new PlacementGoo(Value);
-
         public override string ToString() => IsValid ? $"Placement {new GH_Plane(Value)}" : "Null Placement";
 
         public override bool CastFrom(object source)

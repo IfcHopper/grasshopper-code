@@ -1,18 +1,15 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {
-    public class MaterialParam : GH_Param<MaterialGoo>
+    public class MaterialParam : IfcParam<MaterialGoo>
     {
         public MaterialParam()
-          : base("Material", "Mat", "IfcHopper material: a single material or a layer, constituent or profile set.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
+          : base("Material", "Mat", "IfcHopper material: a single material or a layer, constituent or profile set.", GH_Exposure.secondary)
         {
         }
-
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
 
         protected override Bitmap Icon => Properties.Resources.MaterialParam;
 

@@ -7,12 +7,15 @@ using Xbim.IO.Memory;
 namespace IfcHopper.Core.Backends.Xbim
 {
     /// <summary>
-    /// Keeps opened IFC files in memory, keyed by full path, and reopens a file only when it changes on disk.
-    /// Replaced models are not disposed: lazily loaded objects may still reference them.
+    /// Retains the eight most recently used completed parses by path and file stamp.
+    /// Concurrent callers for the same stamp share the parse. Different paths can parse independently.
+    /// Evicted models are not disposed because lazily loaded objects may still reference them.
     /// </summary>
     internal static class XbimDocumentCache
     {
-        private static readonly Dictionary<string, Entry> Cache = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+        internal const int Capacity = 8;
+        private static readonly Dictionary<string, PendingEntry> Cache = new Dictionary<string, PendingEntry>(StringComparer.OrdinalIgnoreCase);
+        private static readonly LinkedList<PendingEntry> Recent = new LinkedList<PendingEntry>();
         private static readonly object Sync = new object();
 
         // File each opened model came from, with its stamp when it was read; weak, so replaced models can still be collected.
@@ -26,18 +29,39 @@ namespace IfcHopper.Core.Backends.Xbim
             var info = new FileInfo(Path.GetFullPath(path));
             if (!info.Exists) throw new FileNotFoundException("IFC file not found.", info.FullName);
 
+            PendingEntry pending;
             lock (Sync)
             {
-                if (Cache.TryGetValue(info.FullName, out var entry) && entry.LastWrite == info.LastWriteTimeUtc && entry.Length == info.Length)
-                    return entry.Model;
-
-                var model = Parse(info);
-                entry = new Entry(info.FullName, info.LastWriteTimeUtc, info.Length, model);
-                // A freshly opened model is never already in the table; Add is also available on .NET Framework.
-                Sources.Add(model, entry);
-                Cache[info.FullName] = entry;
-                return model;
+                if (!Cache.TryGetValue(info.FullName, out pending) || pending.LastWrite != info.LastWriteTimeUtc || pending.Length != info.Length)
+                {
+                    if (pending?.RecentNode != null) Recent.Remove(pending.RecentNode);
+                    pending = new PendingEntry(info);
+                    Cache[info.FullName] = pending;
+                }
             }
+
+            MemoryModel model;
+            try { model = pending.Model.Value; }
+            catch
+            {
+                lock (Sync)
+                    if (Cache.TryGetValue(info.FullName, out var current) && current == pending)
+                        Cache.Remove(info.FullName);
+                throw;
+            }
+
+            lock (Sync)
+            {
+                if (!Cache.TryGetValue(info.FullName, out var current) || current != pending) return model;
+                if (pending.RecentNode != null) Recent.Remove(pending.RecentNode);
+                pending.RecentNode = Recent.AddFirst(pending);
+                if (Recent.Count > Capacity)
+                {
+                    Cache.Remove(Recent.Last.Value.Path);
+                    Recent.RemoveLast();
+                }
+            }
+            return model;
         }
 
         /// <summary>
@@ -63,6 +87,23 @@ namespace IfcHopper.Core.Backends.Xbim
             return entry.Path;
         }
 
+        /// <summary>Runs read-time screening once per cached model, retrying on a later read if screening fails.</summary>
+        public static IReadOnlyList<string> ReadWarnings(MemoryModel model, Func<string, string[]> screen)
+        {
+            if (!Sources.TryGetValue(model, out var entry))
+                throw new InvalidOperationException("The IFC model was not opened by the document cache.");
+            lock (entry)
+            {
+                if (entry.Warnings == null)
+                {
+                    var warnings = screen(UnchangedPathOf(model));
+                    UnchangedPathOf(model);
+                    entry.Warnings = Array.AsReadOnly(warnings);
+                }
+                return entry.Warnings;
+            }
+        }
+
         /// <summary>
         /// Parses a file, turning parser failures into <see cref="InvalidDataException"/> that names the file. File access errors
         /// (locked, no permission) keep their own exception types.
@@ -71,9 +112,8 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             // xBIM reads a truncated STEP file without an error, as the entities before the cut (#54): an interrupted copy or
             // export would then look like a valid, smaller model. ISO 10303-21 files end with END-ISO-10303-21;, so check it first.
-            if (!EndsWithStepTerminator(info.FullName))
-                throw new InvalidDataException($"'{info.Name}' is incomplete: it does not end with END-ISO-10303-21; as an IFC file must. " +
-                    "It was probably cut off by an interrupted export or copy; export or copy it again.");
+            using (var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                CheckStepTerminator(stream, info.Name);
             try
             {
                 return MemoryModel.OpenRead(info.FullName);
@@ -87,22 +127,23 @@ namespace IfcHopper.Core.Backends.Xbim
         private const string StepTerminator = "END-ISO-10303-21;";
 
         /// <summary>Whether the file ends with the STEP terminator, allowing trailing white space and padding.</summary>
-        private static bool EndsWithStepTerminator(string path)
+        internal static void CheckStepTerminator(Stream stream, string name)
         {
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            var start = stream.Position;
+            var tail = new byte[Math.Min(stream.Length, 1024)];
+            stream.Seek(-tail.Length, SeekOrigin.End);
+            var read = 0;
+            while (read < tail.Length)
             {
-                var tail = new byte[Math.Min(stream.Length, 1024)];
-                stream.Seek(-tail.Length, SeekOrigin.End);
-                var read = 0;
-                while (read < tail.Length)
-                {
-                    var count = stream.Read(tail, read, tail.Length - read);
-                    if (count == 0) break;
-                    read += count;
-                }
-                var text = System.Text.Encoding.ASCII.GetString(tail, 0, read).TrimEnd(' ', '\t', '\r', '\n', '\0');
-                return text.EndsWith(StepTerminator, StringComparison.Ordinal);
+                var count = stream.Read(tail, read, tail.Length - read);
+                if (count == 0) break;
+                read += count;
             }
+            stream.Position = start;
+            var text = System.Text.Encoding.ASCII.GetString(tail, 0, read).TrimEnd(' ', '\t', '\r', '\n', '\0');
+            if (!text.EndsWith(StepTerminator, StringComparison.Ordinal))
+                throw new InvalidDataException($"'{name}' is incomplete: it does not end with END-ISO-10303-21; as an IFC file must. " +
+                    "It was probably cut off by an interrupted export or copy; export or copy it again.");
         }
 
         private sealed class Entry
@@ -110,14 +151,41 @@ namespace IfcHopper.Core.Backends.Xbim
             public string Path { get; }
             public DateTime LastWrite { get; }
             public long Length { get; }
-            public MemoryModel Model { get; }
+            public IReadOnlyList<string> Warnings { get; set; }
 
-            public Entry(string path, DateTime lastWrite, long length, MemoryModel model)
+            public Entry(string path, DateTime lastWrite, long length)
             {
                 Path = path;
                 LastWrite = lastWrite;
                 Length = length;
-                Model = model;
+            }
+        }
+
+        private sealed class PendingEntry
+        {
+            public string Path { get; }
+            public DateTime LastWrite { get; }
+            public long Length { get; }
+            public Lazy<MemoryModel> Model { get; }
+            public LinkedListNode<PendingEntry> RecentNode { get; set; }
+
+            public PendingEntry(FileInfo info)
+            {
+                Path = info.FullName;
+                LastWrite = info.LastWriteTimeUtc;
+                Length = info.Length;
+                Model = new Lazy<MemoryModel>(() =>
+                {
+                    var model = Parse(info);
+                    info.Refresh();
+                    if (!info.Exists || info.LastWriteTimeUtc != LastWrite || info.Length != Length)
+                    {
+                        model.Dispose();
+                        throw new IOException("The IFC file changed while it was being read. Read the file again.");
+                    }
+                    Sources.Add(model, new Entry(Path, LastWrite, Length));
+                    return model;
+                });
             }
         }
     }

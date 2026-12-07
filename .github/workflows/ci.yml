@@ -63,12 +63,6 @@ jobs:
       - name: Run Core tests
         run: dotnet test IfcHopper.sln -c Release --no-build --logger "trx" --results-directory TestResults
 
-      - name: Compile SampleBuilder (Rhino 8 and 9 targets)
-        run: dotnet build tools/SampleBuilder -c Release
-
-      - name: Compile IconRenderer
-        run: dotnet build tools/IconRenderer -c Release
-
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

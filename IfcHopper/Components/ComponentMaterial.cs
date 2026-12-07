@@ -32,9 +32,7 @@ namespace IfcHopper.Components
         /// </summary>
         public static void Modify(GH_Component component, IGH_DataAccess DA, int index, Action<MaterialDefinition> set)
         {
-            if (!ComponentInputs.IsSupplied(component.Params.Input[index])) return;
-            MaterialGoo material = null;
-            set(ComponentInputs.TryGetValid(DA, index, ref material) ? material.Value : null);
+            if (ComponentInputs.TryReadChange(component, DA, index, out MaterialGoo material)) set(material?.Value);
         }
     }
 }

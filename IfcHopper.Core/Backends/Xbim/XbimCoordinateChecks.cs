@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Xbim.Common;
 using Xbim.Ifc4.Interfaces;
@@ -35,7 +36,14 @@ namespace IfcHopper.Core.Backends.Xbim
                     IIfcObjectPlacement current = placement;
                     while (current is IIfcLocalPlacement local && chain.Add(current)) current = local.PlacementRelTo;
                     if (current != null) continue; // Cycle or non-local placement.
-                    if (Large(resolver.Resolve(placement).Origin)) { large = true; break; }
+                    try
+                    {
+                        if (Large(resolver.Resolve(placement).Origin)) { large = true; break; }
+                    }
+                    catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
+                    {
+                        // The product placement scan adds the diagnostic with the product class and label.
+                    }
                 }
             }
             return large ? new[]

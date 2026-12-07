@@ -49,7 +49,7 @@ namespace IfcHopper.Tests
 
             var model = IfcBackend.Reader.Read(path);
             Assert.Equal("Ss_25", Assert.Single(model.Project.Classifications).Code);
-            var elements = Storey(model).Elements.ToDictionary(e => e.Name);
+            var elements = TestModel.FirstStorey(model).Elements.ToDictionary(e => e.Name);
 
             var wall = elements["Wall"];
             var uniclass = wall.Classifications[0];
@@ -71,7 +71,7 @@ namespace IfcHopper.Tests
             var source = TestFiles.NewPath();
             IfcBackend.Writer.Write(SampleModel(), source);
             var model = IfcBackend.Reader.Read(source);
-            var wall = (Element)Storey(model).Elements.Single(e => e.Name == "Wall").Copy();
+            var wall = (Element)TestModel.FirstStorey(model).Elements.Single(e => e.Name == "Wall").Copy();
             wall.MergeClassifications(new[] { Uniclass("Pr_20_93_53", "Precast walls"), new ClassificationReference("NL-SfB", "21.1") });
             var type = (ElementType)wall.Type.Copy();
             type.MergeClassifications(new[] { new ClassificationReference("OmniClass", null) });
@@ -80,7 +80,7 @@ namespace IfcHopper.Tests
             IfcBackend.Writer.Write(ModelEdits.Apply(model, new ModelObject[] { wall, type }, out var notFound), path);
 
             Assert.Empty(notFound);
-            var elements = Storey(IfcBackend.Reader.Read(path)).Elements.ToDictionary(e => e.Name);
+            var elements = TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements.ToDictionary(e => e.Name);
             Assert.Equal(new[] { "Pr_20_93_53", "21.1" }, elements["Wall"].Classifications.Select(c => c.Code));
             Assert.Equal("Pr_20_93_52", elements["Wall 2"].Classifications.Single(c => !c.FromType).Code);
             Assert.Equal(new[] { "Pr_20_93" }, elements["Wall"].Type.Classifications.Select(c => c.Code));
@@ -101,7 +101,7 @@ namespace IfcHopper.Tests
             var source = TestFiles.NewPath();
             IfcBackend.Writer.Write(SampleModel(), source);
             var model = IfcBackend.Reader.Read(source);
-            var wall = (Element)Storey(model).Elements.Single(e => e.Name == "Wall").Copy();
+            var wall = (Element)TestModel.FirstStorey(model).Elements.Single(e => e.Name == "Wall").Copy();
             _ = wall.Classifications;
             var path = TestFiles.NewPath("unchanged.ifc");
 
@@ -134,11 +134,9 @@ namespace IfcHopper.Tests
                 using (var stream = File.Create(nested)) ifc.SaveAsStep21(stream);
             }
 
-            var wall = Storey(IfcBackend.Reader.Read(nested)).Elements.Single(e => e.Name == "Wall");
+            var wall = TestModel.FirstStorey(IfcBackend.Reader.Read(nested)).Elements.Single(e => e.Name == "Wall");
             Assert.Equal(("Uniclass 2015", "v1.30", "Pr_20_93_52"), (wall.Classifications[0].System, wall.Classifications[0].Edition, wall.Classifications[0].Code));
         }
-
-        private static Storey Storey(IfcHopperModel model) => ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0];
 
         /// <summary>
         /// A project (Uniclass Ss_25) with Wall (Uniclass Pr_20_93_52) of a wall type (Uniclass Pr_20_93, OmniClass 23-13 35 11) and Wall 2

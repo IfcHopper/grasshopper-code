@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace IfcHopper.Core.Model
 {
@@ -14,7 +15,12 @@ namespace IfcHopper.Core.Model
         /// <summary>True once the list has been accessed; unloaded lists are unchanged by definition.</summary>
         public bool IsLoaded => _items.IsValueCreated;
 
-        public void SetLoader(Func<IEnumerable<T>> loader) => _items = new Lazy<List<T>>(() => loader().ToList());
+        public void SetLoader(Func<IEnumerable<T>> loader) => SetListLoader(() => loader().ToList());
+
+        // Publish a complete list or retain the factory exception until a fresh object graph is read.
+        // This protects this value, not other loaders, mutation, or SetLoader on the same object.
+        public void SetListLoader(Func<List<T>> loader) =>
+            _items = new Lazy<List<T>>(loader, LazyThreadSafetyMode.ExecutionAndPublication);
 
         /// <summary>A list holding the same items as <paramref name="original"/>, copied (and loaded) on first access.</summary>
         public static LazyList<T> CopyOf(LazyList<T> original)

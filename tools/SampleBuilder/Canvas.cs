@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows.Forms;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -19,8 +21,14 @@ namespace SampleBuilder
     internal sealed class Canvas
     {
         private readonly bool _expandAdvancedInputs;
+        private readonly int? _sampleNumber;
+        private int _objectIndex;
 
-        public Canvas(bool expandAdvancedInputs = true) => _expandAdvancedInputs = expandAdvancedInputs;
+        public Canvas(bool expandAdvancedInputs = true, int? sampleNumber = null)
+        {
+            _expandAdvancedInputs = expandAdvancedInputs;
+            _sampleNumber = sampleNumber;
+        }
 
         public GH_Document Document { get; } = new GH_Document();
 
@@ -46,8 +54,8 @@ namespace SampleBuilder
 
         public T Add<T>(T obj, float x, float y) where T : IGH_DocumentObject
         {
-            obj.NewInstanceGuid();
             obj.CreateAttributes();
+            AssignInstanceIds(obj);
             if (_expandAdvancedInputs && obj is GH_Component component)
             {
                 // Educational examples expose all inputs. Exercise the public menu action rather
@@ -147,8 +155,8 @@ namespace SampleBuilder
         public GH_Panel Panel(float x, float y, float width = 200, float height = 60, string text = "")
         {
             var panel = new GH_Panel { UserText = text };
-            panel.NewInstanceGuid();
             panel.CreateAttributes();
+            AssignInstanceIds(panel);
             panel.Attributes.Pivot = new PointF(x, y);
             panel.Attributes.Bounds = new RectangleF(x, y, width, height);
             Document.AddObject(panel, false);
@@ -187,12 +195,34 @@ namespace SampleBuilder
         public GH_Group Group(string title, Color colour, params IGH_DocumentObject[] objects)
         {
             var group = new GH_Group { NickName = title, Colour = colour, Border = GH_GroupBorder.Blob };
-            group.NewInstanceGuid();
             foreach (var obj in objects) group.AddObject(obj.InstanceGuid);
             group.CreateAttributes();
+            AssignInstanceIds(group);
             Document.AddObject(group, false);
             return group;
         }
+
+        private void AssignInstanceIds(IGH_DocumentObject obj)
+        {
+            if (!_sampleNumber.HasValue)
+            {
+                obj.NewInstanceGuid();
+                return;
+            }
+
+            var seed = $"object/{_objectIndex++}";
+            obj.NewInstanceGuid(SampleId(_sampleNumber.Value, seed));
+            if (obj is IGH_Component component)
+            {
+                for (int i = 0; i < component.Params.Input.Count; i++)
+                    component.Params.Input[i].NewInstanceGuid(SampleId(_sampleNumber.Value, $"{seed}/input/{i}"));
+                for (int i = 0; i < component.Params.Output.Count; i++)
+                    component.Params.Output[i].NewInstanceGuid(SampleId(_sampleNumber.Value, $"{seed}/output/{i}"));
+            }
+        }
+
+        internal static Guid SampleId(int number, string seed) =>
+            new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"IfcHopper/sample/{number}/{seed}"))).AsSpan(0, 16));
 
         /// <summary>Group colours: geometry inputs, IFC objects, file output, reading and editing.</summary>
         public static class Colours
