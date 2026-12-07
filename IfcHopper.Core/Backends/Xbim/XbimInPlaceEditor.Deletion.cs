@@ -162,7 +162,7 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 var items = Items(set).ToList();
                 Delete(set);
-                foreach (var item in items) DeleteUnused(item);
+                _detachedSetItems.UnionWith(items);
             }
 
             _remarks.Add($"Deleted {string.Join(", ", summary)}, with what only they used.");

@@ -9,6 +9,7 @@ namespace IfcHopper.Core.Model
     /// Live view of the children of one type, e.g. the facilities of a site. Adding appends to <see cref="ModelObject.Children"/>;
     /// removing and clearing only affect children of this type. Enumeration works on a snapshot, so the view may be edited meanwhile.
     /// </summary>
+    /// <remarks>Creating a typed view does not load children. Reading or modifying the view accesses the owner's child list and loads it if needed.</remarks>
     public sealed class ChildView<T> : IList<T> where T : ModelObject
     {
         private readonly ModelObject _owner;
