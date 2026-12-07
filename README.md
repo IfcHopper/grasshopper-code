@@ -2,7 +2,7 @@
 
 **IfcHopper** (formerly **IfcHopperShell**) is a Grasshopper 1 plugin for Rhino 8 and 9 for openBIM: it creates, reads, updates and deletes (CRUD) data directly in native IFC files, without converting them to another format.
 
-> **Status: 1.0.0-beta.4.** IfcHopper 1.0 is in public testing. Feedback is welcome (see [Contributing](#contributing)); component inputs and outputs may still change until 1.0.
+> **Status: 1.0.0-beta.5.** IfcHopper 1.0 is in public testing. Feedback is welcome (see [Contributing](#contributing)); component inputs and outputs may still change until 1.0.
 
 ## Features
 

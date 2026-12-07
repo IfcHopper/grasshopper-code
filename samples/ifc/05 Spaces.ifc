@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION ((''), '2;1');
-FILE_NAME ('05 Spaces.ifc', '2026-12-07T18:30:38', (''), (''), 'xbim Toolkit v6.1.605.0', 'IfcHopper', '');
+FILE_NAME ('05 Spaces.ifc', '2026-12-07T20:20:12', (''), (''), 'xbim Toolkit v6.1.605.0', 'IfcHopper', '');
 FILE_SCHEMA (('IFC4X3_ADD2'));
 ENDSEC;
 DATA;

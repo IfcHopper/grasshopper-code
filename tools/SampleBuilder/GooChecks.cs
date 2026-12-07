@@ -108,6 +108,44 @@ namespace SampleBuilder
             reopened.CreateAttributes();
             if (saved && archive.ExtractObject(reopened, "Data") && reopened.PersistentData.AllData(true).Any(item => item?.IsValid == true))
                 throw new InvalidOperationException("An internalised element without saved data reopened as valid.");
+            CheckGenericParameterInDefinition(element);
+        }
+
+        /// <summary>
+        /// A saved definition must keep a Data parameter holding an internalised element, and the objects beside it,
+        /// even though the element itself is not saved (#64). A parameter whose Write fails can otherwise be left out
+        /// of the file and reopen with "Missing object chunk in archive", like #40.
+        /// </summary>
+        private static void CheckGenericParameterInDefinition(IGH_Goo element)
+        {
+            var file = Path.Combine(Path.GetTempPath(), "ifchopper-generic-" + Guid.NewGuid().ToString("N") + ".gh");
+            try
+            {
+                var document = new GH_Document();
+                var generic = new Param_GenericObject { NickName = "Internalised element" };
+                generic.CreateAttributes();
+                generic.PersistentData.Append(element, new GH_Path(0));
+                document.AddObject(generic, false);
+                var neighbour = new Param_Number { NickName = "Neighbour" };
+                neighbour.CreateAttributes();
+                neighbour.PersistentData.Append(new GH_Number(1.5), new GH_Path(0));
+                document.AddObject(neighbour, false);
+                new GH_DocumentIO(document).SaveQuiet(file);
+
+                var io = new GH_DocumentIO();
+                if (!io.Open(file)) throw new InvalidOperationException("The definition with an internalised element did not reopen.");
+                var names = io.Document.Objects.Select(obj => obj.NickName).ToList();
+                if (!names.Contains("Internalised element") || !names.Contains("Neighbour"))
+                    throw new InvalidOperationException("Saving an internalised element dropped objects from the definition; it reopened with: " +
+                        string.Join(", ", names));
+                var reopened = (Param_GenericObject)io.Document.Objects.First(obj => obj.NickName == "Internalised element");
+                if (reopened.PersistentData.AllData(true).Any(item => item?.IsValid == true))
+                    throw new InvalidOperationException("An internalised element reopened as valid from a saved definition.");
+            }
+            finally
+            {
+                if (File.Exists(file)) File.Delete(file);
+            }
         }
 
         private static void CheckBakeAndCasts(Assembly plugin)
