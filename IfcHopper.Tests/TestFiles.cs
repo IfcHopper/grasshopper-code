@@ -9,6 +9,7 @@ namespace IfcHopper.Tests
     internal static class TestFiles
     {
         public static readonly string RepositoryRoot = FindRepositoryRoot();
+        private static readonly Lazy<string> RunDirectory = new Lazy<string>(CreateRunDirectory);
 
         public static string PublicFixture(string fileName)
         {
@@ -21,7 +22,7 @@ namespace IfcHopper.Tests
         /// <summary>A unique path in a fresh temporary folder.</summary>
         public static string NewPath(string fileName = "test.ifc")
         {
-            var directory = Path.Combine(Path.GetTempPath(), "IfcHopper.Tests", Guid.NewGuid().ToString("N"));
+            var directory = Path.Combine(RunDirectory.Value, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             return Path.Combine(directory, fileName);
         }
@@ -31,6 +32,26 @@ namespace IfcHopper.Tests
             path = NewPath(fileName);
             IfcBackend.Writer.Write(model, path, schema);
             return IfcBackend.Reader.Read(path);
+        }
+
+        private static string CreateRunDirectory()
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "IfcHopper.Tests"));
+            var cutoff = DateTime.UtcNow.AddDays(-1);
+            // Old output may still be locked by another process. A later run can retry cleanup.
+            if ((root.Attributes & FileAttributes.ReparsePoint) == 0)
+                foreach (var directory in root.EnumerateDirectories())
+                {
+                    if (!Guid.TryParseExact(directory.Name, "N", out _) ||
+                        (directory.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                        directory.LastWriteTimeUtc >= cutoff) continue;
+                    try { directory.Delete(recursive: true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+
+            var run = root.CreateSubdirectory(Guid.NewGuid().ToString("N"));
+            return run.FullName;
         }
 
         private static string FindRepositoryRoot()

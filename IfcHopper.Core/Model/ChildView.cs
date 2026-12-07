@@ -26,8 +26,19 @@ namespace IfcHopper.Core.Model
 
         public T this[int index]
         {
-            get => Items[index];
-            set => All[All.IndexOf(Items[index])] = value ?? throw new ArgumentNullException(nameof(value));
+            get => (T)All[ChildIndex(index)];
+            set => All[ChildIndex(index)] = value ?? throw new ArgumentNullException(nameof(value));
+        }
+
+        private int ChildIndex(int index)
+        {
+            if (index >= 0)
+            {
+                var children = All;
+                for (int i = 0; i < children.Count; i++)
+                    if (children[i] is T && index-- == 0) return i;
+            }
+            throw new ArgumentOutOfRangeException(nameof(index));
         }
 
         public void Add(T item) => All.Add(item ?? throw new ArgumentNullException(nameof(item)));
@@ -40,13 +51,12 @@ namespace IfcHopper.Core.Model
         /// <summary>Inserts before the child of this type at <paramref name="index"/>, or at the end.</summary>
         public void Insert(int index, T item)
         {
-            var items = Items;
-            if (index == items.Count) Add(item);
-            else All.Insert(All.IndexOf(items[index]), item ?? throw new ArgumentNullException(nameof(item)));
+            if (index == Count) Add(item);
+            else All.Insert(ChildIndex(index), item ?? throw new ArgumentNullException(nameof(item)));
         }
 
         public bool Remove(T item) => All.Remove(item);
-        public void RemoveAt(int index) => All.Remove(Items[index]);
+        public void RemoveAt(int index) => All.RemoveAt(ChildIndex(index));
         public void Clear() => All.RemoveAll(c => c is T);
         public int RemoveAll(Predicate<T> match) => All.RemoveAll(c => c is T item && match(item));
         public bool Contains(T item) => All.Contains(item);

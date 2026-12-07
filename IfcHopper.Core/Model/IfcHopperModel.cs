@@ -45,6 +45,23 @@ namespace IfcHopper.Core.Model
             Project = project ?? new Project();
         }
 
+        /// <summary>Copies source metadata and pending edits into a model with the given project.</summary>
+        internal IfcHopperModel CopyWithProject(Project project, IEnumerable<ElementType> types = null)
+        {
+            var copy = new IfcHopperModel(project)
+            {
+                Author = Author,
+                Organization = Organization,
+                SourcePath = SourcePath,
+                SourceSchemas = SourceSchemas,
+                // Source diagnostics still describe the file even when the object tree has been edited.
+                ReadWarnings = ReadWarnings,
+            };
+            copy.Types.AddRange(types ?? Types);
+            copy.Materials.AddRange(Materials);
+            return copy;
+        }
+
         /// <summary>
         /// True when the project was created in Grasshopper but contains objects read from a file: the model is written as a
         /// new file, so data of those objects that IfcHopper does not map is not copied. Only loaded child lists are checked.

@@ -39,7 +39,7 @@ namespace IfcHopper.Types
 
         public override bool CastTo<Q>(ref Q target)
         {
-            if (typeof(Q).IsAssignableFrom(typeof(GH_Plane)))
+            if (typeof(Q) == typeof(GH_Plane) || typeof(Q) == typeof(IGH_GeometricGoo))
             {
                 target = (Q)(object)new GH_Plane(Value);
                 return true;

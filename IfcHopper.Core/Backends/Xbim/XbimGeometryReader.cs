@@ -60,9 +60,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 _skipped.Add($"{product.ObjectPlacement.ExpressType.Name} ({e.Message})");
                 return meshes;
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                _skipped.Add($"{product.ObjectPlacement.ExpressType.Name} (invalid)");
+                _skipped.Add($"{product.ExpressType.Name} #{product.EntityLabel} placement ({e.GetType().Name})");
                 return meshes;
             }
 
@@ -75,7 +75,18 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var meshes = new List<MeshGeometry>();
             foreach (var map in BodyMaps(type))
-                foreach (var item in map.MappedRepresentation.Items) AddItem(item, Axis(map.MappingOrigin), null, meshes, isMappedSource: true);
+            {
+                Affine origin;
+                try { origin = Axis(map.MappingOrigin); }
+                catch (Exception e)
+                {
+                    _skipped.Add($"{map.ExpressType.Name} #{map.EntityLabel} mapping origin ({e.GetType().Name})");
+                    continue;
+                }
+
+                foreach (var item in map.MappedRepresentation.Items)
+                    AddItem(item, origin, null, meshes, isMappedSource: true);
+            }
             return meshes;
         }
 
@@ -174,9 +185,9 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 _skipped.Add(e.Message == item.ExpressType.Name ? e.Message : $"{item.ExpressType.Name} ({e.Message})");
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                _skipped.Add($"{item.ExpressType.Name} (invalid)");
+                _skipped.Add($"{item.ExpressType.Name} #{item.EntityLabel} ({e.GetType().Name})");
             }
         }
 

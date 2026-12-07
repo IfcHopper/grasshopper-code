@@ -19,6 +19,11 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         private readonly Dictionary<(string, string, string, string, string), IIfcClassificationSelect> _classificationEntities =
             new Dictionary<(string, string, string, string, string), IIfcClassificationSelect>();
+        private ILookup<(string System, string Edition), (IIfcClassification Entity, string Location)> _existingSystems;
+        private ILookup<(string System, string Edition, string Code, string Name, string Location), IIfcClassificationReference> _existingReferences;
+        private readonly Dictionary<(string System, string Edition), List<(IIfcClassification Entity, string Location)>> _createdSystems =
+            new Dictionary<(string, string), List<(IIfcClassification, string)>>();
+
         private readonly Dictionary<IIfcClassificationSelect, List<IIfcDefinitionSelect>> _classified = new Dictionary<IIfcClassificationSelect, List<IIfcDefinitionSelect>>();
         private readonly Dictionary<IIfcClassificationSelect, string> _classificationSeeds = new Dictionary<IIfcClassificationSelect, string>();
 
@@ -44,8 +49,8 @@ namespace IfcHopper.Core.Backends.Xbim
             if (_classificationEntities.TryGetValue(key, out var entity)) return entity;
             var whole = reference.Code == null && reference.Name == null;
             entity = ExistingSource?.Invoke(reference.Source) as IIfcClassificationSelect
-                ?? (whole ? (IIfcClassificationSelect)_ifc.Instances.OfType<IIfcClassification>().FirstOrDefault(c => reference.SameAs(XbimClassifications.Values(c)))
-                    : _ifc.Instances.OfType<IIfcClassificationReference>().FirstOrDefault(r => reference.SameAs(XbimClassifications.Values(r))))
+                ?? (whole ? (IIfcClassificationSelect)FindSystem(reference.System, reference.Edition, reference.Location, matchLocation: true)
+                    : FindReference(key))
                 ?? NewClassification(reference, whole);
             if (entity != null) _classificationSeeds[entity] = string.Join("/", key.System, key.Edition, key.Code, key.Name, key.Location);
             return _classificationEntities[key] = entity;
@@ -68,36 +73,62 @@ namespace IfcHopper.Core.Backends.Xbim
             });
         }
 
-        /// <summary>The classification (system) with the name and edition: an existing one, else a new one (IFC2X3 needs a source and an edition).</summary>
-        private IIfcClassification Classification(string system, string edition, string location) =>
-            _ifc.Instances.OfType<IIfcClassification>().FirstOrDefault(c => XbimClassifications.Values(c) is ClassificationReference v &&
-                    v.System == system && v.Edition == edition && (location == null || v.Location == location))
-                ?? New<IIfcClassification>(c =>
+        private IIfcClassificationReference FindReference((string System, string Edition, string Code, string Name, string Location) key)
+        {
+            if (_existingReferences == null)
+                _existingReferences = _ifc.Instances.OfType<IIfcClassificationReference>().ToLookup(entity =>
                 {
-                    c.Name = system ?? "";
-                    if (edition != null) c.Edition = edition;
-                    if (location != null) c.Location = location;
-                    if (_schema != IfcSchema.Ifc2x3) return;
-                    c.Source = "";
-                    if (edition == null) c.Edition = "";
+                    var value = XbimClassifications.Values(entity);
+                    return (value.System, value.Edition, value.Code, value.Name, value.Location);
                 });
+            return _existingReferences[key].FirstOrDefault();
+        }
+
+        private IIfcClassification FindSystem(string system, string edition, string location, bool matchLocation)
+        {
+            if (_existingSystems == null)
+                _existingSystems = _ifc.Instances.OfType<IIfcClassification>()
+                    .Select(entity => (Entity: entity, Value: XbimClassifications.Values(entity)))
+                    .ToLookup(entry => (entry.Value.System, entry.Value.Edition), entry => (entry.Entity, entry.Value.Location));
+            var key = (system, edition);
+            var results = _existingSystems[key];
+            if (_createdSystems.TryGetValue(key, out var created)) results = results.Concat(created);
+            return results.FirstOrDefault(entry => !matchLocation || entry.Location == location).Entity;
+        }
+
+        /// <summary>The classification (system) with the name and edition: an existing one, else a new one (IFC2X3 needs a source and an edition).</summary>
+        private IIfcClassification Classification(string system, string edition, string location)
+        {
+            var existing = FindSystem(system, edition, location, matchLocation: location != null);
+            if (existing != null) return existing;
+
+            var classification = New<IIfcClassification>(c =>
+            {
+                c.Name = system ?? "";
+                if (edition != null) c.Edition = edition;
+                if (location != null) c.Location = location;
+                if (_schema != IfcSchema.Ifc2x3) return;
+                c.Source = "";
+                if (edition == null) c.Edition = "";
+            });
+            var value = XbimClassifications.Values(classification);
+            var key = (value.System, value.Edition);
+            if (!_createdSystems.TryGetValue(key, out var created))
+                _createdSystems[key] = created = new List<(IIfcClassification, string)>();
+            created.Add((classification, value.Location));
+            return classification;
+        }
 
         /// <summary>Relates the written objects and types to their classification references: added to the reference's relationship in a file being edited, else a new one.</summary>
-        internal void FinishClassifications()
-        {
-            foreach (var pair in _classified.Where(p => p.Value.Count > 0))
-            {
-                var rel = _ifc.Instances.OfType<IIfcRelAssociatesClassification>().FirstOrDefault(r => r.RelatingClassification == pair.Key);
-                if (rel != null) rel.RelatedObjects.AddRange(pair.Value.Where(o => !rel.RelatedObjects.Contains(o)).ToList());
-                else
-                    New<IIfcRelAssociatesClassification>(r =>
-                    {
-                        SetRelation(r, (IIfcRoot)pair.Value[0], "classification/" + _classificationSeeds[pair.Key]);
-                        r.RelatingClassification = pair.Key;
-                        r.RelatedObjects.AddRange(pair.Value);
-                    });
-                pair.Value.Clear();
-            }
-        }
+        internal void FinishClassifications() =>
+            FinishRelationships<IIfcClassificationSelect, IIfcDefinitionSelect, IIfcRelAssociatesClassification>(_classified,
+                r => r.RelatingClassification,
+                (relation, key, items) =>
+                {
+                    SetRelation(relation, (IIfcRoot)items[0], "classification/" + _classificationSeeds[key]);
+                    relation.RelatingClassification = key;
+                    relation.RelatedObjects.AddRange(items);
+                },
+                (relation, items) => relation.RelatedObjects.AddRange(items.Where(item => !relation.RelatedObjects.Contains(item)).ToList()));
     }
 }

@@ -85,8 +85,11 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         private static void Save(MemoryModel ifc, string path)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            var temp = path + ".tmp";
+            path = Path.GetFullPath(path);
+            var directory = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(directory)) throw new ArgumentException("An IFC file path is required.", nameof(path));
+            Directory.CreateDirectory(directory);
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 using (var stream = File.Create(temp))
@@ -94,8 +97,11 @@ namespace IfcHopper.Core.Backends.Xbim
 #if NETFRAMEWORK
                 // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
                 // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                try { File.Move(temp, path); }
+                catch (IOException) when (File.Exists(path))
+                {
+                    File.Replace(temp, path, null);
+                }
 #else
                 File.Move(temp, path, true);
 #endif

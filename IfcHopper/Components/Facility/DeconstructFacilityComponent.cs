@@ -45,7 +45,7 @@ namespace IfcHopper.Components
             var facility = goo.Value;
             SetCommonOutputs(DA, facility);
             DA.SetData(3, facility.IfcClass);
-            DA.SetData(4, facility.HasPredefinedType ? TypeOf(facility) : null);
+            DA.SetData(4, facility.HasPredefinedType ? TypeOf(facility) : facility.ObjectType);
             if (facility is Building building) DA.SetDataList(5, building.Storeys.Select(s => new StoreyGoo(s)));
             DA.SetDataList(6, facility.Parts.Select(p => new FacilityPartGoo(p)));
             DA.SetDataList(7, facility.Spaces.Select(s => new SpaceGoo(s)));

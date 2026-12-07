@@ -133,7 +133,9 @@ Object and Modify Object preview their output geometry, with openings subtracted
 
 ## Reference: IFC 4.3 ADD2 specification
 
-The [IFC 4.3 ADD2 specification](https://standards.buildingsmart.org/IFC/DEV/IFC4_3/HTML/content/introduction.html) by buildingSMART is the source of truth for entity, type, attribute and property set definitions.
+Use buildingSMART's [formal IFC 4.3.2.0 release](https://standards.buildingsmart.org/IFC/RELEASE/IFC4_3/) for normative entity, type, attribute and property set definitions. It is the `IFC4X3_ADD2` edition published as [ISO 16739-1:2024](https://www.iso.org/standard/84123.html). IfcHopper reads schema metadata from xBIM's IFC4X3_ADD2 entity factory.
+
+buildingSMART's [development documentation](https://standards.buildingsmart.org/IFC/DEV/IFC4_3/HTML/) adds clarifications, examples and typo fixes to that release. Its lexical pages use `lexical/<Name>.html`, for example [IfcCourse](https://standards.buildingsmart.org/IFC/DEV/IFC4_3/HTML/lexical/IfcCourse.html), [IfcWasteTerminal](https://standards.buildingsmart.org/IFC/DEV/IFC4_3/HTML/lexical/IfcWasteTerminal.html) and [Pset_CourseCommon](https://standards.buildingsmart.org/IFC/DEV/IFC4_3/HTML/lexical/Pset_CourseCommon.html). The source is maintained in [buildingSMART/IFC4.x-development](https://github.com/buildingSMART/IFC4.x-development).
 
 The property and quantity set templates (Annex A) are embedded unchanged in `IfcHopper.Core`. They are owned by buildingSMART, not stored in this repository. The build downloads the [archive from buildingSMART/Standards-builds](https://raw.githubusercontent.com/buildingSMART/Standards-builds/41f3439ef11c77e7e159859a9e7c655b256f3a68/IFC/DEV/IFC4_3/HTML/annex-a-psd.zip) into an ignored `obj/` archive and extracts it under `IfcHopper.Core/obj/annex-a-psd/<revision>/<target framework>/` (one folder per framework, because the framework builds run in parallel).
 

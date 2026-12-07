@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using IfcHopper.Core.Model;
 using System.Linq;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
@@ -9,6 +11,33 @@ namespace IfcHopper.Components
     /// <summary>Shared rules for reading component inputs.</summary>
     internal static class ComponentInputs
     {
+        internal static IEnumerable<FacilityPart> AcceptedParts(GH_Component component, string parentClass,
+            Func<FacilityPart, bool> accepts, IEnumerable<FacilityPart> parts)
+        {
+            foreach (var part in parts)
+            {
+                if (accepts(part)) yield return part;
+                else component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning,
+                    $"{part.IfcClass} '{part.Name}' cannot be part of {parentClass} and was skipped.");
+            }
+        }
+
+        internal static bool ReadUsage(GH_Component component, string text, ref FacilityUsage usage)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return true;
+            if (Enum.TryParse(text.Trim(), true, out FacilityUsage parsed) && Enum.IsDefined(typeof(FacilityUsage), parsed))
+            {
+                usage = parsed;
+                return true;
+            }
+
+            component.AddRuntimeMessage(GH_RuntimeMessageLevel.Error,
+                $"Unknown usage '{text}'. Use one of: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}.");
+            return false;
+        }
+
+        internal static string NormalizeText(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
         /// <summary>
         /// Whether the user supplied the input: it is wired, or it holds internalised (persistent) data. Modify components change
         /// a value only for supplied inputs and keep it otherwise ("Unconnected: unchanged"); a supplied input with an empty

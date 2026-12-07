@@ -5,6 +5,7 @@ namespace IfcHopper.Core.Geometry
     /// <summary>Affine 3D transform: p' = Origin + X·p.x + Y·p.y + Z·p.z. Axes may be scaled, non-orthogonal or mirrored.</summary>
     public sealed class Affine
     {
+        /// <summary>Transform with zero translation and unchanged axes.</summary>
         public static readonly Affine Identity = new Affine(new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 });
 
         private readonly double[] _origin, _x, _y, _z;
@@ -27,8 +28,14 @@ namespace IfcHopper.Core.Geometry
             _z = (double[])z.Clone();
         }
 
+        /// <summary>Transforms a point, including translation.</summary>
+        /// <param name="p">Point coordinates in the source frame.</param>
+        /// <returns>New point coordinates in the destination frame.</returns>
         public double[] Apply(double[] p) => Add(_origin, ApplyVector(p));
 
+        /// <summary>Transforms a direction or displacement without translation.</summary>
+        /// <param name="v">Vector coordinates in the source frame.</param>
+        /// <returns>New vector coordinates in the destination frame.</returns>
         public double[] ApplyVector(double[] v) => new[]
         {
             _x[0] * v[0] + _y[0] * v[1] + _z[0] * v[2],

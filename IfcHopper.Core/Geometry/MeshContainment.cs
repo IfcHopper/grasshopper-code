@@ -69,10 +69,10 @@ namespace IfcHopper.Core.Geometry
         // Parameter along segment ab where it crosses triangle pqr (Möller and Trumbore, 1997), or NaN when it does not or lies in its plane.
         private static double Crossing(double[] a, double[] b, double[] p, double[] q, double[] r)
         {
-            double[] d = Sub(b, a), e1 = Sub(q, p), e2 = Sub(r, p), h = Cross(d, e2);
+            double[] d = Subtract(b, a), e1 = Subtract(q, p), e2 = Subtract(r, p), h = Cross(d, e2);
             var det = Dot(e1, h);
             if (Math.Abs(det) <= 1e-12 * Length(d) * Length(e1) * Length(e2)) return double.NaN;
-            var s = Sub(a, p);
+            var s = Subtract(a, p);
             var u = Dot(s, h) / det;
             if (u < 0 || u > 1) return double.NaN;
             var qv = Cross(s, e1);
@@ -96,7 +96,7 @@ namespace IfcHopper.Core.Geometry
         // Signed solid angle of triangle abc seen from p (Van Oosterom and Strackee, IEEE Trans. Biomed. Eng. 30(2), 1983).
         private static double SolidAngle(double[] p, double[] a, double[] b, double[] c)
         {
-            double[] u = Sub(a, p), v = Sub(b, p), w = Sub(c, p);
+            double[] u = Subtract(a, p), v = Subtract(b, p), w = Subtract(c, p);
             double lu = Length(u), lv = Length(v), lw = Length(w);
             var numerator = Dot(u, Cross(v, w));
             var denominator = lu * lv * lw + Dot(u, v) * lw + Dot(u, w) * lv + Dot(v, w) * lu;
@@ -106,15 +106,15 @@ namespace IfcHopper.Core.Geometry
         // Closest point on a triangle (Ericson, Real-Time Collision Detection, 5.1.5); degenerate triangles fall back to their edges.
         private static double DistanceToTriangle(double[] p, double[] a, double[] b, double[] c)
         {
-            double[] ab = Sub(b, a), ac = Sub(c, a), ap = Sub(p, a);
+            double[] ab = Subtract(b, a), ac = Subtract(c, a), ap = Subtract(p, a);
             double d1 = Dot(ab, ap), d2 = Dot(ac, ap);
             if (d1 <= 0 && d2 <= 0) return Length(ap);
-            var bp = Sub(p, b);
+            var bp = Subtract(p, b);
             double d3 = Dot(ab, bp), d4 = Dot(ac, bp);
             if (d3 >= 0 && d4 <= d3) return Length(bp);
             var vc = d1 * d4 - d3 * d2;
             if (vc <= 0 && d1 >= 0 && d3 <= 0) return DistanceToSegment(p, a, b);
-            var cp = Sub(p, c);
+            var cp = Subtract(p, c);
             double d5 = Dot(ab, cp), d6 = Dot(ac, cp);
             if (d6 >= 0 && d5 <= d6) return Length(cp);
             var vb = d5 * d2 - d1 * d6;
@@ -124,19 +124,18 @@ namespace IfcHopper.Core.Geometry
             var sum = va + vb + vc;
             if (!(Math.Abs(sum) > 0)) return Math.Min(DistanceToSegment(p, a, b), Math.Min(DistanceToSegment(p, b, c), DistanceToSegment(p, a, c)));
             double v = vb / sum, w = vc / sum;
-            return Length(Sub(p, new[] { a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w }));
+            return Length(Subtract(p, new[] { a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w }));
         }
 
         private static double DistanceToSegment(double[] p, double[] a, double[] b)
         {
-            var ab = Sub(b, a);
+            var ab = Subtract(b, a);
             var length2 = Dot(ab, ab);
-            var t = length2 > 0 ? Math.Max(0, Math.Min(1, Dot(Sub(p, a), ab) / length2)) : 0;
-            return Length(Sub(p, new[] { a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t }));
+            var t = length2 > 0 ? Math.Max(0, Math.Min(1, Dot(Subtract(p, a), ab) / length2)) : 0;
+            return Length(Subtract(p, new[] { a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t }));
         }
 
         private static double[] Lerp(double[] a, double[] b, double t) => new[] { a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t };
-        private static double[] Sub(double[] a, double[] b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
         private static double Length(double[] a) => Math.Sqrt(Dot(a, a));
     }
 }

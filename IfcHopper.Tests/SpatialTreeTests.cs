@@ -12,6 +12,17 @@ namespace IfcHopper.Tests
 {
     public class SpatialTreeTests
     {
+        [Fact]
+        public void SpatialPredefinedTypesUseTheSchema()
+        {
+            Assert.Null(new Facility(FacilityType.Building).PredefinedTypes);
+            Assert.Empty(new Facility(FacilityType.Road).PredefinedTypes);
+            Assert.Contains("ARCHED", new Facility(FacilityType.Bridge).PredefinedTypes);
+            Assert.Contains("CARRIAGEWAY", new FacilityPart(FacilityType.Road).PredefinedTypes);
+            Assert.Contains("DECK", new FacilityPart(FacilityType.Bridge).PredefinedTypes);
+            Assert.Contains("BERTH", new Space().PredefinedTypes);
+        }
+
         /// <summary>
         /// Project > environment site > (terrain element, house site > building > (storey > (wall, room > table), entrance element,
         /// assembly > two parts)).

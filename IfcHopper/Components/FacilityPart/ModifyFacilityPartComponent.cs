@@ -45,22 +45,16 @@ namespace IfcHopper.Components
             ApplyType(DA, 3, part);
 
             string usageText = null;
-            if (DA.GetData(4, ref usageText))
-            {
-                if (!Enum.TryParse(usageText?.Trim(), true, out FacilityUsage usage) || !Enum.IsDefined(typeof(FacilityUsage), usage))
-                {
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Unknown usage '{usageText}'. Use one of: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}.");
-                    return false;
-                }
-                part.Usage = usage;
-            }
+            var usage = part.Usage;
+            if (DA.GetData(4, ref usageText) && !ComponentInputs.ReadUsage(this, usageText, ref usage)) return false;
+            part.Usage = usage;
 
             if (ReplaceList(DA, 5, part.Parts))
-                foreach (var nested in part.Parts.Where(p => !part.Accepts(p)).ToList())
-                {
-                    part.Parts.Remove(nested);
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{nested.IfcClass} '{nested.Name}' cannot be part of {part.IfcClass} and was skipped.");
-                }
+            {
+                var accepted = ComponentInputs.AcceptedParts(this, part.IfcClass, part.Accepts, part.Parts).ToList();
+                part.Parts.Clear();
+                part.Parts.AddRange(accepted);
+            }
             ReplaceList(DA, 6, part.Spaces);
             ReplaceList(DA, 7, part.Elements);
             return true;

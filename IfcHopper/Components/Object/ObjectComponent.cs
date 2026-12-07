@@ -109,7 +109,7 @@ namespace IfcHopper.Components
                 return;
             }
 
-            var element = new Element(name.Trim(), ifcClass, PluginBackend.Schema) { Description = description };
+            var element = new Element(name.Trim(), ifcClass, PluginBackend.Schema) { Description = ComponentInputs.NormalizeText(description) };
             if (!string.IsNullOrWhiteSpace(type))
             {
                 if (!element.HasPredefinedType)

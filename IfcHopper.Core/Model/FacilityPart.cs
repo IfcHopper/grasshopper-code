@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using IfcHopper.Core.IO;
 
 namespace IfcHopper.Core.Model
 {
@@ -19,16 +20,6 @@ namespace IfcHopper.Core.Model
     /// </summary>
     public class FacilityPart : TypedModelObject
     {
-        // Predefined types per kind, from the IFC4X3_ADD2 schema (USERDEFINED and NOTDEFINED excluded).
-        private static readonly Dictionary<FacilityType, string[]> PartTypes = new Dictionary<FacilityType, string[]>
-        {
-            [FacilityType.Road] = new[] { "BICYCLECROSSING", "BUS_STOP", "CARRIAGEWAY", "CENTRALISLAND", "CENTRALRESERVE", "HARDSHOULDER", "INTERSECTION", "LAYBY", "PARKINGBAY", "PASSINGBAY", "PEDESTRIAN_CROSSING", "RAILWAYCROSSING", "REFUGEISLAND", "ROADSEGMENT", "ROADSIDE", "ROADSIDEPART", "ROADWAYPLATEAU", "ROUNDABOUT", "SHOULDER", "SIDEWALK", "SOFTSHOULDER", "TOLLPLAZA", "TRAFFICISLAND", "TRAFFICLANE" },
-            [FacilityType.Bridge] = new[] { "ABUTMENT", "DECK", "DECK_SEGMENT", "FOUNDATION", "PIER", "PIER_SEGMENT", "PYLON", "SUBSTRUCTURE", "SUPERSTRUCTURE", "SURFACESTRUCTURE" },
-            [FacilityType.Railway] = new[] { "ABOVETRACK", "DILATIONTRACK", "LINESIDE", "LINESIDEPART", "PLAINTRACK", "SUBSTRUCTURE", "TRACK", "TRACKPART", "TURNOUTTRACK" },
-            [FacilityType.MarineFacility] = new[] { "ABOVEWATERLINE", "ANCHORAGE", "APPROACHCHANNEL", "BELOWWATERLINE", "BERTHINGSTRUCTURE", "CHAMBER", "CILL_LEVEL", "COPELEVEL", "CORE", "CREST", "GATEHEAD", "GUDINGSTRUCTURE", "HIGHWATERLINE", "LANDFIELD", "LEEWARDSIDE", "LOWWATERLINE", "MANUFACTURING", "NAVIGATIONALAREA", "PROTECTION", "SHIPTRANSFER", "STORAGEAREA", "VEHICLESERVICING", "WATERFIELD", "WEATHERSIDE" },
-            [FacilityType.Facility] = new[] { "ABOVEGROUND", "BELOWGROUND", "JUNCTION", "LEVELCROSSING", "SEGMENT", "SUBSTRUCTURE", "SUPERSTRUCTURE", "TERMINAL" },
-        };
-
         /// <summary>Facility kind this part belongs to. <see cref="FacilityType.Facility"/> means IfcFacilityPartCommon.</summary>
         public FacilityType Kind { get; }
 
@@ -45,15 +36,15 @@ namespace IfcHopper.Core.Model
         /// <summary>A part accepts nested parts of its own kind and common facility parts.</summary>
         public bool Accepts(FacilityPart part) => SpatialRules.Accepts(this, part);
 
-        public override IReadOnlyList<string> PredefinedTypes => PartTypes[Kind];
+        public override IReadOnlyList<string> PredefinedTypes => GetPredefinedTypes(Kind);
 
         public FacilityPart(FacilityType kind, string name = null) : base(name ?? GetDefaultName(kind))
         {
-            if (!PartTypes.ContainsKey(kind)) throw new ArgumentException($"{kind} has no facility parts.", nameof(kind));
+            _ = GetIfcClass(kind);
             Kind = kind;
         }
 
-        public static IReadOnlyList<string> GetPredefinedTypes(FacilityType kind) => PartTypes[kind];
+        public static IReadOnlyList<string> GetPredefinedTypes(FacilityType kind) => IfcBackend.Schema.GetPredefinedTypes(GetIfcClass(kind));
 
         public static string GetIfcClass(FacilityType kind)
         {

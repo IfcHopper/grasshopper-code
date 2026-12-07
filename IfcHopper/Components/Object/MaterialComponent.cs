@@ -46,7 +46,7 @@ namespace IfcHopper.Components
 
             var material = new Material(name.Trim())
             {
-                Description = string.IsNullOrWhiteSpace(description) ? null : description,
+                Description = ComponentInputs.NormalizeText(description),
                 Category = string.IsNullOrWhiteSpace(category) ? null : category.Trim(),
                 Colour = ComponentGeometry.ReadColour(DA, 3),
             };

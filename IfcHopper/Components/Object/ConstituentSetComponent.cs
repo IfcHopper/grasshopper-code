@@ -46,31 +46,31 @@ namespace IfcHopper.Components
             DA.GetDataList(3, names);
             DA.GetDataList(4, fractions);
 
-            if (names.Count > 0 && names.Count != materials.Count || fractions.Count > 0 && fractions.Count != materials.Count)
+            var emptyIndex = materials.FindIndex(m => m?.Value == null);
+            if (emptyIndex >= 0)
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Constituent Names and Fractions (when given) need one item per material.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Materials item {emptyIndex + 1} is empty.");
                 return;
             }
-            if (materials.Any(m => !(m?.Value is Material)))
+            if (materials.Any(m => !(m.Value is Material)))
             {
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Each constituent needs a single material, not a material set.");
                 return;
             }
-            if (fractions.Any(f => f < 0 || f > 1))
+            if (!MaterialConstituentSet.TryCreate(
+                string.IsNullOrWhiteSpace(name) ? null : name.Trim(),
+                ComponentInputs.NormalizeText(description),
+                materials.Select(m => (Material)m.Value).ToList(),
+                fractions, names,
+                out var set, out var error))
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Fractions must be between 0 and 1.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, error);
                 return;
             }
+
             if (fractions.Count > 0 && Math.Abs(fractions.Sum() - 1) > 1e-6)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Fractions add up to {fractions.Sum():0.###}, not 1.");
 
-            var set = new MaterialConstituentSet(string.IsNullOrWhiteSpace(name) ? null : name.Trim()) { Description = string.IsNullOrWhiteSpace(description) ? null : description };
-            set.Constituents.AddRange(materials.Select((m, i) => new MaterialConstituent
-            {
-                Material = (Material)m.Value,
-                Name = names.Count > 0 && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : null,
-                Fraction = fractions.Count > 0 ? fractions[i] : (double?)null,
-            }));
             DA.SetData(0, new MaterialGoo(set));
         }
 

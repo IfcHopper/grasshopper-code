@@ -1,7 +1,6 @@
 using System.Linq;
 using Grasshopper.Kernel.Types;
 using IfcHopper.Core.Model;
-using IfcHopper.Components;
 
 namespace IfcHopper.Types
 {

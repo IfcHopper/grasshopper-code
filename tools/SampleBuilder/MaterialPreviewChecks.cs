@@ -8,7 +8,7 @@ using Rhino.Geometry;
 
 namespace SampleBuilder
 {
-    /// <summary>Material preview regressions run inside licensed Rhino when building sample 08.</summary>
+    /// <summary>Material preview regressions run inside licensed Rhino with --check-custom-preview.</summary>
     internal static class MaterialPreviewChecks
     {
         public static void Run()

@@ -1,24 +1,32 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using IfcHopper.Core.Backends.Xbim;
 using IfcHopper.Core.Geometry;
-using IfcHopper.Core.IO;
-using IfcHopper.Core.Model;
-using Xbim.Ifc4x3.GeometryResource;
-using Xbim.IO.Memory;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace IfcHopper.Tests
 {
     public class AlignmentTests
     {
-        private readonly ITestOutputHelper _output;
-
-        public AlignmentTests(ITestOutputHelper output)
+        [Fact]
+        public void DegenerateCurveParametersAreRejected()
         {
-            _output = output;
+            var origin = new[] { 0.0, 0.0 };
+            Assert.Throws<ArgumentOutOfRangeException>(() => new CircleCurve(origin, 0, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new ClothoidCurve(origin, 0, 0));
+            Assert.Throws<ArgumentException>(() => new PolynomialCurve(origin, 0, Array.Empty<double>(), new[] { 0.0 }));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        public void StationsRejectsInvalidTolerance(double tolerance)
+        {
+            var origin = new[] { 0.0, 0.0 };
+            var segment = new CurveSegment2D(new CircleCurve(origin, 0, 10), 0, 10, origin, 0);
+            var curve = new Polycurve2D(new[] { segment });
+            Assert.Throws<ArgumentOutOfRangeException>(() => curve.Stations(0, 10, tolerance, false).ToList());
         }
 
         [Fact]
@@ -76,6 +84,5 @@ namespace IfcHopper.Tests
             Assert.Equal(new[] { 0.0, 100, 150 }, curve.Stations(0, 150, 0.005));
         }
 
-        private static IEnumerable<Element> AllElements(FacilityPart part) => part.Elements.Concat(part.Parts.SelectMany(AllElements));
     }
 }

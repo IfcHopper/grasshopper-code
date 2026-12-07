@@ -15,19 +15,11 @@ using Xbim.Ifc4x3.RepresentationResource;
 using Xbim.Ifc4x3.SharedBldgElements;
 using Xbim.IO.Memory;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace IfcHopper.Tests
 {
     public class TypeTests
     {
-        private readonly ITestOutputHelper _output;
-
-        public TypeTests(ITestOutputHelper output)
-        {
-            _output = output;
-        }
-
         [Fact]
         public void Type_IsReadOnceWithItsSetsAndGeometry()
         {

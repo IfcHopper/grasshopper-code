@@ -55,8 +55,6 @@ namespace SampleBuilder.Samples
             c.Wire(beamType, beam, "Element Type");
             c.BeforeSave.Add(() =>
             {
-                MaterialPreviewChecks.Run();
-                CustomPreviewChecks.Run();
                 MaterialPreviewChecks.CheckColour(wall, Color.FromArgb(255, 170, 85, 60));
                 MaterialPreviewChecks.CheckColour(slab, Color.FromArgb(255, 185, 185, 180));
                 MaterialPreviewChecks.CheckColour(window, Color.FromArgb(255, 200, 200, 205));

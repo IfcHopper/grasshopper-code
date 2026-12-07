@@ -53,16 +53,7 @@ namespace IfcHopper.Core.Model
             missing.AddRange(byId.Values.Where(e => !visitor.Applied.Contains(e.GlobalId)));
             notFound = missing;
 
-            var result = new IfcHopperModel(project)
-            {
-                Author = model.Author,
-                Organization = model.Organization,
-                SourcePath = model.SourcePath,
-                SourceSchemas = model.SourceSchemas,
-            };
-            result.Types.AddRange(types);
-            result.Materials.AddRange(model.Materials);
-            return result;
+            return model.CopyWithProject(project, types);
         }
 
         /// <summary>
@@ -71,15 +62,7 @@ namespace IfcHopper.Core.Model
         /// </summary>
         public static IfcHopperModel ApplyMaterials(IfcHopperModel model, IEnumerable<MaterialDefinition> edits, out IReadOnlyList<MaterialDefinition> notFound)
         {
-            var result = new IfcHopperModel(model.Project)
-            {
-                Author = model.Author,
-                Organization = model.Organization,
-                SourcePath = model.SourcePath,
-                SourceSchemas = model.SourceSchemas,
-            };
-            result.Types.AddRange(model.Types);
-            result.Materials.AddRange(model.Materials);
+            var result = model.CopyWithProject(model.Project);
             var missing = new List<MaterialDefinition>();
             foreach (var edit in edits.Where(e => e != null))
             {

@@ -105,7 +105,6 @@ namespace IfcHopper.Tests
             Assert.Equal(Red, Assert.Single(GeometryReadTests.ReadElement(recoloured).Geometry).Colour);
         }
 
-        private static IEnumerable<Element> AllElements(FacilityPart part) => part.Elements.Concat(part.Parts.SelectMany(AllElements));
 
         private static int FaceSetLabel(string path)
         {

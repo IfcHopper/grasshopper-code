@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using GH_IO.Serialization;
 using Grasshopper.Kernel;
-using IfcHopper.Components;
 using Rhino.Geometry;
 using Rhino.Input;
 
@@ -34,6 +34,13 @@ namespace IfcHopper.Types
         }
 
         public bool Hidden { get; set; }
+
+        public override bool Read(GH_IReader reader)
+        {
+            // GH_ActiveObject writes Hidden. Read it explicitly, as ElementParam does (#40).
+            Hidden = reader.ItemExists("Hidden") && reader.GetBoolean("Hidden");
+            return base.Read(reader);
+        }
 
         public bool IsPreviewCapable => true;
 

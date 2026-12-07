@@ -43,7 +43,7 @@ namespace IfcHopper.Components
             if (!TryReadName(DA, 0, out string name)) return;
             DA.GetData(1, ref description);
 
-            var site = new Site(name) { Description = description };
+            var site = new Site(name) { Description = ComponentInputs.NormalizeText(description) };
             site.Sites.AddRange(ComponentInputs.ValidItems<Site>(DA, 2));
             site.Facilities.AddRange(ComponentInputs.ValidItems<Facility>(DA, 3));
             site.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 4));

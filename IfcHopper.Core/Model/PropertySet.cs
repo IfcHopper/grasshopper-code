@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using IfcHopper.Core.Geometry;
 using IfcHopper.Core.IO;
 
 namespace IfcHopper.Core.Model
@@ -28,6 +29,10 @@ namespace IfcHopper.Core.Model
         /// <summary>Number of properties or quantities. A set without any deletes the set of the same name when merged (<see cref="ModelObject.MergePropertySets"/>).</summary>
         public abstract int Count { get; }
 
+        /// <summary>Copies the set and its editable values while retaining its source and inheritance information.</summary>
+        /// <returns>A set whose properties or quantities can be edited independently.</returns>
+        public abstract PropertySetDefinition Copy();
+
         protected PropertySetDefinition(string name)
         {
             Name = name;
@@ -36,12 +41,22 @@ namespace IfcHopper.Core.Model
         /// <summary>True when both sets hold the same name, description and values; used to skip unchanged sets on write back.</summary>
         internal abstract bool SameAs(PropertySetDefinition other);
 
+        internal static void MergeByName<TSet>(List<TSet> target, IEnumerable<TSet> sets) where TSet : PropertySetDefinition
+        {
+            foreach (var set in sets)
+            {
+                var index = target.FindIndex(existing => existing.Name == set.Name);
+                if (index >= 0) target.RemoveAt(index);
+                if (set.Count > 0) target.Insert(index >= 0 ? index : target.Count, set);
+            }
+        }
+
         internal static bool SameValue(object a, object b)
         {
             switch (a)
             {
                 case null: return b == null;
-                case double x when b is double y: return Math.Abs(x - y) <= 1e-9 * Math.Max(1.0, Math.Max(Math.Abs(x), Math.Abs(y)));
+                case double x when b is double y: return Tolerance.NearlyEqual(x, y, Math.Max(1.0, Math.Max(Math.Abs(x), Math.Abs(y))));
                 case IList x when b is IList y: return x.Count == y.Count && x.Cast<object>().Zip(y.Cast<object>(), SameValue).All(same => same);
                 case Property x when b is Property y: return x.SameAs(y);
                 case BoundedValue x when b is BoundedValue y: return SameValue(x.Lower, y.Lower) && SameValue(x.Upper, y.Upper) && SameValue(x.SetPoint, y.SetPoint);
@@ -81,6 +96,7 @@ namespace IfcHopper.Core.Model
         Real,
     }
 
+    /// <summary>A named IFC property and its editable value.</summary>
     public sealed class Property
     {
         public string Name { get; set; }
@@ -197,7 +213,7 @@ namespace IfcHopper.Core.Model
     /// <summary>Properties of an object (IfcPropertySet), e.g. Pset_WallCommon.</summary>
     public sealed class PropertySet : PropertySetDefinition
     {
-        public List<Property> Properties { get; } = new List<Property>();
+        public List<Property> Properties { get; private set; } = new List<Property>();
 
         public override string IfcClass => "IfcPropertySet";
 
@@ -417,6 +433,14 @@ namespace IfcHopper.Core.Model
             }
         }
 
+        /// <inheritdoc />
+        public override PropertySetDefinition Copy()
+        {
+            var copy = (PropertySet)MemberwiseClone();
+            copy.Properties = Properties.Select(p => p.WithNumbers((value, _) => value)).ToList();
+            return copy;
+        }
+
         internal override bool SameAs(PropertySetDefinition other) =>
             other is PropertySet set && Name == set.Name && Description == set.Description && Properties.Count == set.Properties.Count &&
             Properties.Zip(set.Properties, (a, b) => a.SameAs(b)).All(same => same);
@@ -456,13 +480,15 @@ namespace IfcHopper.Core.Model
             Name == other.Name && Description == other.Description && Kind == other.Kind && Formula == other.Formula &&
             PropertySetDefinition.SameValue(Value, other.Value);
 
+        internal Quantity Copy() => (Quantity)MemberwiseClone();
+
         public override string ToString() => $"{Name}: {Value.ToString(CultureInfo.InvariantCulture)} ({Kind})";
     }
 
     /// <summary>Quantities of an object (IfcElementQuantity), e.g. Qto_WallBaseQuantities.</summary>
     public sealed class QuantitySet : PropertySetDefinition
     {
-        public List<Quantity> Quantities { get; } = new List<Quantity>();
+        public List<Quantity> Quantities { get; private set; } = new List<Quantity>();
 
         /// <summary>Name of the measurement method, e.g. "BaseQuantities"; null when not given.</summary>
         public string MethodOfMeasurement { get; set; }
@@ -490,6 +516,14 @@ namespace IfcHopper.Core.Model
             Quantities.RemoveAll(q => q.Name == name);
             Quantities.Add(quantity);
             return quantity;
+        }
+
+        /// <inheritdoc />
+        public override PropertySetDefinition Copy()
+        {
+            var copy = (QuantitySet)MemberwiseClone();
+            copy.Quantities = Quantities.Select(q => q.Copy()).ToList();
+            return copy;
         }
 
         internal override bool SameAs(PropertySetDefinition other) =>

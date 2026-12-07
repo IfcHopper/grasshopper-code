@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using IfcHopper.Core.Geometry;
 using System.Text;
 using System.Text.RegularExpressions;
 using IfcHopper.Core.IO;
@@ -100,7 +101,7 @@ namespace IfcHopper.Core.Model
             {
                 var wanted = dimension == 0 ? number : numberToSi(number, dimension);
                 var actual = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-                order = Math.Abs(actual - wanted) <= 1e-9 * Math.Max(1, Math.Abs(wanted)) ? 0 : actual.CompareTo(wanted);
+                order = Tolerance.NearlyEqual(actual, wanted, Math.Max(1, Math.Abs(wanted))) ? 0 : actual.CompareTo(wanted);
             }
             else if (value is bool flag && bool.TryParse(Value, out var wantedFlag)) order = flag == wantedFlag ? 0 : 1;
             else if (value != null) order = string.Compare(Property.ValueText(value), Value, StringComparison.OrdinalIgnoreCase);
@@ -205,15 +206,15 @@ namespace IfcHopper.Core.Model
                 return query.Properties.All(p => p.Matches(obj, query.NumberToSi));
             }
 
-            return Walk(root, new List<ModelObject>()).Where(r => Matches(r.Object));
+            return Walk(root, new List<ModelObject>(), Matches);
         }
 
-        private static IEnumerable<SearchResult> Walk(ModelObject obj, List<ModelObject> ancestors)
+        private static IEnumerable<SearchResult> Walk(ModelObject obj, List<ModelObject> ancestors, Func<ModelObject, bool> matches)
         {
-            yield return new SearchResult(obj, ancestors.ToList());
+            if (matches(obj)) yield return new SearchResult(obj, ancestors.ToList());
             ancestors.Add(obj);
             foreach (var child in Below(obj))
-                foreach (var result in Walk(child, ancestors)) yield return result;
+                foreach (var result in Walk(child, ancestors, matches)) yield return result;
             ancestors.RemoveAt(ancestors.Count - 1);
         }
 
@@ -221,9 +222,16 @@ namespace IfcHopper.Core.Model
         private static IEnumerable<ModelObject> Below(ModelObject obj) =>
             obj is Element element ? obj.Children.Concat(element.Openings) : obj.Children;
 
+        private static IEnumerable<ModelObject> WalkObjects(ModelObject obj)
+        {
+            yield return obj;
+            foreach (var child in Below(obj))
+                foreach (var descendant in WalkObjects(child)) yield return descendant;
+        }
+
         /// <summary>Number of objects per IFC class in <paramref name="root"/> and below, by class name.</summary>
         public static IReadOnlyList<(string IfcClass, int Count)> CountByClass(ModelObject root) =>
-            Walk(root, new List<ModelObject>()).GroupBy(r => SpatialRules.IfcClassOf(r.Object)).OrderBy(g => g.Key, StringComparer.Ordinal)
+            WalkObjects(root).GroupBy(SpatialRules.IfcClassOf).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => (g.Key, g.Count())).ToList();
 
         /// <summary>

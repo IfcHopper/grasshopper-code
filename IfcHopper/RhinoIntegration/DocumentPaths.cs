@@ -1,7 +1,7 @@
 using System.IO;
 using Grasshopper.Kernel;
 
-namespace IfcHopper.Components
+namespace IfcHopper
 {
     /// <summary>Resolves file paths given relative to the folder of the Grasshopper definition, so definitions can ship with their files.</summary>
     internal static class DocumentPaths

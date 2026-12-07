@@ -27,6 +27,7 @@ namespace IfcHopper.Types
 
         public override bool Write(GH_IWriter writer)
         {
+            writer.SetInt32("Version", 1);
             if (Value == null) return true;
             writer.SetString("Length", Value.Length.Symbol);
             writer.SetString("Area", Value.Area.Symbol);
@@ -37,16 +38,32 @@ namespace IfcHopper.Types
 
         public override bool Read(GH_IReader reader)
         {
+            Value = null;
+            // An absent version identifies definitions written before versioning.
+            if (reader.ItemExists("Version") && reader.GetInt32("Version") != 1)
+            {
+                reader.AddMessage($"Unsupported saved {TypeName} version.", GH_Message_Type.warning);
+                return false;
+            }
+
             if (!reader.ItemExists("Length"))
             {
                 Value = null;
                 return true;
             }
             var units = new Units();
-            units.Length = Units.Find(UnitKind.Length, reader.GetString("Length")) ?? units.Length;
-            units.Area = Units.Find(UnitKind.Area, reader.GetString("Area")) ?? units.Area;
-            units.Volume = Units.Find(UnitKind.Volume, reader.GetString("Volume")) ?? units.Volume;
-            units.Angle = Units.Find(UnitKind.Angle, reader.GetString("Angle")) ?? units.Angle;
+            UnitDefinition ReadUnit(string key, UnitKind kind, UnitDefinition fallback) =>
+                reader.ItemExists(key) ? Units.Find(kind, reader.GetString(key)) : fallback;
+
+            units.Length = ReadUnit("Length", UnitKind.Length, units.Length);
+            units.Area = ReadUnit("Area", UnitKind.Area, units.Area);
+            units.Volume = ReadUnit("Volume", UnitKind.Volume, units.Volume);
+            units.Angle = ReadUnit("Angle", UnitKind.Angle, units.Angle);
+            if (units.Length == null || units.Area == null || units.Volume == null || units.Angle == null)
+            {
+                reader.AddMessage("Saved IFC units contain an unknown symbol. Reconnect the Units component.", GH_Message_Type.warning);
+                return false;
+            }
             Value = units;
             return true;
         }

@@ -6,6 +6,13 @@ namespace IfcHopper.Core.IO
     /// <summary>Backend-neutral IFC reader.</summary>
     public interface IIfcReader
     {
+        /// <summary>Reads the STEP header and project name without constructing the model.</summary>
+        /// <param name="path">Path to a readable IFC STEP file.</param>
+        /// <returns>Header values and the project name when present.</returns>
+        /// <exception cref="System.IO.FileNotFoundException">The file does not exist.</exception>
+        /// <exception cref="System.IO.IOException">The file cannot be opened or read.</exception>
+        /// <exception cref="System.UnauthorizedAccessException">Access to the path is denied.</exception>
+        /// <exception cref="System.IO.InvalidDataException">The file lacks a required STEP header declaration.</exception>
         IfcHeader ReadHeader(string path);
 
         /// <summary>

@@ -66,9 +66,9 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "X Axis needs an X or Y component.");
                 return;
             }
-            if (scale <= 0)
+            if (!(scale > 0) || double.IsInfinity(scale))
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Scale must be positive.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Scale must be finite and positive.");
                 return;
             }
 

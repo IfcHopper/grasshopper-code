@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using IfcHopper.Core.IO;
 
 namespace IfcHopper.Core.Model
 {
@@ -7,10 +8,7 @@ namespace IfcHopper.Core.Model
     {
         public const string DefaultName = "Hopper Space";
 
-        // IfcSpaceTypeEnum from the IFC4X3_ADD2 schema (USERDEFINED and NOTDEFINED excluded).
-        private static readonly string[] SpaceTypes = { "BERTH", "EXTERNAL", "GFA", "INTERNAL", "PARKING", "SPACE" };
-
-        public override IReadOnlyList<string> PredefinedTypes => SpaceTypes;
+        public override IReadOnlyList<string> PredefinedTypes => IfcBackend.Schema.GetPredefinedTypes("IfcSpace");
 
         /// <summary>Nested spaces (partial spaces).</summary>
         public ChildView<Space> Spaces => new ChildView<Space>(this);

@@ -50,7 +50,7 @@ namespace IfcHopper.Components
             DA.GetData(1, ref description);
             DA.GetData(2, ref type);
 
-            var opening = new Opening(name.Trim(), Opening.DefaultOpeningClass, PluginBackend.Schema) { Description = description };
+            var opening = new Opening(name.Trim(), Opening.DefaultOpeningClass, PluginBackend.Schema) { Description = ComponentInputs.NormalizeText(description) };
             if (!string.IsNullOrWhiteSpace(type) && !opening.SetType(type))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type of {opening.IfcClass} ({string.Join(", ", opening.PredefinedTypes)}); written as USERDEFINED.");
 

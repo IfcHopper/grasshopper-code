@@ -84,6 +84,8 @@ namespace SampleBuilder
                 if (args.Contains("--check-cut-bodies"))
                 {
                     CutBodyChecks.Run();
+                    PreviewChecks.OutputsOnly("Object");
+                    PreviewChecks.OutputsOnly("Modify Object");
                     return 0;
                 }
 
@@ -123,6 +125,7 @@ namespace SampleBuilder
                 if (args.Contains("--check-custom-preview"))
                 {
                     CustomPreviewChecks.Run();
+                    MaterialPreviewChecks.Run();
                     return 0;
                 }
 
@@ -148,11 +151,17 @@ namespace SampleBuilder
                     return 0;
                 }
                 var docs = Array.IndexOf(args, "--docs");
-                if (docs >= 0 && docs + 1 < args.Length)
+                if (docs >= 0)
                 {
+                    if (docs + 1 >= args.Length || args[docs + 1].StartsWith("--", StringComparison.Ordinal))
+                    {
+                        Console.Error.WriteLine("--docs requires the path to the documentation site.");
+                        return 2;
+                    }
+
                     // Path of a clone of the documentation site; pages go to docs/components, icons to static/img/components.
                     var site = Path.GetFullPath(args[docs + 1]);
-                    return Docs.Write(Path.Combine(site, "docs", "components"), Path.Combine(site, "static", "img", "components"), "/img/components");
+                    return Docs.Write(site);
                 }
                 if (args.Contains("--list"))
                 {
@@ -313,7 +322,6 @@ namespace SampleBuilder
 
         private static RhinoDoc _rhinoDoc;
 
-        /// <summary>The headless Rhino document, emptied of objects and block definitions, in metres.</summary>
         /// <summary>
         /// Saves the units, block definitions and objects of a document as a new 3dm file. Rhino stamps the Windows user
         /// on documents it saves, and openNURBS on files without a revision history; a new file with a revision carries none.
@@ -364,6 +372,7 @@ namespace SampleBuilder
             });
         }
 
+        /// <summary>The headless Rhino document, emptied of objects and block definitions, in metres.</summary>
         internal static RhinoDoc RhinoDocument()
         {
             if (_rhinoDoc == null)

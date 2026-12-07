@@ -7,7 +7,9 @@ using IfcHopper.Core.Model;
 using Rhino;
 using Rhino.Geometry;
 
-namespace IfcHopper.Components
+using IfcHopper.Components;
+
+namespace IfcHopper
 {
     /// <summary>Converts between the Rhino document units and the Core model (metres).</summary>
     internal readonly struct DocumentUnits
@@ -32,6 +34,16 @@ namespace IfcHopper.Components
             if (owner is IfcComponent component && definition != null)
                 ElementPreviews.TrackUnits(component, definition, units);
             return units;
+        }
+
+        /// <summary>IFC length unit of the Rhino document; metres with a warning when IFC has no matching unit.</summary>
+        internal static UnitDefinition DocumentLength(GH_Component component)
+        {
+            var units = DocumentUnits.For(component);
+            var unit = units.LengthUnit;
+            if (unit != null) return unit;
+            component.AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Rhino units ({units.System}) have no IFC equivalent; metres are used.");
+            return new Units().Length;
         }
 
         public static DocumentUnits ForDocument(GH_Document definition)

@@ -56,9 +56,9 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Type cannot be empty.");
                 return;
             }
-            if (precision <= 0)
+            if (!(precision > 0) || double.IsInfinity(precision))
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Precision must be positive.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Precision must be finite and positive.");
                 return;
             }
 

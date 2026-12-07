@@ -9,7 +9,7 @@ namespace IfcHopper.Components
         public const string Name = "GlobalId";
         public const string NickName = "Id";
         public const string Description =
-            "IFC GlobalId (22 characters) or GUID. Empty: a stable id derived from this component and the data branch/item, " +
+            "IFC GlobalId (22 characters) or GUID. Empty: a stable id derived from this component and the solve iteration index, " +
             "so writing again keeps the same ids.";
 
         /// <summary>

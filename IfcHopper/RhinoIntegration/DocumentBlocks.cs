@@ -9,7 +9,7 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace IfcHopper.Components
+namespace IfcHopper
 {
     /// <summary>Maps element types to Rhino block definitions and their occurrences to block instances (document units).</summary>
     internal static class DocumentBlocks

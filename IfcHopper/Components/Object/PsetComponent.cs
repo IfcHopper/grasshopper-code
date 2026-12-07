@@ -85,7 +85,7 @@ namespace IfcHopper.Components
                 }
             }
 
-            var set = new PropertySet(name.Trim(), PluginBackend.Schema) { Description = description };
+            var set = new PropertySet(name.Trim(), PluginBackend.Schema) { Description = ComponentInputs.NormalizeText(description) };
             for (int i = 0; i < names.Count; i++)
             {
                 try

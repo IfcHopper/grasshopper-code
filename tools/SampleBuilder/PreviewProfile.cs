@@ -76,7 +76,7 @@ namespace SampleBuilder
                 var drawn = counter();
 
                 // Elements without preview bounds, and the first cached failure among them (rethrown by CutBodies.Get).
-                var get = find.GetType().Assembly.GetType("IfcHopper.Components.CutBodies", true).GetMethod("Get");
+                var get = find.GetType().Assembly.GetType("IfcHopper.CutBodies", true).GetMethod("Get");
                 var empty = 0;
                 string firstError = null;
                 foreach (var goo in Canvas.Output(find, "Elements").VolatileData.AllData(true))
@@ -102,7 +102,7 @@ namespace SampleBuilder
 
         private static Func<long> Counter(IGH_DocumentObject plugin)
         {
-            var property = plugin.GetType().Assembly.GetType("IfcHopper.Components.CutBodies", true)
+            var property = plugin.GetType().Assembly.GetType("IfcHopper.CutBodies", true)
                 .GetProperty("Computations", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)
                 ?? throw new InvalidOperationException("CutBodies.Computations is missing.");
             return () => (long)property.GetValue(null);

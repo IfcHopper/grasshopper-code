@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
-using IfcHopper.Components;
 using IfcHopper.Core.Model;
 using Rhino;
 using Rhino.DocObjects;
@@ -111,7 +110,7 @@ namespace IfcHopper.Types
 
         public override bool CastTo<Q>(ref Q target)
         {
-            if (typeof(Q).IsAssignableFrom(typeof(GH_Mesh)))
+            if (typeof(Q) == typeof(GH_Mesh) || typeof(Q) == typeof(IGH_GeometricGoo))
             {
                 var mesh = JoinedMesh(DocumentUnits.Fallback);
                 if (mesh == null) return false;
@@ -154,6 +153,8 @@ namespace IfcHopper.Types
         internal bool BakeGeometry(RhinoDoc doc, ObjectAttributes att, bool asBlock, out Guid obj_guid)
         {
             obj_guid = Guid.Empty;
+            if (Value == null) return false;
+
             var units = DocumentUnits.ForRhino(doc);
             var attributes = att?.Duplicate() ?? doc.CreateDefaultAttributes();
             attributes.Name = Value.Name;

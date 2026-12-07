@@ -45,8 +45,6 @@ namespace SampleBuilder.Samples
             ((IGH_PreviewObject)Canvas.Output(deconstruct, "Openings")).Hidden = true;
             c.BeforeSave.Add(() =>
             {
-                PreviewChecks.OutputsOnly("Object");
-                PreviewChecks.OutputsOnly("Modify Object");
                 CheckWall(wall, deconstruct);
             });
             var deOpening = c.Ifc("Deconstruct Object", Canvas.RightOf(deconstruct, 50), y);

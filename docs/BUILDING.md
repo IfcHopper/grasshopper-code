@@ -9,6 +9,8 @@ powershell -File tools/FetchTestFixtures.ps1
 dotnet test IfcHopper.sln
 ```
 
+The `net8.0` target remains for Rhino 8.20 compatibility. Running its tests requires the .NET 8 runtime, which reached [end of support on November 10, 2026](https://devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support/).
+
 `global.json` selects a stable .NET 10 SDK feature band. Use `dotnet restore IfcHopper.sln --force-evaluate` to refresh package lock files after an intentional dependency change, and include the updated files with that change. CI restores in locked mode and treats warnings as errors.
 
 The plugin and SampleBuilder explicitly reference McNeel's Grasshopper SDK

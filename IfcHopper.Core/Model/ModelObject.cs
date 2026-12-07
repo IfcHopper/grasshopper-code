@@ -62,12 +62,7 @@ namespace IfcHopper.Core.Model
         /// </summary>
         public void MergePropertySets(IEnumerable<PropertySetDefinition> sets)
         {
-            foreach (var set in sets)
-            {
-                var index = PropertySets.FindIndex(s => s.Name == set.Name);
-                if (index >= 0) PropertySets.RemoveAt(index);
-                if (set.Count > 0) PropertySets.Insert(index >= 0 ? index : PropertySets.Count, set);
-            }
+            PropertySetDefinition.MergeByName(PropertySets, sets);
         }
 
         private LazyList<ClassificationReference> _classifications = new LazyList<ClassificationReference>();

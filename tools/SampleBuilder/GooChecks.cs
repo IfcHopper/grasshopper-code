@@ -33,6 +33,33 @@ namespace SampleBuilder
             CheckCopy(plugin, "GeoreferenceGoo", new Georeference("Test CRS") { Eastings = 12 },
                 value => value.Eastings = 34, value => value.CrsName == "Test CRS" && value.Eastings == 12);
 
+            var legacyContext = new GH_LooseChunk("Context");
+            legacyContext.SetString("ContextType", RepresentationContext.ModelType);
+            var contextGoo = (IGH_Goo)Activator.CreateInstance(plugin.GetType("IfcHopper.Types.ContextGoo", true));
+            if (!contextGoo.Read(legacyContext) || !contextGoo.CastTo(out RepresentationContext restoredContext)
+                || restoredContext.Dimension != 3 || restoredContext.Precision != RepresentationContext.DefaultPrecision)
+                throw new InvalidOperationException("Legacy Context data must use the defaults for missing fields.");
+
+            var invalidUnits = new GH_LooseChunk("Units");
+            invalidUnits.SetString("Length", "unknown-unit");
+            var unitsGoo = (IGH_Goo)Activator.CreateInstance(plugin.GetType("IfcHopper.Types.UnitsGoo", true));
+            if (unitsGoo.Read(invalidUnits) || unitsGoo.IsValid)
+                throw new InvalidOperationException("An unknown saved unit must invalidate the Units value.");
+
+            foreach (var name in new[] { "ElementParam", "PlacementParam" })
+            {
+                var type = plugin.GetType("IfcHopper.Types." + name, throwOnError: true);
+                var parameter = (IGH_Param)Activator.CreateInstance(type);
+                var reopened = (IGH_Param)Activator.CreateInstance(type);
+                parameter.CreateAttributes();
+                reopened.CreateAttributes();
+                ((IGH_PreviewObject)parameter).Hidden = true;
+                var archive = new GH_Archive();
+                if (!archive.AppendObject(parameter, "Parameter") || !archive.ExtractObject(reopened, "Parameter")
+                    || !((IGH_PreviewObject)reopened).Hidden)
+                    throw new InvalidOperationException($"{name} must reopen with its preview hidden.");
+            }
+
             var element = Create(plugin, "ElementGoo", new Element("Wall", "IfcWall"));
             var elementArchive = new GH_Archive();
             if (elementArchive.AppendObject(element, "Element") || elementArchive.MessageCount(false, true, true) == 0)
@@ -96,6 +123,20 @@ namespace SampleBuilder
             var element = Create(plugin, "ElementGoo", wall);
             if (!element.CastTo(out GH_Mesh mesh) || mesh.Value.Faces.Count != 1 || element.CastTo(out GH_Plane _))
                 throw new InvalidOperationException("Element must cast to its mesh and reject an unsupported plane cast.");
+            using (mesh.Value)
+                if (element.CastTo(out IGH_Goo genericGoo) && genericGoo is GH_Mesh ||
+                    element.CastTo(out object genericObject) && genericObject is GH_Mesh)
+                    throw new InvalidOperationException("A generic cast must not replace the element with a mesh.");
+
+            var placement = Create(plugin, "PlacementGoo", Rhino.Geometry.Plane.WorldXY);
+            if (!placement.CastTo(out GH_Plane plane) || !plane.Value.IsValid ||
+                placement.CastTo(out IGH_Goo _) || placement.CastTo(out object _))
+                throw new InvalidOperationException("A placement must support plane casts without coercing generic targets.");
+
+            var invalid = (IGH_BakeAwareData)Activator.CreateInstance(element.GetType());
+            if (invalid.BakeGeometry(doc, null, out var invalidId) || invalidId != Guid.Empty)
+                throw new InvalidOperationException("An invalid element must not bake an object.");
+
             var parameterType = plugin.GetType("IfcHopper.Types.ElementParam", throwOnError: true);
             var parameter = (IGH_Param)Activator.CreateInstance(parameterType);
             parameter.CreateAttributes();
@@ -149,7 +190,7 @@ namespace SampleBuilder
                 canvas.Document.SolutionEnd += (sender, args) => solved = true;
                 rhino.ModelUnitSystem = UnitSystem.Millimeters;
                 // Headless Rhino does not raise DocumentPropertiesChanged on this setter.
-                var events = plugin.GetType("IfcHopper.Components.ElementPreviews", throwOnError: true);
+                var events = plugin.GetType("IfcHopper.ElementPreviews", throwOnError: true);
                 events.GetMethod("RefreshUnits", BindingFlags.Static | BindingFlags.NonPublic)
                     .Invoke(null, new object[] { canvas.Document, rhino });
                 // A headless document has no canvas timer. Solve expired objects only,

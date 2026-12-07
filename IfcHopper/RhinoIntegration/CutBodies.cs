@@ -7,7 +7,7 @@ using System.Threading;
 using IfcHopper.Core.Model;
 using Rhino.Geometry;
 
-namespace IfcHopper.Components
+namespace IfcHopper
 {
     /// <summary>
     /// Cut body meshes (<see cref="DocumentOpenings.CutBody"/>) computed once per Core element and document unit scale, and shared

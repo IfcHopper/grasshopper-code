@@ -44,7 +44,7 @@ namespace IfcHopper.Components
                 obj.Name = name.Trim();
             }
             if (ComponentInputs.TryReadChange(this, DA, DescriptionInput, out string description))
-                obj.Description = string.IsNullOrWhiteSpace(description) ? null : description;
+                obj.Description = ComponentInputs.NormalizeText(description);
             return true;
         }
 

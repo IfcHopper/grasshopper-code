@@ -43,29 +43,29 @@ namespace IfcHopper.Components
             DA.GetData(1, ref description);
             DA.GetDataList(4, names);
 
-            if (materials.Count != thicknesses.Count || names.Count > 0 && names.Count != materials.Count)
+            var emptyIndex = materials.FindIndex(m => m?.Value == null);
+            if (emptyIndex >= 0)
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Materials, Thicknesses and Layer Names (when given) need one item per layer.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Materials item {emptyIndex + 1} is empty.");
                 return;
             }
-            if (materials.Any(m => !(m?.Value is Material)))
+            if (materials.Any(m => !(m.Value is Material)))
             {
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Each layer needs a single material, not a material set.");
                 return;
             }
-            if (thicknesses.Any(t => t < 0))
+            var units = DocumentUnits.For(this);
+            if (!MaterialLayerSet.TryCreate(
+                string.IsNullOrWhiteSpace(name) ? null : name.Trim(),
+                ComponentInputs.NormalizeText(description),
+                materials.Select(m => (Material)m.Value).ToList(),
+                thicknesses.Select(units.ToMetres).ToList(), names,
+                out var set, out var error))
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Thicknesses cannot be negative.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, error);
                 return;
             }
 
-            var set = new MaterialLayerSet(string.IsNullOrWhiteSpace(name) ? null : name.Trim()) { Description = string.IsNullOrWhiteSpace(description) ? null : description };
-            set.Layers.AddRange(materials.Select((m, i) => new MaterialLayer
-            {
-                Material = (Material)m.Value,
-                Thickness = DocumentUnits.For(this).ToMetres(thicknesses[i]),
-                Name = names.Count > 0 && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : null,
-            }));
             DA.SetData(0, new MaterialGoo(set));
         }
 

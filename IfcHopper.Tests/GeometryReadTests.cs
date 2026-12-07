@@ -15,19 +15,11 @@ using Xbim.Ifc4x3.ProfileResource;
 using Xbim.Ifc4x3.RepresentationResource;
 using Xbim.IO.Memory;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace IfcHopper.Tests
 {
     public class GeometryReadTests
     {
-        private readonly ITestOutputHelper _output;
-
-        public GeometryReadTests(ITestOutputHelper output)
-        {
-            _output = output;
-        }
-
         [Fact]
         public void Triangulator_HandlesHolesAndConcavePolygons()
         {
@@ -302,7 +294,6 @@ namespace IfcHopper.Tests
             Assert.Equal(new[] { "IfcSphere" }, element.SkippedGeometry);
         }
 
-        private static IEnumerable<Element> AllElements(FacilityPart part) => part.Elements.Concat(part.Parts.SelectMany(AllElements));
 
         internal static Element ReadElement(string path) =>
             Assert.Single(TestModel.FirstStorey(IfcBackend.Reader.Read(path)).Elements);

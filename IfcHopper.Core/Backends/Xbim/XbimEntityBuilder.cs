@@ -61,6 +61,24 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private void Warn(string message) => _warnings[message] = _warnings.TryGetValue(message, out var count) ? count + 1 : 1;
 
+        // Classification associations exclude objects already related. Material and type associations
+        // retain their caller's established append behavior.
+        private void FinishRelationships<TKey, TItem, TRelation>(Dictionary<TKey, List<TItem>> pending,
+            Func<TRelation, TKey> getKey, Action<TRelation, TKey, List<TItem>> initialize,
+            Action<TRelation, List<TItem>> append) where TKey : class where TRelation : class, IPersistEntity
+        {
+            if (!pending.Values.Any(items => items.Count > 0)) return;
+
+            var existing = _ifc.Instances.OfType<TRelation>().ToLookup(getKey);
+            foreach (var pair in pending.Where(pair => pair.Value.Count > 0))
+            {
+                var relation = existing[pair.Key].FirstOrDefault();
+                if (relation == null) New<TRelation>(created => initialize(created, pair.Key, pair.Value));
+                else append(relation, pair.Value);
+                pair.Value.Clear();
+            }
+        }
+
         private string SchemaName => _schema.Name();
 
         /// <summary>New entity of the class named like the interface (IIfcWall: IfcWall) in this schema.</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using IfcHopper.Core.Geometry;
 
 namespace IfcHopper.Core.Model
 {
@@ -108,7 +109,7 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Finds the unit with the given factor to SI, or null when IfcHopper has no such unit.</summary>
         public static UnitDefinition FromFactor(UnitKind kind, double toSi) =>
-            Of(kind).FirstOrDefault(u => Math.Abs(u.ToSi - toSi) <= 1e-9 * Math.Max(u.ToSi, toSi));
+            Of(kind).FirstOrDefault(u => Tolerance.NearlyEqual(u.ToSi, toSi, Math.Max(u.ToSi, toSi)));
 
         private static string Normalize(string text) => new string(text.Where(c => !char.IsWhiteSpace(c) && c != '_').ToArray()).ToLowerInvariant();
     }

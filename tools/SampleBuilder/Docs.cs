@@ -16,9 +16,18 @@ namespace SampleBuilder
     /// </summary>
     internal static class Docs
     {
-        /// <summary>Writes the pages into <paramref name="docsDir"/> and the icons into <paramref name="iconDir"/> (served at <paramref name="iconUrl"/>).</summary>
-        public static int Write(string docsDir, string iconDir, string iconUrl)
+        /// <summary>Regenerates the component pages and icons in the documentation site.</summary>
+        public static int Write(string site)
         {
+            if (!File.Exists(Path.Combine(site, "docusaurus.config.js")))
+            {
+                Console.Error.WriteLine("The --docs path must contain docusaurus.config.js.");
+                return 2;
+            }
+
+            var docsDir = Path.Combine(site, "docs", "components");
+            var iconDir = Path.Combine(site, "static", "img", "components");
+            const string iconUrl = "/img/components";
             var proxies = Instances.ComponentServer.ObjectProxies.Where(p => p.Desc.Category == "IfcHopper" && !p.Obsolete).ToList();
             foreach (var dir in new[] { docsDir, iconDir }) if (Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.CreateDirectory(docsDir);

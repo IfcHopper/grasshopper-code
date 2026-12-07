@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Linq.Expressions;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -119,11 +122,24 @@ namespace IfcHopper.Core.Backends.Xbim
             if (description != null) entity.Description = description;
         }
 
+        private static readonly ConcurrentDictionary<Assembly, Dictionary<string, Type>> SchemaValueTypes =
+            new ConcurrentDictionary<Assembly, Dictionary<string, Type>>();
+        private static readonly ConcurrentDictionary<Type, (Type Underlying, Func<object, object> Construct)> ValueConstructors =
+            new ConcurrentDictionary<Type, (Type, Func<object, object>)>();
+        private static readonly ConcurrentDictionary<(Type Type, string Name), PropertyInfo> WriteProperties =
+            new ConcurrentDictionary<(Type, string), PropertyInfo>();
+        private static readonly ConcurrentDictionary<Type, MethodInfo> AddMethods = new ConcurrentDictionary<Type, MethodInfo>();
+        private static readonly ConcurrentDictionary<Type, Dictionary<string, object>> EnumValues =
+            new ConcurrentDictionary<Type, Dictionary<string, object>>();
+
         /// <summary>Simple value types of this schema by name, e.g. "IfcLabel".</summary>
         private static Dictionary<string, Type> ValueTypes(IModel ifc) =>
-            ifc.Metadata.Types().First().Type.Assembly.GetTypes()
+            SchemaValueTypes.GetOrAdd(ifc.Metadata.Types().First().Type.Assembly, assembly => assembly.GetTypes()
                 .Where(t => t.IsValueType && typeof(IExpressValueType).IsAssignableFrom(t))
-                .GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First());
+                .GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First()));
+
+        private static PropertyInfo WriteProperty(object entity, string name) =>
+            WriteProperties.GetOrAdd((entity.GetType(), name), key => key.Type.GetProperty(key.Name));
 
         /// <summary>
         /// A value of this schema's struct for <paramref name="valueType"/>; types the schema lacks are written as their base type
@@ -140,7 +156,18 @@ namespace IfcHopper.Core.Backends.Xbim
                 type = _valueTypes[fallback];
             }
 
-            var underlying = ((IExpressValueType)Activator.CreateInstance(type)).UnderlyingSystemType;
+            var (underlying, construct) = ValueConstructors.GetOrAdd(type, valueTypeClass =>
+            {
+                var storage = ((IExpressValueType)Activator.CreateInstance(valueTypeClass)).UnderlyingSystemType;
+                var ctor = valueTypeClass.GetConstructor(new[] { storage });
+                if (ctor == null) return (storage, null);
+
+                // Repeated value writes avoid ConstructorInfo.Invoke and its per-value argument array.
+                var argument = Expression.Parameter(typeof(object));
+                var create = Expression.New(ctor, Expression.Convert(argument, storage));
+                return (storage, Expression.Lambda<Func<object, object>>(Expression.Convert(create, typeof(object)), argument).Compile());
+            });
+            if (construct == null) throw new NotSupportedException($"{type.Name} values cannot be written.");
             var target = Nullable.GetUnderlyingType(underlying) ?? underlying;
             object converted;
             if (target == typeof(string)) converted = Property.ValueText(value);
@@ -154,9 +181,7 @@ namespace IfcHopper.Core.Backends.Xbim
             }
             else converted = Convert.ChangeType(value, target, CultureInfo.InvariantCulture);
 
-            var constructor = type.GetConstructors().FirstOrDefault(c => c.GetParameters().Length == 1 && c.GetParameters()[0].ParameterType == underlying)
-                ?? throw new NotSupportedException($"{type.Name} values cannot be written.");
-            return constructor.Invoke(new[] { converted });
+            return construct(converted);
         }
 
         private static ValueKind KindOf(object value) =>
@@ -175,12 +200,13 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Sets a value attribute of the entity's own class, which takes this schema's value structs.</summary>
-        private static void SetValue(object entity, string property, object value) => entity.GetType().GetProperty(property).SetValue(entity, value);
+        private static void SetValue(object entity, string property, object value) => WriteProperty(entity, property).SetValue(entity, value);
 
         private static void AddValue(object entity, string property, object value)
         {
-            var list = entity.GetType().GetProperty(property).GetValue(entity);
-            list.GetType().GetMethods().First(m => m.Name == "Add" && m.GetParameters().Length == 1).Invoke(list, new[] { value });
+            var list = WriteProperty(entity, property).GetValue(entity);
+            var add = AddMethods.GetOrAdd(list.GetType(), type => type.GetMethods().First(m => m.Name == "Add" && m.GetParameters().Length == 1));
+            add.Invoke(list, new[] { value });
         }
 
         internal IIfcPhysicalQuantity NewQuantity(Quantity quantity)

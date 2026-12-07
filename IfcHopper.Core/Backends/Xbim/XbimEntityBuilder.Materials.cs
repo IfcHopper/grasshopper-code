@@ -67,17 +67,32 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Materials written by this builder, to compare their property sets when reusing them.</summary>
+        private ILookup<string, IIfcMaterial> _existingMaterials;
+        private readonly Dictionary<(string Name, bool Missing), List<IIfcMaterial>> _newMaterialsByName =
+            new Dictionary<(string, bool), List<IIfcMaterial>>();
+
+        private static (string Name, bool Missing) MaterialNameKey(string name) => (name, name == null);
         private readonly Dictionary<IIfcMaterial, Material> _newMaterials = new Dictionary<IIfcMaterial, Material>();
 
         /// <summary>
         /// An existing material with the same name, description, category, colour and property sets; materials already in the file are
         /// reused only when neither has property sets.
         /// </summary>
-        private IIfcMaterial SameMaterial(Material material) =>
-            _ifc.Instances.OfType<IIfcMaterial>().FirstOrDefault(e => (string)e.Name == material.Name &&
-                (_schema == IfcSchema.Ifc2x3 || (string)e.Description == material.Description && (string)e.Category == material.Category) &&
+        private IIfcMaterial SameMaterial(Material material)
+        {
+            if (_existingMaterials == null)
+                _existingMaterials = _ifc.Instances.OfType<IIfcMaterial>()
+                    .Where(entity => !_newMaterials.ContainsKey(entity)).ToLookup(entity => (string)entity.Name);
+            var candidates = _existingMaterials[material.Name];
+            if (_newMaterialsByName.TryGetValue(MaterialNameKey(material.Name), out var created))
+                candidates = candidates.Concat(created);
+            return candidates.FirstOrDefault(e => (_schema == IfcSchema.Ifc2x3 || (string)e.Description == material.Description && (string)e.Category == material.Category) &&
                 Equals(XbimMaterials.ColourOf(e), material.Colour) &&
                 (_newMaterials.TryGetValue(e, out var written) ? material.SamePropertySets(written.PropertySets) : material.PropertySets.Count == 0 && !e.HasProperties.Any()));
+        }
+
+        // A rename during an in-place edit may change an existing material's lookup key.
+        internal void MaterialRenamed() => _existingMaterials = null;
 
         private IIfcMaterialSelect NewMaterial(MaterialDefinition definition)
         {
@@ -87,7 +102,14 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (entity is IIfcMaterialDefinition withProperties) AddMaterialProperties(withProperties, definition.PropertySets);
                 else if (entity != null) Warn("Property sets of material lists are not saved.");
             }
-            if (entity is IIfcMaterial material && definition is Material written) _newMaterials[material] = written;
+            if (entity is IIfcMaterial material && definition is Material written)
+            {
+                _newMaterials[material] = written;
+                var key = MaterialNameKey(material.Name);
+                if (!_newMaterialsByName.TryGetValue(key, out var created))
+                    _newMaterialsByName[key] = created = new List<IIfcMaterial>();
+                created.Add(material);
+            }
             return entity;
         }
 
@@ -179,21 +201,15 @@ namespace IfcHopper.Core.Backends.Xbim
             });
 
         /// <summary>Relates the written objects and types to their materials: added to the material's relationship in a file being edited, else a new one.</summary>
-        internal void FinishMaterials()
-        {
-            foreach (var pair in _materialOccurrences.Where(p => p.Value.Count > 0))
-            {
-                var rel = _ifc.Instances.OfType<IIfcRelAssociatesMaterial>().FirstOrDefault(r => r.RelatingMaterial == pair.Key);
-                if (rel != null) rel.RelatedObjects.AddRange(pair.Value);
-                else
-                    New<IIfcRelAssociatesMaterial>(r =>
-                    {
-                        SetRelation(r, (IIfcRoot)pair.Value[0], "material");
-                        r.RelatingMaterial = pair.Key;
-                        r.RelatedObjects.AddRange(pair.Value);
-                    });
-                pair.Value.Clear();
-            }
-        }
+        internal void FinishMaterials() =>
+            FinishRelationships<IIfcMaterialSelect, IIfcDefinitionSelect, IIfcRelAssociatesMaterial>(_materialOccurrences,
+                r => r.RelatingMaterial,
+                (relation, key, items) =>
+                {
+                    SetRelation(relation, (IIfcRoot)items[0], "material");
+                    relation.RelatingMaterial = key;
+                    relation.RelatedObjects.AddRange(items);
+                },
+                (relation, items) => relation.RelatedObjects.AddRange(items));
     }
 }

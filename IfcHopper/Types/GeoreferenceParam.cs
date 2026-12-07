@@ -8,7 +8,7 @@ namespace IfcHopper.Types
     public class GeoreferenceParam : IfcPersistentParam<GeoreferenceGoo>
     {
         public GeoreferenceParam()
-          : base("Georeference", "Geo", "IfcHopper georeference.", GH_Exposure.secondary)
+          : base("Georeference", "Geo", "IfcHopper georeference. Connect a value from the Georeference component, then internalise it to save it on this parameter.", GH_Exposure.secondary)
         {
         }
 

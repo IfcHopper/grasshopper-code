@@ -8,7 +8,7 @@ namespace IfcHopper.Types
     public class UnitsParam : IfcPersistentParam<UnitsGoo>
     {
         public UnitsParam()
-          : base("Units", "U", "IfcHopper project units.", GH_Exposure.secondary)
+          : base("Units", "U", "IfcHopper project units. Connect a value from the Units component, then internalise it to save it on this parameter.", GH_Exposure.secondary)
         {
         }
 
