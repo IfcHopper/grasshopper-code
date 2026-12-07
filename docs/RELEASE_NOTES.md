@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- Fix elements that their openings remove entirely, such as wall pieces modelled in window holes, being shown, baked and output by **Deconstruct Object** uncut, with a false "Some openings could not be subtracted" warning. Such meshes are now left out.
+
 ## 1.0.0-beta.4
 
 - Fix overlapping component borders in Grasshopper when using compact parameter controls. [PR #34](https://github.com/IfcHopper/grasshopper-code/pull/34)
