@@ -10,7 +10,7 @@ namespace SampleBuilder
     /// <summary>
     /// Builds the sample definitions with Rhino 8 or 9 running inside this process (Rhino.Inside): Grasshopper runs headless and loads IfcHopper
     /// from its build output, each sample is built in code, solved (errors and warnings are reported) and saved as .gh.
-    /// Usage: SampleBuilder [--list] [sample number or name filter ...]
+    /// Usage: SampleBuilder [--configuration Debug|Release] [--list] [sample number or name filter ...]
     /// </summary>
     internal static class Program
     {

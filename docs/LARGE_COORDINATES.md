@@ -44,7 +44,7 @@ From the repository root, with licensed Rhino 8 installed:
 
 ```powershell
 dotnet build IfcHopper/IfcHopper.csproj
-dotnet run --project tools/SampleBuilder -- --check-large-coordinates
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-large-coordinates
 ```
 
 The generator creates synthetic IFC files and wired Grasshopper definitions in ignored `artifacts/large-coordinate-checks/`. They contain a 4 m long, 20 mm thick, 3 m high wall at easting 500,000 m and northing 5,000,000 m. Cases cover nested survey placements with small local vertices, survey coordinates stored directly in vertices, IFC2X3/IFC4/IFC4X3_ADD2, and metre/millimetre files and Rhino documents. Open a generated `.gh` in a matching-unit Rhino document to inspect the wall and the Read IFC warning.

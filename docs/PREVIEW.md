@@ -21,8 +21,8 @@ Beta.3 deliberately changes the earlier beta behavior: automatic IFC-coloured pr
 
 ```powershell
 dotnet build IfcHopper/IfcHopper.csproj
-dotnet run --project tools/SampleBuilder -- --check-custom-preview
-dotnet run --project tools/SampleBuilder -- 6 7 8 11
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-custom-preview
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- 6 7 8 11
 ```
 
 The headless Rhino check instantiates native Custom Preview components and inspects their public display items: colour-free geometry, the requested shader colour/transparency, direct IFC material conversion and deconstructed Colour workflows. It covers unstyled objects, assigned/type-inherited materials, explicit surface colours, repeated solves, unchanged source styles and baked IFC mesh colours. It validates native preview inputs rather than captured viewport pixels. Interactive display modes, minimum Rhino 8.20 and macOS remain unverified.

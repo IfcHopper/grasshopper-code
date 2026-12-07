@@ -54,7 +54,7 @@ Sample 08 checks that Object and Modify Object draw only their outputs, preserve
 
 Sample 11 hides its construction volumes and opening previews so they do not cover the cut wall. Enable their Preview switches to inspect them. Building sample 11 also checks Object and Modify Object preview drawing, hidden/disabled visibility and clipping bounds, and the cut wall volume through Deconstruct Object and the object mesh cast. These checks require Rhino; the Core test suite does not exercise viewport drawing.
 
-To validate an extracted Release ZIP, set `IFCHOPPER_PLUGIN_DIR` to the absolute path of its `IfcHopper` folder before running SampleBuilder. The default remains the current Debug build. The module identity check also applies to the supplied package.
+The builder loads the Debug build by default; add `--configuration Release` (for example `dotnet run --project tools/SampleBuilder -f net8.0-windows -- --configuration Release`) to validate the Release build. To validate an extracted Release ZIP, set `IFCHOPPER_PLUGIN_DIR` to the absolute path of its `IfcHopper/net8.0` (Rhino 8) or `IfcHopper/net10.0` (Rhino 9) folder before running SampleBuilder; it takes precedence over `--configuration`. The builder prints the plugin path it loaded. The module identity check also applies to the supplied package.
 
 ### Rhino 9 host checks
 
