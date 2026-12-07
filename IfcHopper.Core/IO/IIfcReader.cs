@@ -23,8 +23,12 @@ namespace IfcHopper.Core.IO
         /// <summary>Explains source-file features that prevent translating every product safely in place.</summary>
         /// <param name="model">Model whose source is inspected; authored models need no source validation.</param>
         /// <returns>Empty when supported, otherwise actionable limitations. No objects or geometry are converted or changed.</returns>
-        /// <remarks>Backends must opt into source translation; this prevents silently moving only the mapped portion of a file.</remarks>
-        IReadOnlyList<string> GetTranslationLimitations(IfcHopperModel model) => model.Project.Source == null
-            ? System.Array.Empty<string>() : new[] { "This backend has not implemented whole-model translation validation." };
+        /// <remarks>
+        /// Backends must opt into source translation; this prevents silently moving only the mapped portion of a file.
+        /// Every backend implements this member: .NET Framework 4.8, which the plugin also targets, does not support
+        /// default interface implementations. A backend without whole-model validation returns a limitation whenever
+        /// the project has a source.
+        /// </remarks>
+        IReadOnlyList<string> GetTranslationLimitations(IfcHopperModel model);
     }
 }

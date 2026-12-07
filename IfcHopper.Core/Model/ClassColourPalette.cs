@@ -25,8 +25,9 @@ namespace IfcHopper.Core.Model
             {
                 var name = classes[i]?.Trim() == "*" ? "*" : CanonicalClass(classes[i]);
                 if (colours[i] == null) throw new ArgumentException($"Override Colour {i + 1} for {name} is empty. Supply a colour or remove the pair.");
-                if (!_overrides.TryAdd(name, colours[i]))
+                if (_overrides.ContainsKey(name))
                     throw new ArgumentException($"Override Class {i + 1} repeats {name}. Give each class only once, ignoring case.");
+                _overrides.Add(name, colours[i]);
             }
         }
 
@@ -41,7 +42,8 @@ namespace IfcHopper.Core.Model
             if (_overrides.TryGetValue("*", out var fallback)) return fallback;
             // A fixed digest avoids Random/string.GetHashCode process seeds and unbounded per-class
             // state. Restrict channels to a readable midrange; hash collisions are possible.
-            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant()));
+            byte[] hash;
+            using (var sha = SHA256.Create()) hash = sha.ComputeHash(Encoding.UTF8.GetBytes(name.ToUpperInvariant()));
             return new Colour((64 + hash[0] % 160) / 255.0, (64 + hash[1] % 160) / 255.0, (64 + hash[2] % 160) / 255.0);
         }
 

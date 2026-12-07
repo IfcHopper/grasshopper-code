@@ -1,14 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- GH1: Rhino 8.20+ uses .NET 8; Rhino 9 uses .NET 10. Shared 8.20 API baseline. -->
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <!-- GH1: Rhino 8.20+ uses .NET 8; Rhino 9 uses .NET 10. Shared 8.20 API baseline.
+         net48: Rhino 8 on Windows switched to .NET Framework (SetDotNetRuntime), e.g. for Tekla Live Link (#37). -->
+    <TargetFrameworks>net8.0;net10.0;net48</TargetFrameworks>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <TargetExt>.gha</TargetExt>
     <NoWarn>NU1701;NETSDK1086</NoWarn>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Required for Bitmap resources in .resx on .NET (uses System.Resources.Extensions) -->
     <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- Keep the language level of the net8.0 build so every target compiles the same source. -->
+    <LangVersion>12.0</LangVersion>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -24,8 +30,15 @@
   <ItemGroup>
     <!-- McNeel's last published 8.20 SDK is labelled -rc; pin it to enforce the 8.20 API baseline. -->
     <PackageReference Include="Grasshopper" Version="8.20.25147.11001-rc" ExcludeAssets="runtime" />
-    <PackageReference Include="System.Drawing.Common" Version="10.0.12" />
-    <PackageReference Include="System.Resources.Extensions" Version="10.0.12" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.12" Condition="'$(TargetFramework)' != 'net48'" />
+    <PackageReference Include="System.Resources.Extensions" Version="10.0.12" Condition="'$(TargetFramework)' != 'net48'" />
+    <!--
+      Rhino 8 bundles 7.0.0 for .NET Framework. Resources request version 4.0.0.0, so every load goes through the
+      assembly resolvers, which search plugin folders by name; shipping the same version gives them a Framework build
+      whose only dependency (System.Memory 4.0.1.2) binds exactly to Rhino's copy. Version 10 would add System.Memory
+      4.0.5.0, Nrbf, Reflection.Metadata and Immutable, which then compete with Rhino's copies.
+    -->
+    <PackageReference Include="System.Resources.Extensions" Version="7.0.0" Condition="'$(TargetFramework)' == 'net48'" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,8 +51,33 @@
   </ItemGroup>
 
   <!-- Reference WinForms/System.Drawing for both Windows and macOS -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net48'">
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
   </ItemGroup>
+
+  <!-- .NET Framework provides WinForms/System.Drawing as framework assemblies. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <!--
+    In .NET Framework mode all plugins share one AppDomain, and Rhino.exe.config has no binding redirects. A reference
+    to the exact version of a library in Rhino's System folder binds to Rhino's copy; any other version goes to the
+    assembly resolvers, which could load IfcHopper's copy beside Rhino's and break type identity (seen as a failing
+    XbimServices type initializer, depending on load order). The net48 build therefore ships none of these libraries
+    Rhino 8 provides, and RhinoFrameworkAssemblies binds every requested version to Rhino's copy.
+    System.Resources.Extensions is the exception: see its package reference above.
+    Keep this list in sync with RhinoFrameworkAssemblies.Names.
+  -->
+  <PropertyGroup>
+    <RhinoProvidedFrameworkAssemblies>Microsoft.Bcl.AsyncInterfaces;System.Buffers;System.Collections.Immutable;System.Memory;System.Numerics.Vectors;System.Reflection.Metadata;System.Runtime.CompilerServices.Unsafe;System.Threading.Tasks.Extensions</RhinoProvidedFrameworkAssemblies>
+  </PropertyGroup>
+
+  <Target Name="ExcludeRhinoProvidedFrameworkAssemblies" AfterTargets="ResolveAssemblyReferences" Condition="'$(TargetFramework)' == 'net48'">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="$([System.String]::Copy(';$(RhinoProvidedFrameworkAssemblies);').Contains(';%(Filename);'))" />
+    </ItemGroup>
+  </Target>
 
 </Project>

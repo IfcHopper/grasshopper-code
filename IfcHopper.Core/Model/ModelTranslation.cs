@@ -26,7 +26,7 @@ namespace IfcHopper.Core.Model
         public static IfcHopperModel Move(IfcHopperModel model, double x, double y, bool keepMapLocation = true)
         {
             if (model?.Project == null) throw new ArgumentNullException(nameof(model), "A model with a project is required.");
-            if (!double.IsFinite(x) || !double.IsFinite(y)) throw new ArgumentException("X and Y must be finite metre offsets.");
+            if (!IsFinite(x) || !IsFinite(y)) throw new ArgumentException("X and Y must be finite metre offsets.");
             var limitations = IfcBackend.Reader.GetTranslationLimitations(model);
             if (limitations.Count > 0) throw new NotSupportedException(string.Join(" ", limitations));
             var geo = model.Project.Georeference;
@@ -34,8 +34,8 @@ namespace IfcHopper.Core.Model
             if (keepMapLocation && geo != null)
             {
                 var norm = Math.Sqrt(geo.XAxisAbscissa * geo.XAxisAbscissa + geo.XAxisOrdinate * geo.XAxisOrdinate);
-                if (!double.IsFinite(norm) || norm == 0 || !double.IsFinite(geo.Scale) || geo.Scale <= 0
-                    || !double.IsFinite(geo.Eastings) || !double.IsFinite(geo.Northings))
+                if (!IsFinite(norm) || norm == 0 || !IsFinite(geo.Scale) || geo.Scale <= 0
+                    || !IsFinite(geo.Eastings) || !IsFinite(geo.Northings))
                     throw new ArgumentException("The map conversion needs finite offsets, a nonzero X axis and a positive finite scale.");
                 // IFC map = offset + scale * rotation * model. For model' = model + d,
                 // offset' = offset - scale * rotation * d. Height is unaffected by XY translation.
@@ -49,7 +49,7 @@ namespace IfcHopper.Core.Model
                     OrthogonalHeight = geo.OrthogonalHeight, XAxisAbscissa = geo.XAxisAbscissa,
                     XAxisOrdinate = geo.XAxisOrdinate, Scale = geo.Scale,
                 };
-                if (!double.IsFinite(adjusted.Eastings) || !double.IsFinite(adjusted.Northings))
+                if (!IsFinite(adjusted.Eastings) || !IsFinite(adjusted.Northings))
                     throw new ArgumentException("The translated map conversion overflows. Use smaller offsets.");
             }
             var copies = new Dictionary<ModelObject, ModelObject>();
@@ -68,7 +68,7 @@ namespace IfcHopper.Core.Model
                     var original = node.Placement;
                     if (original != null)
                     {
-                        if (!double.IsFinite(original.Origin[0] + x) || !double.IsFinite(original.Origin[1] + y))
+                        if (!IsFinite(original.Origin[0] + x) || !IsFinite(original.Origin[1] + y))
                             throw new ArgumentException($"The translated placement of '{node.Name}' overflows. Use smaller offsets.");
                         copy.Placement = new Placement(new[] { original.Origin[0] + x, original.Origin[1] + y, original.Origin[2] }, original.XAxis, original.ZAxis);
                     }
@@ -102,5 +102,8 @@ namespace IfcHopper.Core.Model
             result.Materials.AddRange(model.Materials);
             return result;
         }
+
+        // Equivalent to double.IsFinite, which .NET Framework 4.8 lacks.
+        private static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
     }
 }

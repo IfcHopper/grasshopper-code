@@ -46,17 +46,21 @@ the manifest explicitly preserves the plugin's `GH_AssemblyInfo.Id` for discover
 ## Compatibility and release checks
 
 The GH1 plugin targets Rhino 8.20+ on .NET 8 or .NET 10, depending on the host
-runtime, and Rhino 9 on .NET 10. Current Rhino 8 versions default to .NET 10.
+runtime, and Rhino 9 on .NET 10. Current Rhino 8 versions default to .NET 10. On
+Windows, a net48 build serves Rhino 8 in .NET Framework mode (e.g. for Tekla Live Link).
 Beta.3 is published on Yak with explicit `rh8_20-any` and `rh9_0-any`
 distributions containing the same validated multi-target payload. Its published
 bytes are immutable; use a higher version for subsequent package changes.
-Both builds retain the pinned Grasshopper 8.20 SDK API baseline. ZIP and Yak
-payloads contain separate net8.0/ and net10.0/ folders with their dependencies;
+All builds retain the pinned Grasshopper 8.20 SDK API baseline. ZIP and Yak
+payloads contain separate net8.0/, net10.0/ and net48/ folders with their dependencies;
 the manifest, notices and installation instructions stay at the package root.
-Rhino selects the appropriate framework folder. The shared SDK baseline means
+Rhino selects the appropriate framework folder. net48/ deliberately omits the
+libraries Rhino 8 provides in .NET Framework mode; see
+[.NET Framework mode](../../docs/BUILDING.md#net-framework-mode-rhino-8-on-windows).
+The shared SDK baseline means
 Yak still infers rh8_20-any. Use the Rhino 9 Yak CLI for multi-target inspection.
 
-For manual installation, preserve both framework folders under IfcHopper.
+For manual installation, preserve all framework folders under IfcHopper.
 When validating an extracted archive through SampleBuilder, select the matching
 framework subfolder with IFCHOPPER_PLUGIN_DIR. Do not load both builds in one session.
 Windows/macOS remains the intended platform scope; see the release notes for
