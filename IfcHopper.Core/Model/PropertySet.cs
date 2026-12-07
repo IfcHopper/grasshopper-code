@@ -378,13 +378,17 @@ namespace IfcHopper.Core.Model
                     case ValueKind.Boolean: return ToBool(value) ?? throw new FormatException();
                     case ValueKind.Logical: return ToBool(value);
                     case ValueKind.Integer: return value is string s ? long.Parse(s.Trim(), CultureInfo.InvariantCulture) : System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
-                    case ValueKind.Real: return value is string t ? double.Parse(t.Trim(), CultureInfo.InvariantCulture) : System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                    // NumberStyles.Float, not the overload's default Float | AllowThousands: that would silently read a
+                    // decimal comma ("1,5", usual in many locales) as a thousands separator, i.e. 15.
+                    case ValueKind.Real: return value is string t ? double.Parse(t.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture) : System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
                     default: return value is string text ? text : Property.ValueText(value);
                 }
             }
             catch (Exception e) when (e is FormatException || e is InvalidCastException || e is OverflowException)
             {
-                throw new ArgumentException($"'{Property.ValueText(value)}' is not a valid {type} value for '{name}'.");
+                var hint = value is string comma && comma.Contains(",") && (kind == ValueKind.Real || kind == ValueKind.Integer)
+                    ? " Use a point as the decimal separator and no thousands separators." : "";
+                throw new ArgumentException($"'{Property.ValueText(value)}' is not a valid {type} value for '{name}'.{hint}");
             }
         }
 

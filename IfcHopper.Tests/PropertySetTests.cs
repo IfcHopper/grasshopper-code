@@ -72,6 +72,24 @@ namespace IfcHopper.Tests
             Assert.DoesNotContain(warnings, w => w.Contains("IsExternal"));
         }
 
+        [Theory]
+        [InlineData("1,5")]
+        [InlineData("1,000")]
+        [InlineData("0,2")]
+        public void Add_RejectsDecimalCommasInsteadOfReadingThemAsThousands(string text)
+        {
+            // Regression: "1,5" was accepted as 15 (double.Parse defaults to AllowThousands).
+            var set = new PropertySet("Pset_WallCommon");
+            var error = Assert.Throws<ArgumentException>(() => set.Add("Custom length", text, "IfcPositiveLengthMeasure"));
+            Assert.Contains("decimal separator", error.Message);
+            Assert.Throws<ArgumentException>(() => set.Add("ThermalTransmittance", text));
+            Assert.Throws<ArgumentException>(() => set.Add("Custom count", text, "IfcInteger"));
+            Assert.Empty(set.Properties);
+
+            Assert.Equal(1.5, set.Add("Custom length", "1.5", "IfcPositiveLengthMeasure").Value);
+            Assert.Equal(1500.0, set.Add("Custom real", "1.5e3", "IfcReal").Value);
+        }
+
         [Fact]
         public void QuantityKinds_ComeFromTheTemplateOrTheCaller()
         {
