@@ -53,7 +53,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         private static IReadOnlyList<string> WriteInPlace(MemoryModel source, IfcHopperModel model, string path, ICollection<string> remarks)
         {
-            var sourcePath = XbimDocumentCache.PathOf(source) ?? throw new InvalidOperationException("The source file of this model is no longer known; read it again.");
+            var sourcePath = XbimDocumentCache.UnchangedPathOf(source);
             using (var ifc = MemoryModel.OpenRead(sourcePath))
             {
                 var editor = new XbimInPlaceEditor(ifc, model.Author, model.Organization);

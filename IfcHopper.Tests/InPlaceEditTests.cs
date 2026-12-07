@@ -196,5 +196,59 @@ namespace IfcHopper.Tests
             Assert.False(read.RebuildsReadObjects);
         }
 
+        /// <summary>
+        /// In-place edits map read entities to a fresh copy of the source by entity label (#48). A source rewritten after
+        /// the read has other labels, so the write must fail before anything is written instead of editing the wrong entities.
+        /// </summary>
+        [Fact]
+        public void SourceChangedSinceRead_IsRejected()
+        {
+            var source = WriteSource();
+            var (project, site) = EditSite(IfcBackend.Reader.Read(source));
+            site.Name = "Renamed";
+
+            var other = new Project("Other project");
+            other.Sites.Add(new Site("Other site"));
+            IfcBackend.Writer.Write(new IfcHopperModel(other), source);
+            var rewritten = File.ReadAllBytes(source);
+            var path = TestFiles.NewPath();
+
+            var error = Assert.Throws<InvalidOperationException>(() => IfcBackend.Writer.Write(new IfcHopperModel(project), path));
+            Assert.Contains("changed since it was read", error.Message);
+            Assert.False(File.Exists(path));
+            Assert.Equal(rewritten, File.ReadAllBytes(source));
+        }
+
+        /// <summary>
+        /// Writing an edited model onto its own source replaces the file; a second write of the same model must not apply
+        /// the edits again onto the already edited file, and a fresh read can be written again.
+        /// </summary>
+        [Fact]
+        public void WritingOntoItsOwnSource_IsStable()
+        {
+            var source = WriteSource();
+            var (project, site) = EditSite(IfcBackend.Reader.Read(source));
+            site.Name = "Renamed";
+            site.Facilities.RemoveAt(1);
+
+            IfcBackend.Writer.Write(new IfcHopperModel(project), source);
+            var written = File.ReadAllBytes(source);
+            var reread = IfcBackend.Reader.Read(source).Project.Sites[0];
+            Assert.Equal("Renamed", reread.Name);
+            Assert.Equal(new[] { "Building" }, reread.Facilities.Select(f => f.Name));
+
+            Assert.Throws<InvalidOperationException>(() => IfcBackend.Writer.Write(new IfcHopperModel(project), source));
+            Assert.Equal(written, File.ReadAllBytes(source));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(source), "*.tmp"));
+
+            var (again, againSite) = EditSite(IfcBackend.Reader.Read(source));
+            againSite.Description = "Edited twice";
+            IfcBackend.Writer.Write(new IfcHopperModel(again), source);
+            var final = IfcBackend.Reader.Read(source).Project.Sites[0];
+            Assert.Equal("Renamed", final.Name);
+            Assert.Equal("Edited twice", final.Description);
+            Assert.Equal(new[] { "Building" }, final.Facilities.Select(f => f.Name));
+        }
+
     }
 }
