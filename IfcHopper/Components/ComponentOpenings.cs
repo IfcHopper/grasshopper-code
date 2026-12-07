@@ -12,7 +12,7 @@ namespace IfcHopper.Components
         public const string Name = "Openings";
         public const string NickName = "Op";
         public const string Description = "Openings and recesses voiding the object (Opening component, IfcRelVoidsElement). Its geometry stays uncut in the file.";
-        public const string ModifyDescription = "Openings voiding the object. Connected: replaces the list (empty removes all openings). Unconnected: unchanged.";
+        public const string ModifyDescription = "Openings voiding the object. Connected: replaces the list (empty removes all openings). Unconnected: unchanged. An empty or invalid item is an error and nothing is replaced.";
 
         /// <summary>The openings at <paramref name="index"/>; other elements are skipped with a warning.</summary>
         public static List<Opening> Read(GH_Component component, IGH_DataAccess DA, int index)

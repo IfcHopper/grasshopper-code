@@ -43,6 +43,8 @@ namespace IfcHopper.Components
             FacilityGoo goo = null;
             if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
 
+            if (!ChildListsValid(DA, 4, 5, 6, 7)) return;
+
             var facility = (Facility)goo.Value.Copy();
             if (!ApplyCommon(DA, facility)) return;
             ApplyType(DA, 3, facility);

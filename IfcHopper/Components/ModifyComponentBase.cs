@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Types;
 using IfcHopper.Core.Model;
 using IfcHopper.Types;
 
@@ -13,7 +14,8 @@ namespace IfcHopper.Components
     /// </summary>
     public abstract class ModifyComponentBase : CollapsibleComponent
     {
-        protected const string ChildListNote = " Connected: replaces the list; objects left out are deleted on write. Unconnected: unchanged.";
+        protected const string ChildListNote = " Connected: replaces the list; objects left out are deleted on write. Unconnected: unchanged."
+            + " An empty or invalid item is an error and nothing is replaced.";
 
         protected ModifyComponentBase(string name, string nickname, string description, string subCategory)
           : base(name, nickname, description, ComponentCategory.Tab, subCategory)
@@ -59,7 +61,40 @@ namespace IfcHopper.Components
             if (placement != null) obj.Placement = placement;
         }
 
-        /// <summary>Replaces <paramref name="target"/> (e.g. a typed view of the children) with the input list when the input is connected.</summary>
+        /// <summary>
+        /// Whether every connected child-list input at <paramref name="indices"/> holds only valid items; otherwise adds an error naming
+        /// the input and the items and returns false. Call before editing and output nothing when it fails: children left out of a
+        /// replaced list are deleted with everything under them on write back, so silently skipping one empty or invalid item (e.g. a
+        /// failed upstream object) would delete that object from the file. Items that failed to convert to the parameter type count
+        /// as invalid (Grasshopper reports them as errors on the parameter).
+        /// </summary>
+        protected bool ChildListsValid(IGH_DataAccess DA, params int[] indices)
+        {
+            var valid = true;
+            foreach (var index in indices)
+            {
+                var input = Params.Input[index];
+                if (input.SourceCount == 0) continue;
+                var items = new List<IGH_Goo>();
+                DA.GetDataList(index, items);
+                var bad = items.Select((item, i) => item == null || !item.IsValid ? i : -1).Where(i => i >= 0).ToList();
+                var notConverted = input.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count > 0;
+                if (bad.Count == 0 && !notConverted) continue;
+
+                valid = false;
+                var what = bad.Count == 0 ? "some items could not be converted"
+                    : bad.Count == 1 ? $"item {bad[0]} is empty or invalid"
+                    : $"items {string.Join(", ", bad.Take(10))}{(bad.Count > 10 ? ", …" : "")} are empty or invalid";
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error,
+                    $"{input.Name}: {what}. The children were not replaced, so nothing is deleted on write; remove the empty items or fix the component that produced them.");
+            }
+            return valid;
+        }
+
+        /// <summary>
+        /// Replaces <paramref name="target"/> (e.g. a typed view of the children) with the input list when the input is connected.
+        /// Check the input with <see cref="ChildListsValid"/> first: this method assumes every item is valid.
+        /// </summary>
         protected bool ReplaceList<TModel>(IGH_DataAccess DA, int index, IList<TModel> target) where TModel : class
         {
             if (Params.Input[index].SourceCount == 0) return false;
