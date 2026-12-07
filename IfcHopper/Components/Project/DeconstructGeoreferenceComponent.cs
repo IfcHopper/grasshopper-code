@@ -39,7 +39,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             GeoreferenceGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var georeference = goo.Value;
             DA.SetData(0, georeference.CrsName);

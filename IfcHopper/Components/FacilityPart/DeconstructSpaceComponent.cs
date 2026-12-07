@@ -36,7 +36,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             SpaceGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var space = goo.Value;
             SetCommonOutputs(DA, space);

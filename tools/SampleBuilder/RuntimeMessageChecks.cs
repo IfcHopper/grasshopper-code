@@ -39,6 +39,8 @@ namespace SampleBuilder
                 }
 
                 CheckNullChildItems(canvas);
+                CheckUnitsPerItem(canvas);
+                CheckInternalisedInputs(canvas);
 
                 // A path is published before writing. It must not downgrade a failed file operation.
                 var model = canvas.Ifc("Model", 0, 0);
@@ -119,6 +121,65 @@ namespace SampleBuilder
                 if (!ok)
                     throw new InvalidOperationException($"Null child items, pass {pass}: outputs={outputs.Count}, errors={string.Join("; ", errors)}.");
             }
+        }
+
+        /// <summary>
+        /// Units must decide validity per iteration (#45): Length = [mm, xx, m] outputs units for items 0 and 2, an empty
+        /// item 1 and one message for 'xx'. The error becomes a warning because other items succeeded (partial failure, #20).
+        /// </summary>
+        private static void CheckUnitsPerItem(Canvas canvas)
+        {
+            var units = (GH_Component)canvas.Ifc("Units", 0, 600);
+            Canvas.Set(units, "Length", "mm", "xx", "m");
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+
+            var items = Canvas.Output(units).VolatileData.AllData(false).ToList();
+            var lengths = items.Select(g => g != null && g.IsValid ? (g.ScriptVariable() as IfcHopper.Core.Model.Units)?.Length?.Symbol : null).ToList();
+            var messages = units.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Concat(units.RuntimeMessages(GH_RuntimeMessageLevel.Error)).ToList();
+            bool ok = lengths.Count == 3 && lengths[0] == "mm" && lengths[1] == null && lengths[2] == "m"
+                && messages.Count == 1 && messages[0].Contains("'xx'");
+            if (!ok)
+                throw new InvalidOperationException($"Units per item: lengths=[{string.Join(", ", lengths)}], messages={string.Join("; ", messages)}.");
+        }
+
+        /// <summary>
+        /// Internalised data counts as supplied on modify inputs (#50): internalised geometry on Modify Object replaces the body,
+        /// and an internalised context on Modify Project replaces the context list.
+        /// </summary>
+        private static void CheckInternalisedInputs(Canvas canvas)
+        {
+            var unit = new Rhino.Geometry.Interval(0, 1);
+            var big = new Rhino.Geometry.Interval(0, 3);
+            var element = canvas.Ifc("Object", 0, 800);
+            Canvas.Set(element, "Geometry", new Rhino.Geometry.Box(Rhino.Geometry.Plane.WorldXY, unit, unit, unit).ToBrep());
+            var modify = (GH_Component)canvas.Ifc("Modify Object", 300, 800);
+            canvas.Wire(element, modify, "Object");
+            Canvas.Set(modify, "Geometry", new Rhino.Geometry.Box(Rhino.Geometry.Plane.WorldXY, big, big, big).ToBrep());
+
+            var project = canvas.Ifc("Project", 0, 1000);
+            var context = canvas.Ifc("Context", 0, 1000);
+            Canvas.Set(context, "Identifiers", "Axis");
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+            var contextGoo = Canvas.Output(context).VolatileData.AllData(true).Single();
+            var modifyProject = (GH_Component)canvas.Ifc("Modify Project", 300, 1000);
+            canvas.Wire(project, modifyProject, "Project");
+            Canvas.Set(modifyProject, "Contexts", contextGoo);
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+
+            double Extent(IGH_DocumentObject obj)
+            {
+                var edited = (IfcHopper.Core.Model.Element)Canvas.Output(obj).VolatileData.AllData(true).Single().ScriptVariable();
+                var x = edited.Geometry.SelectMany(g => g.Vertices).Select(v => v[0]).ToList();
+                return x.Max() - x.Min();
+            }
+            double original = Extent(element), replaced = Extent(modify);
+            if (Math.Abs(replaced - 3 * original) > 1e-6 * replaced)
+                throw new InvalidOperationException($"Internalised geometry on Modify Object was ignored: extent {replaced} instead of {3 * original}.");
+
+            var contexts = ((IfcHopper.Core.Model.Project)Canvas.Output(modifyProject).VolatileData.AllData(true).Single().ScriptVariable()).Contexts;
+            if (contexts.Count != 1 || contexts[0].SubContexts.Select(s => s.Identifier).SingleOrDefault() != "Axis")
+                throw new InvalidOperationException($"Internalised contexts on Modify Project were ignored: {contexts.Count} contexts, " +
+                    string.Join(", ", contexts.SelectMany(c => c.SubContexts).Select(s => s.Identifier)) + ".");
         }
 
         private static void Check(GH_Component component, int pass, string scenario)

@@ -32,7 +32,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             UnitsGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             DA.SetData(0, goo.Value.Length.Symbol);
             DA.SetData(1, goo.Value.Area.Symbol);

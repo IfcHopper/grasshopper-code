@@ -35,7 +35,7 @@ namespace IfcHopper.Components
         {
             ModelGoo model = null;
             var items = new List<IGH_Goo>();
-            if (!DA.GetData(0, ref model) || !model.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref model)) return;
             DA.GetDataList(1, items);
 
             var edits = new List<ModelObject>();

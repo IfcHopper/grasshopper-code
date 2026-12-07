@@ -39,7 +39,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             ElementTypeGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var type = goo.Value;
             SetCommonOutputs(DA, type);

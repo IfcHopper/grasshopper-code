@@ -17,8 +17,12 @@ How an IfcHopper release is made. What each release contains is in the [Release 
    dotnet build IfcHopper.sln -c Release
    powershell -File tools/FetchTestFixtures.ps1
    dotnet test IfcHopper.sln -c Release --no-build
-   dotnet run --project tools/SampleBuilder        # regenerates and solves the samples
+   # Regenerate and solve the samples against the Release build, in Rhino 8 and in Rhino 9:
+   dotnet run --project tools/SampleBuilder -f net8.0-windows -- --configuration Release
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-runtime-messages
    ```
+
+   The [CI workflow](../.github/workflows/ci.yml) runs the build, the fixture fetch and the Core tests on every pull request and push to `main`, and compiles SampleBuilder and IconRenderer; it has no Rhino, so the SampleBuilder runs stay manual. SampleBuilder prints the path of the plugin it loaded; confirm it is `IfcHopper/bin/Release/<framework>`. Without `--configuration Release` it loads the Debug build, which may be stale. After packaging (step 4), repeat the checks against the extracted ZIP by setting `IFCHOPPER_PLUGIN_DIR` to its `IfcHopper/net8.0` (Rhino 8) or `IfcHopper/net10.0` (Rhino 9) folder; see [samples](../samples/README.md#regenerating).
 
    Commit intentional regenerated sample changes. External fixtures come only from the pinned public buildingSMART specification-models repository; never require private manual-testing models. Record skipped tests; do not describe them as passed. For blocked template downloads, use the [offline build procedure](BUILDING.md) and record source/version. Check a fresh build cache as well as an incremental build.
 3. **Prepare docs and notes** using the workflow below, including changed parameter icons/visibility, samples downloads, highlights, installation, compatibility/migrations, known issues and bug reporting. Validate the docs build before release; publish in coordination with the release.
@@ -34,7 +38,7 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
 - `docs/components/` and `static/img/components/` are **generated** from the plugin; never edit them by hand:
 
   ```sh
-  dotnet run --project tools/SampleBuilder -- --docs ../grasshopper-documentation
+  dotnet run --project tools/SampleBuilder -f net8.0-windows -- --docs ../grasshopper-documentation
   ```
 
 - The other pages (introduction, getting started, how it works, samples) are written by hand.

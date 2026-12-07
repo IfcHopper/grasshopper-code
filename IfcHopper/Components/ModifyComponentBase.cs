@@ -10,7 +10,8 @@ namespace IfcHopper.Components
     /// <summary>
     /// Base for modify components: they output an edited copy that keeps the GlobalId and source of the input object.
     /// Unconnected inputs keep the original value. A connected child list replaces the children; children left out are
-    /// deleted when the model is written back to its source file.
+    /// deleted when the model is written back to its source file. "Connected" includes internalised data: see
+    /// <see cref="ComponentInputs.IsSupplied"/>.
     /// </summary>
     public abstract class ModifyComponentBase : CollapsibleComponent
     {
@@ -74,7 +75,7 @@ namespace IfcHopper.Components
             foreach (var index in indices)
             {
                 var input = Params.Input[index];
-                if (input.SourceCount == 0) continue;
+                if (!ComponentInputs.IsSupplied(input)) continue;
                 var items = new List<IGH_Goo>();
                 DA.GetDataList(index, items);
                 var bad = items.Select((item, i) => item == null || !item.IsValid ? i : -1).Where(i => i >= 0).ToList();
@@ -97,7 +98,7 @@ namespace IfcHopper.Components
         /// </summary>
         protected bool ReplaceList<TModel>(IGH_DataAccess DA, int index, IList<TModel> target) where TModel : class
         {
-            if (Params.Input[index].SourceCount == 0) return false;
+            if (!ComponentInputs.IsSupplied(Params.Input[index])) return false;
             var items = new List<IfcHopperGoo<TModel>>();
             DA.GetDataList(index, items);
             target.Clear();

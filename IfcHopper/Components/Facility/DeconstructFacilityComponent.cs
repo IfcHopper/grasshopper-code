@@ -40,7 +40,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             FacilityGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var facility = goo.Value;
             SetCommonOutputs(DA, facility);

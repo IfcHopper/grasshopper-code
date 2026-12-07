@@ -39,7 +39,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             ProjectGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             if (!ChildListsValid(DA, 3, 4, 5)) return;
 
@@ -49,9 +49,9 @@ namespace IfcHopper.Components
             ReplaceList(DA, 4, project.Facilities);
             ReplaceList(DA, 5, project.Contexts);
             UnitsGoo units = null;
-            if (DA.GetData(6, ref units) && units.IsValid) project.Units = units.Value;
+            if (ComponentInputs.TryGetValid(DA, 6, ref units)) project.Units = units.Value;
             GeoreferenceGoo georeference = null;
-            if (DA.GetData(7, ref georeference) && georeference.IsValid) project.Georeference = georeference.Value;
+            if (ComponentInputs.TryGetValid(DA, 7, ref georeference)) project.Georeference = georeference.Value;
             ComponentPropertySets.Apply(this, DA, 8, project);
             ComponentClassifications.Apply(this, DA, project);
 

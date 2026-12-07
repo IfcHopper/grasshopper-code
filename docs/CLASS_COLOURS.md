@@ -37,8 +37,8 @@ Sample **17 Class colours** demonstrates two walls and a slab with automatic col
 ```powershell
 dotnet build IfcHopper.sln
 dotnet test IfcHopper.sln
-dotnet run --project tools/SampleBuilder -- --check-class-colours
-dotnet run --project tools/SampleBuilder -- 17
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-class-colours
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- 17
 ```
 
 The Rhino checks cover paths, empty branches, null/unsupported positions, repeated solves, object reordering, partial overrides, wildcard fallback precedence, transparency, spatial/type objects, invalid override messages and unchanged source data. The sample checks native Custom Preview display items and shader data, not captured viewport pixels. Minimum Rhino 8.20, macOS and interactive display modes remain unverified.

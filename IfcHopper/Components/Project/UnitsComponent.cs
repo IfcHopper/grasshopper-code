@@ -40,12 +40,15 @@ namespace IfcHopper.Components
             DA.GetData(2, ref volume);
             DA.GetData(3, ref angle);
 
+            // Decide per iteration (#45): RuntimeMessages accumulates over the whole solve, so checking it
+            // would let one bad list item suppress every later item and break item correspondence.
             var units = new Units();
-            units.Length = string.IsNullOrWhiteSpace(length) ? DocumentLength(this) : Parse(UnitKind.Length, length);
-            units.Area = Parse(UnitKind.Area, area) ?? units.Area;
-            units.Volume = Parse(UnitKind.Volume, volume) ?? units.Volume;
-            units.Angle = Parse(UnitKind.Angle, angle) ?? units.Angle;
-            if (RuntimeMessages(GH_RuntimeMessageLevel.Error).Count > 0) return;
+            bool valid = true;
+            units.Length = string.IsNullOrWhiteSpace(length) ? DocumentLength(this) : Parse(UnitKind.Length, length, ref valid);
+            units.Area = Parse(UnitKind.Area, area, ref valid) ?? units.Area;
+            units.Volume = Parse(UnitKind.Volume, volume, ref valid) ?? units.Volume;
+            units.Angle = Parse(UnitKind.Angle, angle, ref valid) ?? units.Angle;
+            if (!valid) return;
 
             DA.SetData(0, new UnitsGoo(units));
         }
@@ -59,12 +62,15 @@ namespace IfcHopper.Components
             return new Units().Length;
         }
 
-        private UnitDefinition Parse(UnitKind kind, string text)
+        /// <summary>Parses <paramref name="text"/>; null for blank text. An unknown unit adds an error and clears <paramref name="valid"/>.</summary>
+        private UnitDefinition Parse(UnitKind kind, string text, ref bool valid)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             var unit = Units.Find(kind, text);
-            if (unit == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Unknown {kind.ToString().ToLowerInvariant()} unit '{text}'. Use one of: {Values(kind)}.");
-            return unit;
+            if (unit != null) return unit;
+            valid = false;
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Unknown {kind.ToString().ToLowerInvariant()} unit '{text}'. Use one of: {Values(kind)}.");
+            return null;
         }
 
         private static string Values(UnitKind kind) => string.Join(", ", Units.Of(kind).Select(u => u.Symbol));

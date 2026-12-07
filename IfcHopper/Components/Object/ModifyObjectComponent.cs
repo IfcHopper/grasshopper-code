@@ -54,7 +54,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             ElementGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             if (!ChildListsValid(DA, 6, 7)) return;
 
@@ -64,21 +64,21 @@ namespace IfcHopper.Components
 
             var oldPlacement = element.Placement;
             ApplyPlacement(DA, 12, element);
-            if (Params.Input[4].SourceCount > 0) element.ReplaceGeometry(ComponentGeometry.Read(this, DA, 4));
+            if (ComponentInputs.IsSupplied(Params.Input[4])) element.ReplaceGeometry(ComponentGeometry.Read(this, DA, 4));
             else if (oldPlacement != null && element.Placement != oldPlacement) element.MoveGeometry(oldPlacement, element.Placement);
 
             var colour = ComponentGeometry.ReadColour(DA, 5);
             if (colour != null) element.SetColour(colour);
             ElementTypeGoo type = null;
-            if (DA.GetData(11, ref type) && type != null && type.IsValid)
+            if (ComponentInputs.TryGetValid(DA, 11, ref type))
             {
                 if (element.TypeTransform != null) element.PlaceType(type.Value, element.TypeTransform);
                 else element.AssignType(type.Value);
             }
             // An instance keeps the geometry of its old type as its own.
-            else if (Params.Input[11].SourceCount > 0) element.AssignType(null);
+            else if (ComponentInputs.IsSupplied(Params.Input[11])) element.AssignType(null);
             ReplaceList(DA, 6, element.Parts);
-            if (Params.Input[7].SourceCount > 0)
+            if (ComponentInputs.IsSupplied(Params.Input[7]))
             {
                 element.Openings.Clear();
                 element.Openings.AddRange(ComponentOpenings.Read(this, DA, 7));

@@ -11,10 +11,15 @@ using Rhino.Geometry;
 
 namespace IfcHopper.Types
 {
-    /// <summary>Element wrapper that previews and bakes its body geometry (loaded from the file on first draw).</summary>
+    /// <summary>
+    /// Element wrapper that previews and bakes its body geometry. The cut meshes are shared by all wrappers of the element
+    /// (<see cref="CutBodies"/>); element parameters prepare them at the end of a solve, so drawing does not compute them.
+    /// </summary>
     public class ElementGoo : IfcHopperGoo<Element>, IGH_PreviewData, IGH_BakeAwareData
     {
+        /// <summary>This wrapper's view of the shared cut meshes of the element and its parts, for <see cref="_metresPerUnit"/>.</summary>
         private Mesh[] _meshes;
+        private double _metresPerUnit;
 
         public ElementGoo() { }
 
@@ -31,18 +36,23 @@ namespace IfcHopper.Types
         /// <summary>Display colour of each mesh: its own style, else the material colour of its element; null when neither is styled.</summary>
         private Colour[] _colours;
 
+        /// <summary>Computes the shared cut meshes now (during a solve), so that drawing finds them ready.</summary>
+        internal void PrepareMeshes() => _ = Meshes;
+
         /// <summary>
         /// Body meshes of the element and of its parts (recursively) with their openings subtracted, in document units; empty when there is
-        /// none or it cannot be read.
+        /// none or it cannot be read. Shared with other wrappers through <see cref="CutBodies"/>: never change them.
         /// </summary>
         private Mesh[] Meshes
         {
             get
             {
-                if (_meshes != null) return _meshes;
+                var scale = DocumentUnits.MetresPerUnit();
+                if (_meshes != null && _metresPerUnit == scale) return _meshes;
+                _metresPerUnit = scale;
                 try
                 {
-                    var body = Value == null ? new List<(Mesh Mesh, Colour Colour)>() : WithParts(Value).SelectMany(e => DocumentOpenings.CutBody(e, out _)).ToList();
+                    var body = Value == null ? new List<(Mesh Mesh, Colour Colour)>() : WithParts(Value).SelectMany(e => CutBodies.Get(e).Body).ToList();
                     _colours = body.Select(b => b.Colour).ToArray();
                     _meshes = body.Select(b => b.Mesh).ToArray();
                     // Display meshes are colour-free; IFC styles remain data until a user

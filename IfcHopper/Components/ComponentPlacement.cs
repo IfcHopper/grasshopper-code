@@ -20,7 +20,7 @@ namespace IfcHopper.Components
         public static Placement Read(IGH_DataAccess DA, int index)
         {
             PlacementGoo goo = null;
-            return DA.GetData(index, ref goo) && goo != null && goo.IsValid ? DocumentUnits.ToPlacement(goo.Value) : null;
+            return ComponentInputs.TryGetValid(DA, index, ref goo) ? DocumentUnits.ToPlacement(goo.Value) : null;
         }
     }
 }

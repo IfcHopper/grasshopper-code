@@ -53,7 +53,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         private static IReadOnlyList<string> WriteInPlace(MemoryModel source, IfcHopperModel model, string path, ICollection<string> remarks)
         {
-            var sourcePath = XbimDocumentCache.PathOf(source) ?? throw new InvalidOperationException("The source file of this model is no longer known; read it again.");
+            var sourcePath = XbimDocumentCache.UnchangedPathOf(source);
             using (var ifc = MemoryModel.OpenRead(sourcePath))
             {
                 var editor = new XbimInPlaceEditor(ifc, model.Author, model.Organization);
@@ -73,21 +73,34 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        /// <summary>Saves through a temporary file so a failed write never leaves a truncated file, e.g. when overwriting the source.</summary>
+        /// <summary>
+        /// Saves through a temporary file so a failed write never leaves a truncated file, e.g. when overwriting the source.
+        /// On failure the destination is unchanged and the temporary file is deleted (#54).
+        /// </summary>
         private static void Save(MemoryModel ifc, string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = path + ".tmp";
-            using (var stream = File.Create(temp))
-                ifc.SaveAsStep21(stream);
+            try
+            {
+                using (var stream = File.Create(temp))
+                    ifc.SaveAsStep21(stream);
 #if NETFRAMEWORK
-            // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
-            // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
-            if (File.Exists(path)) File.Replace(temp, path, null);
-            else File.Move(temp, path);
+                // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
+                // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
 #else
-            File.Move(temp, path, true);
+                File.Move(temp, path, true);
 #endif
+            }
+            finally
+            {
+                // Present only when saving or replacing failed; never hide the original exception.
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         private static IReadOnlyList<string> WriteNew(IfcHopperModel model, string path, IfcSchema schema)
@@ -337,9 +350,11 @@ namespace IfcHopper.Core.Backends.Xbim
 
             /// <summary>
             /// Sets PredefinedType and ObjectType. A predefined type the entity does not have in this schema is written as USERDEFINED
-            /// (where the entity has a PredefinedType) with the value as ObjectType.
+            /// (where the entity has a PredefinedType) with the value as ObjectType, with a warning. Entities without a PredefinedType
+            /// in this schema (e.g. IFC2X3 walls) keep the type in ObjectType, where <see cref="XbimModelLoader"/> reads it.
             /// </summary>
-            private void SetPredefinedType(IIfcObject entity, TypedModelObject source, string ifcClass)
+            /// <remarks>Sets values only: the in-place editor clears both attributes before calling this on an existing entity.</remarks>
+            internal void SetPredefinedType(IIfcObject entity, TypedModelObject source, string ifcClass)
             {
                 if (source.PredefinedType != null && source.PredefinedType != TypedModelObject.UserDefined && !SetEnum(entity, "PredefinedType", source.PredefinedType))
                 {
@@ -594,7 +609,8 @@ namespace IfcHopper.Core.Backends.Xbim
             /// Sets PredefinedType (mandatory on most type classes, so NOTDEFINED when not set) and ElementType, which holds the user defined
             /// type. A predefined type the class does not have in this schema is written as USERDEFINED with the value as ElementType.
             /// </summary>
-            private void SetTypePredefinedType(IIfcTypeProduct entity, ElementType source, string className)
+            /// <remarks>Sets values only: the in-place editor clears ElementType before calling this on an existing entity.</remarks>
+            internal void SetTypePredefinedType(IIfcTypeProduct entity, TypedModelObject source, string className)
             {
                 var userDefined = source.ObjectType;
                 if (source.PredefinedType != null && source.PredefinedType != TypedModelObject.UserDefined && !SetEnum(entity, "PredefinedType", source.PredefinedType))

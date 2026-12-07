@@ -124,7 +124,7 @@ Object and Modify Object preview their output geometry, with openings subtracted
 
 The [IFC 4.3 ADD2 specification](https://standards.buildingsmart.org/IFC/DEV/IFC4_3/HTML/content/introduction.html) by buildingSMART is the source of truth for entity, type, attribute and property set definitions.
 
-The property and quantity set templates (Annex A) are embedded unchanged in `IfcHopper.Core`. They are owned by buildingSMART, not stored in this repository. The build downloads the [archive from buildingSMART/Standards-builds](https://raw.githubusercontent.com/buildingSMART/Standards-builds/41f3439ef11c77e7e159859a9e7c655b256f3a68/IFC/DEV/IFC4_3/HTML/annex-a-psd.zip) into an ignored `obj/` archive and extracts it under `IfcHopper.Core/obj/annex-a-psd/<revision>/`.
+The property and quantity set templates (Annex A) are embedded unchanged in `IfcHopper.Core`. They are owned by buildingSMART, not stored in this repository. The build downloads the [archive from buildingSMART/Standards-builds](https://raw.githubusercontent.com/buildingSMART/Standards-builds/41f3439ef11c77e7e159859a9e7c655b256f3a68/IFC/DEV/IFC4_3/HTML/annex-a-psd.zip) into an ignored `obj/` archive and extracts it under `IfcHopper.Core/obj/annex-a-psd/<revision>/<target framework>/` (one folder per framework, because the framework builds run in parallel).
 
 - Revision: `41f3439ef11c77e7e159859a9e7c655b256f3a68`.
 - SHA-256: `22B6B5428FEF492F874252F08ABC077357D353143E1C4E53B877234E564FFEC7`.

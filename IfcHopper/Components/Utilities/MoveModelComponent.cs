@@ -30,7 +30,7 @@ namespace IfcHopper.Components
             ModelGoo goo = null;
             double x = 0, y = 0;
             bool keep = true;
-            if (!DA.GetData(0, ref goo) || goo == null || !goo.IsValid
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)
                 || !DA.GetData(1, ref x) || !DA.GetData(2, ref y) || !DA.GetData(3, ref keep)) return;
             try
             {

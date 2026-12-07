@@ -69,7 +69,7 @@ namespace IfcHopper.Components
             if (globalId == null) return;
             project.GlobalId = globalId;
             GeoreferenceGoo georeference = null;
-            if (DA.GetData(6, ref georeference) && georeference.IsValid) project.Georeference = georeference.Value;
+            if (ComponentInputs.TryGetValid(DA, 6, ref georeference)) project.Georeference = georeference.Value;
             ComponentPropertySets.Apply(this, DA, 7, project);
             ComponentClassifications.Apply(this, DA, project);
             DA.SetData(0, new ProjectGoo(project));

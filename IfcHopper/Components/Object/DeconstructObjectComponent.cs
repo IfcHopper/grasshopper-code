@@ -46,15 +46,18 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             ElementGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             var element = goo.Value;
             SetCommonOutputs(DA, element);
             DA.SetData(3, element.IfcClass);
             DA.SetData(4, element.HasPredefinedType ? TypeOf(element) : element.ObjectType);
-            var body = DocumentOpenings.CutBody(element, out var failed);
-            if (failed) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Some openings could not be subtracted; those meshes are uncut.");
-            DA.SetDataList(5, body.Select(b => b.Mesh));
+            // Shared with previews of the same element and reused across solves (#55); output copies, so downstream
+            // components cannot change the cached meshes.
+            var cut = CutBodies.Get(element);
+            var body = cut.Body;
+            if (cut.Failed) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Some openings could not be subtracted; those meshes are uncut.");
+            DA.SetDataList(5, body.Select(b => b.Mesh.DuplicateMesh()));
             DA.SetDataList(6, body.Select(b => b.Colour == null ? null : new GH_Colour(DocumentGeometry.ToColor(b.Colour))));
             DA.SetDataList(7, element.Parts.Select(p => new ElementGoo(p)));
             DA.SetDataList(8, element.Openings.Select(o => new ElementGoo(o)));

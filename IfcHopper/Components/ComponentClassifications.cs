@@ -28,7 +28,7 @@ namespace IfcHopper.Components
         public static void Apply(GH_Component component, IGH_DataAccess DA, ModelObject obj)
         {
             var index = component.Params.IndexOfInputParam(Name);
-            if (index < 0 || component.Params.Input[index].SourceCount == 0) return;
+            if (index < 0 || !ComponentInputs.IsSupplied(component.Params.Input[index])) return;
             var references = new List<ClassificationGoo>();
             DA.GetDataList(index, references);
             obj.MergeClassifications(references.Where(r => r != null && r.IsValid).Select(r => r.Value));

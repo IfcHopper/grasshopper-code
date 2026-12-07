@@ -32,7 +32,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             ModelGoo model = null;
-            if (!DA.GetData(0, ref model) || !model.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref model)) return;
 
             DA.SetData(0, new ProjectGoo(model.Value.Project));
             DA.SetData(1, model.Value.Author);

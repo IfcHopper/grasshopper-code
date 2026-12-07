@@ -105,7 +105,7 @@ teaching samples are explicitly expanded so all steps remain easy to discover.
 With the Debug plugin built and licensed Rhino available, run:
 
 ```powershell
-dotnet run --project tools/SampleBuilder -- --check-inputs
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs
 ```
 
 The host checks exercise actual arrow clicks and menus, heights, input/output visibility,

@@ -52,7 +52,7 @@ namespace IfcHopper.Components
         {
             string tag = null;
             if (DA.GetData(index, ref tag)) setTag(string.IsNullOrWhiteSpace(tag) ? null : tag.Trim());
-            else if (component.Params.Input[index].SourceCount > 0) setTag(null);
+            else if (ComponentInputs.IsSupplied(component.Params.Input[index])) setTag(null);
 
             var names = new List<string>();
             var values = new List<IGH_Goo>();

@@ -23,10 +23,16 @@ namespace SampleBuilder
         {
             var root = FindRepositoryRoot();
             var output = Path.Combine(root, "samples");
+            args = TakeConfiguration(args, out var configuration);
             // IfcHopper is loaded as a package from its build output, like the matching Rhino launch profile of the plugin.
-            // A caller can validate an extracted distribution instead of development output.
+            // --configuration selects the build (Debug by default, Release before a release); IFCHOPPER_PLUGIN_DIR
+            // validates an extracted distribution instead and takes precedence.
             var pluginDirectory = Environment.GetEnvironmentVariable("IFCHOPPER_PLUGIN_DIR")
-                ?? Path.Combine(root, "IfcHopper", "bin", "Debug", Program.PluginFramework);
+                ?? Path.Combine(root, "IfcHopper", "bin", configuration, Program.PluginFramework);
+            // The module check below only proves that the loaded GHA is this file, not that it is current;
+            // print it so a run shows which build it validated.
+            Console.WriteLine($"IfcHopper plugin: {Path.GetFullPath(Path.Combine(pluginDirectory, "IfcHopper.gha"))}"
+                + $" ({File.GetLastWriteTime(Path.Combine(pluginDirectory, "IfcHopper.gha")):yyyy-MM-dd HH:mm:ss})");
             Environment.SetEnvironmentVariable("RHINO_PACKAGE_DIRS", pluginDirectory);
             // Bind this assembly before Rhino discovers installed packages with the same identity.
             // The module check below still rejects any session that registers a different build.
@@ -73,6 +79,21 @@ namespace SampleBuilder
                 {
                     RuntimeMessageChecks.Run();
                     return 0;
+                }
+
+                if (args.Contains("--check-cut-bodies"))
+                {
+                    CutBodyChecks.Run();
+                    return 0;
+                }
+
+                var profile = Array.IndexOf(args, "--profile");
+                if (profile >= 0)
+                {
+                    var mode = Array.IndexOf(args, "--mode");
+                    if (profile + 1 >= args.Length) throw new ArgumentException("--profile needs an IFC path or synthetic:N.");
+                    return PreviewProfile.Run(args[profile + 1], mode >= 0 && mode + 1 < args.Length ? args[mode + 1] : "solve",
+                        Path.Combine(root, "artifacts", "profile"));
                 }
 
                 if (args.Contains("--check-inputs"))
@@ -138,6 +159,22 @@ namespace SampleBuilder
                 Console.WriteLine(failed == 0 ? $"Built {selected.Count} samples in {output}." : $"{failed} of {selected.Count} samples failed.");
                 return failed == 0 ? 0 : 1;
             }
+        }
+
+        /// <summary>
+        /// Removes <c>--configuration &lt;Debug|Release&gt;</c> from <paramref name="args"/> so its value is not read as a sample filter.
+        /// </summary>
+        private static string[] TakeConfiguration(string[] args, out string configuration)
+        {
+            configuration = "Debug";
+            var index = Array.IndexOf(args, "--configuration");
+            if (index < 0) return args;
+            if (index + 1 >= args.Length || args[index + 1].StartsWith("--"))
+                throw new ArgumentException("--configuration needs a value: Debug or Release.");
+            configuration = args[index + 1];
+            if (configuration != "Debug" && configuration != "Release")
+                throw new ArgumentException($"Unknown configuration '{configuration}'; use Debug or Release.");
+            return args.Where((_, i) => i != index && i != index + 1).ToArray();
         }
 
         /// <summary>Builds, solves and saves a sample; false when a component reports an error or an unexpected warning.</summary>
@@ -254,7 +291,7 @@ namespace SampleBuilder
             }
         }
 
-        private static RhinoDoc RhinoDocument()
+        internal static RhinoDoc RhinoDocument()
         {
             if (_rhinoDoc == null)
             {

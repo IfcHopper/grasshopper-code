@@ -41,7 +41,7 @@ namespace IfcHopper.Components
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             FacilityGoo goo = null;
-            if (!DA.GetData(0, ref goo) || !goo.IsValid) return;
+            if (!ComponentInputs.TryGetValid(DA, 0, ref goo)) return;
 
             if (!ChildListsValid(DA, 4, 5, 6, 7)) return;
 
@@ -50,7 +50,7 @@ namespace IfcHopper.Components
             ApplyType(DA, 3, facility);
 
             if (facility is Building building) ReplaceList(DA, 4, building.Storeys);
-            else if (Params.Input[4].SourceCount > 0)
+            else if (ComponentInputs.IsSupplied(Params.Input[4]))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{facility.IfcClass} has no storeys; Storeys is ignored.");
 
             if (ReplaceList(DA, 5, facility.Parts))
