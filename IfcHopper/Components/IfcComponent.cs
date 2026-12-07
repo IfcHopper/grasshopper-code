@@ -8,7 +8,11 @@ namespace IfcHopper.Components
     {
         /// <summary>Creates an IFC component with the supplied Grasshopper identity and category.</summary>
         protected IfcComponent(string name, string nickname, string description, string category, string subcategory)
-            : base(name, nickname, description, category, subcategory) { }
+            : base(name, nickname, description, category, subcategory)
+        {
+            // Turning the component preview on prepares its element outputs, not the next redraw (#55).
+            ObjectChanged += ElementPreviews.OnObjectChanged;
+        }
 
         /// <summary>Whether this solve produced a usable result; side-effect components must also verify their operation succeeded.</summary>
         protected virtual bool HasSuccessfulResults =>

@@ -17,6 +17,9 @@ namespace IfcHopper.Types
         public ElementParam()
           : base("Element", "E", "IfcHopper element. Standard Grasshopper preview; use Custom Preview with geometry and Colour or Material to apply styles explicitly.", ComponentCategory.Tab, ComponentCategory.Params, GH_ParamAccess.item)
         {
+            // Self-subscription: the handler lives exactly as long as this parameter.
+            ObjectChanged += ElementPreviews.OnObjectChanged;
+            ElementPreviews.WatchUnits();
         }
 
         public override GH_Exposure Exposure => GH_Exposure.secondary;
@@ -39,6 +42,12 @@ namespace IfcHopper.Types
         public override void PostProcessData()
         {
             base.PostProcessData();
+            PrepareMeshes();
+        }
+
+        /// <summary>Computes the shared cut meshes of the elements now when this parameter's preview is visible; see <see cref="CutBodies"/>.</summary>
+        internal void PrepareMeshes()
+        {
             if (Hidden || Locked) return;
             if (Attributes?.GetTopLevel?.DocObject is GH_Component owner && owner != (object)this && (owner.Hidden || owner.Locked)) return;
             foreach (var goo in m_data.AllData(true))

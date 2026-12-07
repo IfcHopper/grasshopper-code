@@ -60,21 +60,41 @@ namespace SampleBuilder
                 if (Math.Abs(volume - expected) > 1e-6)
                     throw new InvalidOperationException($"Cut bodies: cut wall volume {volume} m3, expected {expected} m3.");
 
-                // A new unit scale rebuilds the entries, in the new units: the wall, and the opening its Openings output prepares.
+                // A unit change prepares the visible previews in the new units when it happens, not on the next redraw:
+                // the wall and its opening (shown by the Opening component and Deconstruct Object). The listener walks the
+                // documents of Grasshopper's document server, so register this test document there.
+                var previews = new[] { hole, wall, first, second, (IGH_DocumentObject)deconstruct };
+                // Headless Rhino does not raise DocumentPropertiesChanged for a unit change (interactive Rhino 8 raises it
+                // synchronously from the setter), so that part is reported as skipped when the event does not come.
+                var unitEvents = 0;
+                EventHandler<DocumentEventArgs> probe = (sender, e) => unitEvents++;
+                RhinoDoc.DocumentPropertiesChanged += probe;
+                Grasshopper.Instances.DocumentServer.AddDocument(canvas.Document);
+                string unitResult;
                 try
                 {
+                    var beforeUnits = counter();
                     rhinoDoc.ModelUnitSystem = UnitSystem.Millimeters;
+                    if (unitEvents > 0 && counter() != beforeUnits + 2)
+                        throw new InvalidOperationException($"Cut bodies: a unit change prepared {counter() - beforeUnits} bodies, expected 2.");
+                    var afterUnits = counter();
+                    previews.Select(o => ((IGH_PreviewObject)o).ClippingBox).ToList();
                     deconstruct.ExpireSolution(false);
                     canvas.Document.NewSolution(false, GH_SolutionMode.Silent);
-                    if (counter() != afterSolve + 2 || Math.Abs(Volume(deconstruct) / 1e9 - expected) > 1e-6)
-                        throw new InvalidOperationException($"Cut bodies: a unit change gave {counter() - afterSolve} computations and volume {Volume(deconstruct)} mm3.");
+                    // Without the event, the redraw computes both bodies as the fallback; the result is the same.
+                    if (counter() != afterUnits + (unitEvents > 0 ? 0 : 2) || Math.Abs(Volume(deconstruct) / 1e9 - expected) > 1e-6)
+                        throw new InvalidOperationException($"Cut bodies: after a unit change, drawing and solving computed {counter() - afterUnits} bodies; volume {Volume(deconstruct)} mm3.");
+                    unitResult = unitEvents > 0 ? "prepared on a unit change"
+                        : "unit change rebuilt on redraw (SKIPPED: headless Rhino raised no DocumentPropertiesChanged, so preparing on the event was not exercised)";
                 }
                 finally
                 {
+                    RhinoDoc.DocumentPropertiesChanged -= probe;
                     rhinoDoc.ModelUnitSystem = UnitSystem.Meters;
                 }
 
-                // A hidden component prepares nothing; drawing it anyway computes the missing body as the documented fallback.
+                // A hidden component prepares nothing. Turning its preview on (as Grasshopper's Preview menu does: flag, then
+                // the Preview object event) prepares it then, so the following redraw computes nothing.
                 var hidden = canvas.Ifc("Object", 200, 400);
                 Canvas.Set(hidden, "Geometry", Brep.CreateFromBox(new BoundingBox(0, 0, 0, 1, 1, 1)));
                 ((IGH_PreviewObject)hidden).Hidden = true;
@@ -82,9 +102,18 @@ namespace SampleBuilder
                 canvas.Document.NewSolution(false, GH_SolutionMode.Silent);
                 if (counter() != beforeHidden)
                     throw new InvalidOperationException("Cut bodies: a hidden component prepared its meshes.");
+                ((IGH_PreviewObject)hidden).Hidden = false;
+                hidden.OnObjectChanged(GH_ObjectEventType.Preview);
+                var shown = counter();
+                var shownBox = ((IGH_PreviewObject)hidden).ClippingBox;
+                if (shown != beforeHidden + 1 || counter() != shown || !shownBox.IsValid)
+                    throw new InvalidOperationException($"Cut bodies: turning a preview on prepared {shown - beforeHidden} bodies and drawing {counter() - shown}.");
+
+                // Removed only now: Grasshopper clears a removed document, which can then take no new objects.
+                Grasshopper.Instances.DocumentServer.RemoveDocument(canvas.Document);
 
                 Console.WriteLine($"Cut bodies: computed once per element in the solve ({solve.Elapsed.TotalMilliseconds:F0} ms), " +
-                    $"first redraw bounds without computing ({redraw.Elapsed.TotalMilliseconds:F1} ms), reused by Deconstruct Object, rebuilt on a unit change; passed.");
+                    $"first redraw bounds without computing ({redraw.Elapsed.TotalMilliseconds:F1} ms), reused by Deconstruct Object, prepared when a preview is turned on, {unitResult}; passed.");
             }
         }
 

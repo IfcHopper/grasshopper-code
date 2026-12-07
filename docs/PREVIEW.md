@@ -20,7 +20,8 @@ Sample **08 Materials** includes a colour-free slab Geometry plus IFC concrete M
 An element's preview is its body with its openings subtracted. Computing it loads the element's geometry from the IFC file (for models that were read) and runs Rhino mesh booleans for its openings, which can take seconds on large models. This is done once per element and document unit system, and shared by every component and parameter that shows, bakes or deconstructs that element. The results are released with the element.
 
 - Components and Element parameters compute it at the end of their solve when their preview is on, so the viewport only draws finished meshes. A component or parameter with preview off (or disabled) computes nothing.
-- Turning a preview on after the solve, changing the Rhino document units, or showing elements in a parameter that is not IfcHopper's (e.g. a generic Data parameter) computes the missing meshes on the next redraw instead. The viewport then waits once, as it did for every first redraw before.
+- Turning a preview on after the solve (component menu, or Enable/Disable Preview on a selection) computes the missing meshes at that moment, and so does changing the Rhino document units. The viewport waits then, not while it draws.
+- Undoing a preview change, or showing elements in a parameter that is not IfcHopper's (e.g. a generic Data parameter), computes the missing meshes on the next redraw instead. The viewport then waits once, as it did for every first redraw before.
 - **Deconstruct Object** reuses the result: solving it again on the same element does no booleans. Its Geometry output holds copies.
 - There is no limit on the number of elements previewed: the cost grows with the elements and openings shown. To keep large models responsive, turn off the preview of components that output many elements (e.g. **Find Objects** on a whole model) and preview a filtered selection.
 

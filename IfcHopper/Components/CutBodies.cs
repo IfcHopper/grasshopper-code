@@ -15,9 +15,10 @@ namespace IfcHopper.Components
     /// <remarks>
     /// <para>Computing a cut body loads lazy geometry from the source file and runs Rhino mesh booleans for openings, so it can
     /// take seconds on large models. Element parameters fill the cache at the end of a solve (<see cref="Types.ElementParam"/>
-    /// PostProcessData) when their preview is on, so drawing reads finished meshes. Drawing computes a missing entry only as a
-    /// fallback: for an element whose preview was off during the solve and was turned on later, after a change of document
-    /// units, or for elements previewed by a parameter that is not IfcHopper's.</para>
+    /// PostProcessData) when their preview is on, and again when a preview is turned on or the document units change
+    /// (<see cref="ElementPreviews"/>), so drawing reads finished meshes. Drawing computes a missing entry only as a fallback:
+    /// after undoing a preview change (Grasshopper raises no event for it), after a unit change in a host that raises no
+    /// DocumentPropertiesChanged (headless Rhino), or for elements previewed by a parameter that is not IfcHopper's.</para>
     /// <para>Keys are weak: an entry lives as long as its <see cref="Element"/> and holds no document or file handle. Elements
     /// are not changed once output (modify components edit copies), so the entry stays valid; a different document unit
     /// scale replaces it. Cached meshes are shared: callers must not change them and must duplicate a mesh they hand out
