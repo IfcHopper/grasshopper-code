@@ -57,7 +57,9 @@ namespace IfcHopper.Types
 
         public override bool Write(GH_IWriter writer)
         {
-            writer.SetBoolean("Hidden", Hidden);
+            // GH_ActiveObject.Write already stores "Hidden" when the preview is hidden. Writing it here as well threw
+            // "Item with this name already exists", and Grasshopper then left the whole owning object out of the saved
+            // file (#40). Older files may contain "Hidden" = false written by this class; Read accepts both.
             writer.SetBoolean("BakeAsBlocks", BakeAsBlocks);
             return base.Write(writer);
         }

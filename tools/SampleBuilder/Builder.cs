@@ -193,9 +193,41 @@ namespace SampleBuilder
             foreach (var action in canvas.BeforeSave) action();
             var io = new GH_DocumentIO(document);
             if (!io.SaveQuiet(path)) throw new IOException($"Could not save '{path}'.");
+            VerifySavedObjects(path, document);
             document.Enabled = false;
             document.Dispose();
             return ok;
+        }
+
+        /// <summary>
+        /// Fails when a saved definition lacks an object chunk it declares. SaveQuiet can report success for such a
+        /// file, which then opens with "Missing object chunk in archive" and loses the object (#40).
+        /// </summary>
+        private static void VerifySavedObjects(string path, GH_Document document)
+        {
+            var archive = new GH_IO.Serialization.GH_Archive();
+            if (!archive.ReadFromFile(path)) throw new IOException($"Could not read back '{path}'.");
+            var objects = archive.GetRootNode.FindChunk("Definition")?.FindChunk("DefinitionObjects")
+                ?? throw new InvalidDataException($"'{path}' has no definition objects.");
+            var count = objects.GetInt32("ObjectCount");
+            var missing = Enumerable.Range(0, count).Where(i => objects.FindChunk("Object", i) == null).ToList();
+            if (missing.Count == 0) return;
+            // Name the failing objects: write each one into its own archive and report its messages or exception.
+            foreach (var obj in document.Objects)
+            {
+                var probe = new GH_IO.Serialization.GH_Archive();
+                try
+                {
+                    var messages = probe.AppendObject(obj, "Probe") ? probe.Messages : null;
+                    if (messages != null && messages.Count == 0) continue;
+                    Console.WriteLine($"  Cannot write {obj.Name} '{obj.NickName}': " + string.Join("; ", (messages ?? probe.Messages ?? new List<GH_IO.Serialization.GH_Message>()).Select(m => m.Message)));
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"  Cannot write {obj.Name} '{obj.NickName}': {e}");
+                }
+            }
+            throw new InvalidDataException($"'{path}' declares {count} objects but lacks object chunk(s) {string.Join(", ", missing)}.");
         }
 
         private static RhinoDoc _rhinoDoc;
