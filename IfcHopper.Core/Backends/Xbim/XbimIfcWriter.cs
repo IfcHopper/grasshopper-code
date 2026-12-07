@@ -73,21 +73,34 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        /// <summary>Saves through a temporary file so a failed write never leaves a truncated file, e.g. when overwriting the source.</summary>
+        /// <summary>
+        /// Saves through a temporary file so a failed write never leaves a truncated file, e.g. when overwriting the source.
+        /// On failure the destination is unchanged and the temporary file is deleted (#54).
+        /// </summary>
         private static void Save(MemoryModel ifc, string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = path + ".tmp";
-            using (var stream = File.Create(temp))
-                ifc.SaveAsStep21(stream);
+            try
+            {
+                using (var stream = File.Create(temp))
+                    ifc.SaveAsStep21(stream);
 #if NETFRAMEWORK
-            // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
-            // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
-            if (File.Exists(path)) File.Replace(temp, path, null);
-            else File.Move(temp, path);
+                // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
+                // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
 #else
-            File.Move(temp, path, true);
+                File.Move(temp, path, true);
 #endif
+            }
+            finally
+            {
+                // Present only when saving or replacing failed; never hide the original exception.
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         private static IReadOnlyList<string> WriteNew(IfcHopperModel model, string path, IfcSchema schema)
