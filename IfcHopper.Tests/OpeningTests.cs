@@ -228,7 +228,7 @@ namespace IfcHopper.Tests
         /// A millimetre model with Wall at x = 1 m voided by Hole (a recess at x = 2 m with a property set), which Door fills; Wall and Door are
         /// in the storey.
         /// </summary>
-        private static IfcHopperModel NewOpeningModel()
+        internal static IfcHopperModel NewOpeningModel()
         {
             var door = new Element("Door", "IfcDoor") { GlobalId = GlobalIds.New() };
             var hole = new Opening("Hole") { Placement = new Placement(new[] { 2.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 0, 0, 1.0 }) };

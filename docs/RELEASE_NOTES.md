@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Fix elements that their openings remove entirely, such as wall pieces modelled in window holes, being shown, baked and output by **Deconstruct Object** uncut, with a false "Some openings could not be subtracted" warning. Such meshes are now left out.
+- Deleting objects in place (children left out of a connected child list) now also deletes what only they used: shape representations with their meshes and styles, nested objects such as ports, and property and quantity sets no other object or type uses. Relationships a deletion leaves invalid are deleted (e.g. wall connections missing an end, groups with no members left), as are the space boundaries of deleted elements; other relationships lose the deleted objects. Before, these were left in the file, and a wall connection could point at nothing. Relationships the deletion did not touch are no longer cleaned up. Elements that filled a deleted opening are kept, with a warning. **Write IFC** remarks what was deleted.
+- Editing in place no longer leaves unused colours and positions in the file: the colour (surface style) of replaced or deleted geometry and the old position of a moved or deleted object are deleted when nothing else uses them.
 
 ## 1.0.0-beta.4
 
