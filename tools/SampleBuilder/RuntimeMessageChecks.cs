@@ -39,6 +39,7 @@ namespace SampleBuilder
                 }
 
                 CheckNullChildItems(canvas);
+                CheckUnitsPerItem(canvas);
 
                 // A path is published before writing. It must not downgrade a failed file operation.
                 var model = canvas.Ifc("Model", 0, 0);
@@ -119,6 +120,25 @@ namespace SampleBuilder
                 if (!ok)
                     throw new InvalidOperationException($"Null child items, pass {pass}: outputs={outputs.Count}, errors={string.Join("; ", errors)}.");
             }
+        }
+
+        /// <summary>
+        /// Units must decide validity per iteration (#45): Length = [mm, xx, m] outputs units for items 0 and 2, an empty
+        /// item 1 and one message for 'xx'. The error becomes a warning because other items succeeded (partial failure, #20).
+        /// </summary>
+        private static void CheckUnitsPerItem(Canvas canvas)
+        {
+            var units = (GH_Component)canvas.Ifc("Units", 0, 600);
+            Canvas.Set(units, "Length", "mm", "xx", "m");
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+
+            var items = Canvas.Output(units).VolatileData.AllData(false).ToList();
+            var lengths = items.Select(g => g != null && g.IsValid ? (g.ScriptVariable() as IfcHopper.Core.Model.Units)?.Length?.Symbol : null).ToList();
+            var messages = units.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Concat(units.RuntimeMessages(GH_RuntimeMessageLevel.Error)).ToList();
+            bool ok = lengths.Count == 3 && lengths[0] == "mm" && lengths[1] == null && lengths[2] == "m"
+                && messages.Count == 1 && messages[0].Contains("'xx'");
+            if (!ok)
+                throw new InvalidOperationException($"Units per item: lengths=[{string.Join(", ", lengths)}], messages={string.Join("; ", messages)}.");
         }
 
         private static void Check(GH_Component component, int pass, string scenario)
