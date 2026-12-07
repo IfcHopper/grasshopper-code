@@ -17,9 +17,16 @@ namespace IfcHopper.Components
         // GH1 8.20 stores the rendered tag list internally; IGH_Param.StateTags returns
         // a fresh list, so updating it cannot move the icons used by rendering/tooltips.
         // Verified on Rhino 8; replace this bridge when GH exposes cached tag layout publicly.
-        private static readonly System.Reflection.FieldInfo RenderTagsField = typeof(GH_LinkedParamAttributes)
-            .GetField("m_renderTags", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("Grasshopper linked-parameter state-tag cache is unavailable.");
+        // The field is private, so a Grasshopper build may rename or remove it. Resolve it lazily and
+        // treat a missing or retyped field as "do not move tags" (#47): the icons then stay at their
+        // GH-computed position, which is cosmetic, instead of a type-initialiser failure that would
+        // make every collapsible component impossible to place or open.
+        private static readonly Lazy<System.Reflection.FieldInfo> RenderTagsField = new Lazy<System.Reflection.FieldInfo>(() =>
+        {
+            var field = typeof(GH_LinkedParamAttributes)
+                .GetField("m_renderTags", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            return field != null && typeof(GH_StateTagList).IsAssignableFrom(field.FieldType) ? field : null;
+        });
         private readonly CollapsibleComponent _component;
         private RectangleF _button;
         private RectangleF _collapseButton;
@@ -154,7 +161,9 @@ namespace IfcHopper.Components
 
         private static void MoveStateTags(IGH_Attributes attributes, float deltaY, bool hidden)
         {
-            if (RenderTagsField.GetValue(attributes) is not GH_StateTagList tags) return;
+            var field = RenderTagsField.Value;
+            if (field == null || !field.DeclaringType.IsInstanceOfType(attributes)) return;
+            if (field.GetValue(attributes) is not GH_StateTagList tags) return;
             foreach (IGH_StateTag tag in tags)
             {
                 var stage = tag.Stage;
