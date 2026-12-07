@@ -115,6 +115,7 @@ namespace IfcHopper.Core.Backends.Xbim
             _builder?.FinishMaterials();
             _builder?.FinishClassifications();
             _builder?.FinishOpenings();
+            DeleteDetachedMetadata();
             DeleteReleased();
         }
 

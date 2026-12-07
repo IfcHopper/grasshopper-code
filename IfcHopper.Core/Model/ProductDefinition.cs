@@ -70,6 +70,9 @@ namespace IfcHopper.Core.Model
         }
 
         /// <summary>The mesh's own style or the material colour when the mesh has no style.</summary>
+        /// <param name="mesh">Mesh whose explicit IFC colour takes precedence.</param>
+        /// <returns>The colour to display, or null when neither the mesh nor the material supplies one.</returns>
+        /// <remarks>A mesh without its own style may trigger lazy material and type loading.</remarks>
         public Colour DisplayColour(MeshGeometry mesh) => mesh.Colour ?? Material?.DisplayColour;
 
         internal void LoadGeometry(Func<ICollection<string>, IEnumerable<MeshGeometry>> loader)

@@ -17,6 +17,7 @@ namespace IfcHopper.Core.Model
         private LazyList<Opening> _openings = new LazyList<Opening>();
 
         /// <summary>Openings and recesses voiding the element (IfcRelVoidsElement); the element's geometry is stored without them.</summary>
+        /// <remarks>Loads the opening objects from the source model on first access. Their geometry loads separately.</remarks>
         public List<Opening> Openings => _openings.Value;
         internal bool OpeningsLoaded => _openings.IsLoaded;
 
@@ -30,13 +31,14 @@ namespace IfcHopper.Core.Model
         /// <remarks>First access loads the element's material and, when absent, its assigned type and that type's material.</remarks>
         public override MaterialDefinition Material => OwnMaterial ?? Type?.Material;
 
-        /// <summary>True when the material is inherited from the element's type. Can load the material and type on first access.</summary>
+        /// <summary>True when the material is inherited from the element's type.</summary>
         /// <remarks>May load material and type data from the source file on first access.</remarks>
         public bool MaterialFromType => OwnMaterial == null && Material != null;
 
         private Lazy<ElementType> _type = new Lazy<ElementType>(() => null);
 
         /// <summary>Type of the element (IfcRelDefinesByType); null when it has none.</summary>
+        /// <remarks>Resolves the assigned type from the source model on first access.</remarks>
         public ElementType Type => _type.Value;
 
         /// <summary>Reads <see cref="Type"/> on first access (models read from a file).</summary>
@@ -48,6 +50,7 @@ namespace IfcHopper.Core.Model
         /// Transform from the coordinates of <see cref="Type"/> to world (metres) when the geometry is the type's geometry placed once
         /// (IfcMappedItem of its representation maps), like a block instance; null otherwise.
         /// </summary>
+        /// <remarks>Inspects the source placement and mapped representations on first access for elements read from a file.</remarks>
         public Affine TypeTransform => _typeTransform.Value;
 
         /// <summary>Reads <see cref="TypeTransform"/> on first access (models read from a file).</summary>

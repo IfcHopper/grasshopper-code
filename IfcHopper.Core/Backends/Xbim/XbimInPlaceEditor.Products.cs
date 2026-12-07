@@ -67,20 +67,20 @@ namespace IfcHopper.Core.Backends.Xbim
             var origin = new Placement(axis.Origin.Select(v => v * _toMetres).ToArray(), axis.X, axis.Z);
             var old = first.MappedRepresentation;
             first.MappedRepresentation = Builder.NewBodyRepresentation(type.Geometry, origin);
-            if (!_ifc.Instances.OfType<IIfcRepresentationMap>().Any(m => m.MappedRepresentation == old)) DeleteRepresentation(old);
+            if (!old.RepresentationMap.Any()) DeleteRepresentation(old);
         }
 
         /// <summary>Deletes a representation map, its representation and the mapped items using it.</summary>
         private void DeleteMap(IIfcRepresentationMap map)
         {
-            foreach (var item in _ifc.Instances.OfType<IIfcMappedItem>().Where(i => i.MappingSource == map).ToList())
+            foreach (var item in map.MapUsage.ToList())
             {
                 foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
                 Delete(item);
             }
             var representation = map.MappedRepresentation;
             Delete(map);
-            DeleteRepresentation(representation);
+            if (!representation.RepresentationMap.Any()) DeleteRepresentation(representation);
         }
 
         /// <summary>

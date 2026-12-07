@@ -12,6 +12,7 @@ namespace IfcHopper.Core.Model
 
         private LazyList<RepresentationContext> _contexts = new LazyList<RepresentationContext>();
         /// <summary>Representation contexts. When empty, a default 3D "Model" context is written.</summary>
+        /// <remarks>Loads contexts and subcontexts from the source model on first access for projects read from a file.</remarks>
         public List<RepresentationContext> Contexts => _contexts.Value;
         internal bool ContextsLoaded => _contexts.IsLoaded;
 

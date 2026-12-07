@@ -127,13 +127,16 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        /// <summary>Deletes a material relationship, and its usage when nothing else uses it; materials and sets stay in the file, like types.</summary>
+        private readonly HashSet<IPersistEntity> _detachedMaterialUsages = new HashSet<IPersistEntity>();
+        private readonly HashSet<IPersistEntity> _detachedSetItems = new HashSet<IPersistEntity>();
+
+        /// <summary>Deletes a material relationship and marks its usage for cleanup once relationships are final.</summary>
         private void DeleteMaterialRelation(IIfcRelAssociatesMaterial rel)
         {
             var select = rel.RelatingMaterial;
             Delete(rel);
-            if ((select is IIfcMaterialLayerSetUsage || select is IIfcMaterialProfileSetUsage) && !_ifc.Instances.OfType<IIfcRelAssociatesMaterial>().Any(r => r.RelatingMaterial == select))
-                Delete((IPersistEntity)select);
+            if (select is IIfcMaterialLayerSetUsage || select is IIfcMaterialProfileSetUsage)
+                _detachedMaterialUsages.Add((IPersistEntity)select);
         }
 
         private static void CheckUnits(Units wanted, Units baseline)
@@ -257,7 +260,7 @@ namespace IfcHopper.Core.Backends.Xbim
                     quantities.Quantities.AddRange(items.Cast<IIfcPhysicalQuantity>());
                     break;
             }
-            foreach (var item in existing.Where(e => !items.Contains(e))) DeleteUnused(item);
+            foreach (var item in existing.Where(e => !items.Contains(e))) _detachedSetItems.Add(item);
         }
 
         private static IEnumerable<object> Items(PropertySetDefinition set) =>
@@ -293,7 +296,7 @@ namespace IfcHopper.Core.Backends.Xbim
             if (set.DefinesOccurrence.Any() || set.DefinesType.Any()) return;
             var items = Items(set).ToList();
             Delete(set);
-            foreach (var item in items) DeleteUnused(item);
+            _detachedSetItems.UnionWith(items);
         }
 
         private static void RemoveRelated<TRelation, TItem>(TRelation relation, ICollection<TItem> related,
@@ -303,13 +306,33 @@ namespace IfcHopper.Core.Backends.Xbim
             if (related.Count == 0) delete(relation);
         }
 
-        /// <summary>Deletes a property or quantity that no set uses any more.</summary>
-        private void DeleteUnused(IPersistEntity item)
+        /// <summary>Checks surviving references once, after all edits, so a detached value can still be reused by a later edit.</summary>
+        private void DeleteDetachedMetadata()
         {
-            var used = item is IIfcProperty property
-                ? property.PartOfPset.Any() || property.PartOfComplex.Any() || _ifc.Instances.OfType<IIfcExtendedProperties>().Any(e => e.Properties.Contains(property))
-                : _ifc.Instances.OfType<IIfcElementQuantity>().Any(q => q.Quantities.Contains(item));
-            if (!used) Delete(item);
+            if (_detachedMaterialUsages.Count > 0)
+            {
+                foreach (var relation in _ifc.Instances.OfType<IIfcRelAssociatesMaterial>())
+                    _detachedMaterialUsages.Remove(relation.RelatingMaterial as IPersistEntity);
+                foreach (var usage in _detachedMaterialUsages) Delete(usage);
+                _detachedMaterialUsages.Clear();
+            }
+
+            if (_detachedSetItems.Count == 0) return;
+            if (_detachedSetItems.Any(item => item is IIfcProperty))
+                foreach (var set in _ifc.Instances.OfType<IIfcExtendedProperties>())
+                    _detachedSetItems.ExceptWith(set.Properties);
+            if (_detachedSetItems.Any(item => item is IIfcPhysicalQuantity))
+            {
+                foreach (var set in _ifc.Instances.OfType<IIfcElementQuantity>())
+                    _detachedSetItems.ExceptWith(set.Quantities);
+                foreach (var complex in _ifc.Instances.OfType<IIfcPhysicalComplexQuantity>())
+                    _detachedSetItems.ExceptWith(complex.HasQuantities);
+            }
+
+            foreach (var item in _detachedSetItems)
+                if (!(item is IIfcProperty property) || !property.PartOfPset.Any() && !property.PartOfComplex.Any())
+                    Delete(item);
+            _detachedSetItems.Clear();
         }
 
         /// <summary>Puts new material property sets (IfcMaterialProperties) in place of a material's, deleting the old ones and their unused properties.</summary>
@@ -319,7 +342,7 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 var properties = old.Properties.Cast<IPersistEntity>().ToList();
                 Delete(old);
-                foreach (var property in properties) DeleteUnused(property);
+                _detachedSetItems.UnionWith(properties);
             }
             Builder.AddMaterialProperties(material, sets);
         }

@@ -20,6 +20,7 @@ namespace IfcHopper.Core.Model
         /// Elements filling the opening (IfcRelFillsElement), e.g. a door or window. Read from a file they are separate objects with the
         /// same GlobalId as the element in the spatial structure.
         /// </summary>
+        /// <remarks>Loads the filling elements from the source model on first access. Their geometry loads separately.</remarks>
         public List<Element> Fills => _fills.Value;
         internal bool FillsLoaded => _fills.IsLoaded;
 

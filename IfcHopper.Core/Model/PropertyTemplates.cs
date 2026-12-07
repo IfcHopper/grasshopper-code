@@ -16,9 +16,13 @@ namespace IfcHopper.Core.Model
         private static readonly Lazy<Dictionary<string, PropertySetTemplate>> _templates = new Lazy<Dictionary<string, PropertySetTemplate>>(Load);
 
         /// <summary>Names of all standard sets, e.g. "Pset_WallCommon" and "Qto_WallBaseQuantities".</summary>
+        /// <remarks>Loads the embedded template catalog on first access.</remarks>
         public static IEnumerable<string> Names => _templates.Value.Keys;
 
         /// <summary>The template of a standard set (case-sensitive name), or null for custom sets.</summary>
+        /// <param name="setName">Set name. Surrounding whitespace is ignored.</param>
+        /// <returns>The standard template, or null for a null or unknown name.</returns>
+        /// <remarks>The first lookup with a non-null name loads the embedded template catalog.</remarks>
         public static PropertySetTemplate Find(string setName) =>
             setName != null && _templates.Value.TryGetValue(setName.Trim(), out var template) ? template : null;
 
@@ -26,6 +30,9 @@ namespace IfcHopper.Core.Model
         /// Differences between a set and its template: properties not in the template, values not in the template enumeration and
         /// value types other than the template's. Empty for custom sets.
         /// </summary>
+        /// <param name="set">Property or quantity set to compare with the standard template.</param>
+        /// <returns>Diagnostics produced during enumeration.</returns>
+        /// <remarks>Enumeration loads the embedded template catalog on first use.</remarks>
         public static IEnumerable<string> Check(PropertySetDefinition set)
         {
             var template = Find(set.Name);
