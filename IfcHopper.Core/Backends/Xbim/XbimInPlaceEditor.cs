@@ -4,6 +4,7 @@ using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.Model;
 using Xbim.Common;
+using Xbim.Common.Metadata;
 using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
 using Xbim.Ifc4.MeasureResource;
@@ -66,6 +67,11 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>What was downgraded or not saved because the schema of the file does not support it, and edits that were not applied.</summary>
         public IReadOnlyList<string> Warnings => _warnings.Concat(_builder?.Warnings ?? new List<string>()).ToList();
 
+        private readonly List<string> _remarks = new List<string>();
+
+        /// <summary>Status notes about the edit, e.g. what deleting objects removed.</summary>
+        public IReadOnlyList<string> Remarks => _remarks;
+
         /// <param name="types">Edited types of the model (Apply Edits); edited types of loaded elements are applied as well.</param>
         /// <param name="materials">Edited materials of the model (Apply Edits); edited materials of loaded elements and of edited types are applied as well.</param>
         public void Apply(Project project, IEnumerable<ElementType> types = null, IEnumerable<MaterialDefinition> materials = null)
@@ -92,6 +98,83 @@ namespace IfcHopper.Core.Backends.Xbim
             _builder?.FinishMaterials();
             _builder?.FinishClassifications();
             _builder?.FinishOpenings();
+            DeleteReleased();
+        }
+
+        /// <summary>Styles and axis placements whose user this edit deleted or replaced; deleted at the end of the edit if nothing else uses them.</summary>
+        /// <remarks>Keyed by entity label: all are entities of this file, and xBIM's entity equality can throw for some entities.</remarks>
+        private readonly Dictionary<int, IPersistEntity> _released = new Dictionary<int, IPersistEntity>();
+
+        /// <summary>Notes an entity a deleted or replaced entity referred to, to delete it at the end of the edit if nothing refers to it any more.</summary>
+        private void Release(IPersistEntity entity)
+        {
+            if (entity != null) _released[entity.EntityLabel] = entity;
+        }
+
+        /// <summary>
+        /// Deletes the released entities nothing refers to any more, then in turn the parts of them (shadings, colours, points, directions)
+        /// nothing else uses. Done once at the end, as later edits may reuse an entity (e.g. a style for a colour). Shared ones stay: a style
+        /// or axis placement may be used elsewhere, especially in files written by other tools.
+        /// </summary>
+        private void DeleteReleased()
+        {
+            while (_released.Count > 0)
+            {
+                // Entities deleted meanwhile (e.g. with their item) are no longer in the file.
+                var candidates = _released.Where(r => ReferenceEquals(_ifc.Instances[r.Key], r.Value)).ToDictionary(r => r.Key, r => r.Value);
+                _released.Clear();
+                if (candidates.Count == 0) return;
+                var used = Referenced(candidates);
+                foreach (var entity in candidates.Where(c => !used.Contains(c.Key)).Select(c => c.Value))
+                {
+                    foreach (var part in Parts(entity)) Release(part);
+                    Delete(entity);
+                }
+            }
+        }
+
+        /// <summary>The parts of a released entity that may be released in turn.</summary>
+        private static IEnumerable<IPersistEntity> Parts(IPersistEntity entity)
+        {
+            foreach (var attribute in entity.ExpressType.Properties.Values)
+            {
+                var value = attribute.PropertyInfo.GetValue(entity);
+                var values = value is System.Collections.IEnumerable list && !(value is string) ? list.Cast<object>() : new[] { value };
+                foreach (var part in values.OfType<IPersistEntity>())
+                    if (part is IIfcPresentationStyle || part is IIfcPresentationStyleAssignment || part is IIfcSurfaceStyleShading ||
+                        part is IIfcColourRgb || part is IIfcAxis2Placement || part is IIfcCartesianPoint || part is IIfcDirection)
+                        yield return part;
+            }
+        }
+
+        /// <summary>
+        /// The labels of the <paramref name="candidates"/> (by label) another entity of the file refers to, in one pass over the file that
+        /// reads only the attributes able to hold one of them.
+        /// </summary>
+        private HashSet<int> Referenced(Dictionary<int, IPersistEntity> candidates)
+        {
+            var kinds = candidates.Values.Select(c => c.GetType()).Distinct().ToList();
+            bool CanHold(Type type)
+            {
+                // Lists (also lists of lists) are generic enumerables of their member type.
+                while (type.IsGenericType && type.GetGenericArguments().Length == 1 && typeof(System.Collections.IEnumerable).IsAssignableFrom(type))
+                    type = type.GetGenericArguments()[0];
+                return kinds.Any(type.IsAssignableFrom);
+            }
+            var attributes = new Dictionary<ExpressType, List<ExpressMetaProperty>>();
+            var used = new HashSet<int>();
+            void Visit(object value)
+            {
+                if (value is IPersistEntity entity) { if (candidates.ContainsKey(entity.EntityLabel)) used.Add(entity.EntityLabel); }
+                else if (value is System.Collections.IEnumerable list && !(value is string)) foreach (var item in list) Visit(item);
+            }
+            foreach (var entity in _ifc.Instances)
+            {
+                if (!attributes.TryGetValue(entity.ExpressType, out var holding))
+                    attributes[entity.ExpressType] = holding = entity.ExpressType.Properties.Values.Where(p => CanHold(p.PropertyInfo.PropertyType)).ToList();
+                foreach (var attribute in holding) Visit(attribute.PropertyInfo.GetValue(entity));
+            }
+            return used;
         }
 
         /// <summary>
@@ -271,7 +354,7 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             foreach (var item in _ifc.Instances.OfType<IIfcMappedItem>().Where(i => i.MappingSource == map).ToList())
             {
-                foreach (var style in item.StyledByItem.ToList()) Delete(style);
+                foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
                 Delete(item);
             }
             var representation = map.MappedRepresentation;
@@ -345,6 +428,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var oldWorld = Loader(source).LoadObject(source).Placement;
             if (oldWorld == null) return;
             local.PlacementRelTo = host.ObjectPlacement;
+            Release(local.RelativePlacement as IPersistEntity);
             local.RelativePlacement = Builder.NewAxis(oldWorld.RelativeTo(scope.OldWorld));
         }
 
@@ -451,17 +535,27 @@ namespace IfcHopper.Core.Backends.Xbim
                 new[] { (a.X, b.X), (a.Y, b.Y), (a.Z, b.Z) }.All(axes => Close(Local(a, placement, axes.Item1), Local(b, baselinePlacement, axes.Item2), LengthTolerance));
         }
 
-        /// <summary>Deletes a representation with its items, their styles and the point lists and faces of face sets (deeper data is left).</summary>
+        /// <summary>
+        /// Deletes a representation with its items, their styled items and the point lists and faces of face sets (deeper data is left).
+        /// The styles are released: deleted at the end of the edit if nothing else uses them.
+        /// </summary>
         private void DeleteRepresentation(IIfcRepresentation representation)
         {
             foreach (var item in representation.Items.ToList())
             {
-                foreach (var style in item.StyledByItem.ToList()) Delete(style);
+                foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
                 if (item is IIfcTessellatedFaceSet faceSet) Delete(faceSet.Coordinates);
                 if (item is IIfcPolygonalFaceSet polygonal) foreach (var face in polygonal.Faces.ToList()) Delete(face);
                 Delete(item);
             }
             Delete(representation);
+        }
+
+        /// <summary>Deletes a styled item, releasing its styles.</summary>
+        private void DeleteStyledItem(IIfcStyledItem styled)
+        {
+            foreach (var style in styled.Styles.OfType<IPersistEntity>()) Release(style);
+            Delete(styled);
         }
 
         private static bool SameGeometry(List<MeshGeometry> meshes, Placement placement, List<MeshGeometry> baseline, Placement baselinePlacement)
@@ -499,7 +593,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 else
                     created.Add(create(item));
             }
-            foreach (var entity in existing.Values) DeleteSubtree(entity);
+            DeleteSubtrees(existing.Values.ToList());
             if (created.Count > 0) attach(created);
         }
 
@@ -519,39 +613,113 @@ namespace IfcHopper.Core.Backends.Xbim
             else Builder.Contain(structure, elements);
         }
 
-        /// <summary>Deletes an object with everything aggregated or contained in it, their placements and shapes, and emptied relationships.</summary>
-        private void DeleteSubtree(IIfcObjectDefinition root)
+        /// <summary>
+        /// Deletes objects with their subtrees (aggregated, nested and contained objects and openings) and what only they used: placements,
+        /// shape representations, and property and quantity sets no other object or type uses. Shared data stays: types, materials,
+        /// classifications, representation maps, and sets, shapes and placements other objects use. Relationships that referred to a deleted
+        /// object lose it; those it leaves invalid (a mandatory end missing, or fewer related objects than the schema requires) are deleted, as
+        /// are the space boundaries of deleted elements. Relationships this deletion did not touch are left alone, even when already empty.
+        /// Elements that filled a deleted opening but are not deleted themselves are kept, with a warning.
+        /// </summary>
+        /// <remarks>
+        /// Styles and the axis placements of deleted placements are released (see <see cref="DeleteReleased"/>). Geometry below the
+        /// representation items (e.g. profiles and positions of swept solids) is left in the file, as when geometry is replaced.
+        /// </remarks>
+        private void DeleteSubtrees(IReadOnlyCollection<IIfcObjectDefinition> roots)
         {
-            var doomed = new List<IPersistEntity>();
-            Collect(root, doomed);
-            var doomedSet = new HashSet<IPersistEntity>(doomed);
+            if (roots.Count == 0) return;
+            var doomed = new HashSet<IIfcObjectDefinition>();
+            foreach (var root in roots) Collect(root, doomed);
 
+            // Found before deleting, while the relationships still refer to the doomed objects.
+            var touched = _ifc.Instances.OfType<IIfcRelationship>().Select(rel => (rel, attributes: AttributesReferring(rel, doomed))).Where(r => r.attributes.Count > 0).ToList();
+            var boundaries = touched.Select(t => t.rel).OfType<IIfcRelSpaceBoundary>().Where(b => b.RelatedBuildingElement != null && doomed.Contains(b.RelatedBuildingElement)).ToList();
+            var keptFills = touched.Select(t => t.rel).OfType<IIfcRelFillsElement>()
+                .Where(f => doomed.Contains(f.RelatingOpeningElement) && f.RelatedBuildingElement != null && !doomed.Contains(f.RelatedBuildingElement))
+                .Select(f => f.RelatedBuildingElement).Distinct().ToList();
+            var sets = touched.Select(t => t.rel).OfType<IIfcRelDefinesByProperties>().SelectMany(r => XbimPropertySets.Definitions(r.RelatingPropertyDefinition)).Distinct().ToList();
+
+            var placements = doomed.OfType<IIfcProduct>().Select(p => p.ObjectPlacement).Where(p => p != null).Distinct().ToList();
+            var shapes = doomed.OfType<IIfcProduct>().Select(p => p.Representation).OfType<IIfcProductDefinitionShape>().Distinct().ToList();
+            var summary = doomed.GroupBy(o => o.ExpressType.Name).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}").ToList();
+
+            foreach (var shape in shapes.Where(s => s.ShapeOfProduct.All(p => doomed.Contains(p))))
+            {
+                foreach (var representation in shape.Representations.ToList())
+                    if (!(representation is IIfcShapeRepresentation shaped && shaped.RepresentationMap.Any())) DeleteRepresentation(representation);
+                Delete(shape);
+            }
+            foreach (var placement in placements.Where(p => p.PlacesObject.All(o => doomed.Contains(o)) &&
+                p.ReferencedByPlacements.All(l => l.PlacesObject.Any() && l.PlacesObject.All(o => doomed.Contains(o)))))
+            {
+                if (placement is IIfcLocalPlacement local) Release(local.RelativePlacement as IPersistEntity);
+                Delete(placement);
+            }
             foreach (var entity in doomed)
             {
-                if (entity is IIfcObjectPlacement placement &&
-                    _ifc.Instances.OfType<IIfcLocalPlacement>().Any(l => l.PlacementRelTo == placement && !doomedSet.Contains(l)))
-                    continue;
                 if (entity is IIfcRoot rootEntity) _byGlobalId.Remove(rootEntity.GlobalId);
                 Delete(entity);
             }
 
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelAggregates>().Where(r => r.RelatingObject == null || !r.RelatedObjects.Any()).ToList())
-                Delete(rel);
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelContainedInSpatialStructure>().Where(r => r.RelatingStructure == null || !r.RelatedElements.Any()).ToList())
-                Delete(rel);
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelDefinesByProperties>().Where(r => !r.RelatedObjects.Any()).ToList())
-                Delete(rel);
-            // Types stay in the file without occurrences, like a type library.
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelDefinesByType>().Where(r => !r.RelatedObjects.Any()).ToList())
-                Delete(rel);
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelAssociatesMaterial>().Where(r => !r.RelatedObjects.Any()).ToList())
-                DeleteMaterialRelation(rel);
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelAssociatesClassification>().Where(r => !r.RelatedObjects.Any()).ToList())
-                Delete(rel);
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelVoidsElement>().Where(r => r.RelatingBuildingElement == null || r.RelatedOpeningElement == null).ToList())
-                Delete(rel);
-            foreach (var rel in _ifc.Instances.OfType<IIfcRelFillsElement>().Where(r => r.RelatingOpeningElement == null || r.RelatedBuildingElement == null).ToList())
-                Delete(rel);
+            foreach (var boundary in boundaries) Delete(boundary);
+            foreach (var (rel, attributes) in touched.Where(t => !boundaries.Contains(t.rel)))
+            {
+                if (rel is IIfcRelAssociatesMaterial material && !material.RelatedObjects.Any()) DeleteMaterialRelation(material);
+                else if (IsBroken(rel, attributes)) Delete(rel);
+            }
+            foreach (var set in sets.Where(s => !s.DefinesOccurrence.Any() && !s.DefinesType.Any()))
+            {
+                var items = Items(set).ToList();
+                Delete(set);
+                foreach (var item in items) DeleteUnused(item);
+            }
+
+            _remarks.Add($"Deleted {string.Join(", ", summary)}, with what only they used.");
+            if (keptFills.Count > 0)
+                _warnings.Add($"{keptFills.Count} element(s) filled openings of deleted elements and are kept, now filling no opening: " +
+                    string.Join(", ", keptFills.Take(5).Select(e => $"{e.ExpressType.Name} '{e.Name}'")) + (keptFills.Count > 5 ? ", …" : "") +
+                    ". Delete them from their spatial object too if they should go.");
+        }
+
+        /// <summary>The explicit attributes of <paramref name="rel"/> holding one of <paramref name="doomed"/>, directly or in a list.</summary>
+        private static List<ExpressMetaProperty> AttributesReferring(IPersistEntity rel, HashSet<IIfcObjectDefinition> doomed)
+        {
+            var found = new List<ExpressMetaProperty>();
+            foreach (var attribute in rel.ExpressType.Properties.Values)
+            {
+                switch (attribute.PropertyInfo.GetValue(rel))
+                {
+                    case IIfcObjectDefinition single when doomed.Contains(single):
+                        found.Add(attribute);
+                        break;
+                    case System.Collections.IEnumerable list when !(list is string) && list.OfType<IIfcObjectDefinition>().Any(doomed.Contains):
+                        found.Add(attribute);
+                        break;
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// True when one of <paramref name="attributes"/> (those that referred to deleted objects) is now invalid for the file's schema: a
+        /// mandatory reference that is missing, or a list shorter than its minimum. Other attributes are not checked, so data already invalid
+        /// in the file does not make IfcHopper delete it.
+        /// </summary>
+        private static bool IsBroken(IPersistEntity rel, List<ExpressMetaProperty> attributes)
+        {
+            foreach (var attribute in attributes)
+            {
+                var value = attribute.PropertyInfo.GetValue(rel);
+                if (value is System.Collections.IEnumerable list && !(list is string))
+                {
+                    if (attribute.EntityAttribute.State != EntityAttributeState.Mandatory) continue;
+                    // Without cardinality metadata a mandatory list is taken to need one member, like the relationships' SET [1:?].
+                    var minimum = attribute.EntityAttribute.MinCardinality is int[] min && min.Length > 0 ? min[0] : 1;
+                    if (list.Cast<object>().Count() < minimum) return true;
+                }
+                else if (value == null && attribute.EntityAttribute.State == EntityAttributeState.Mandatory) return true;
+            }
+            return false;
         }
 
         /// <summary>xBIM's delete uses a static cache of referencing types that is not thread-safe, so deletes are serialised.</summary>
@@ -562,16 +730,12 @@ namespace IfcHopper.Core.Backends.Xbim
             lock (DeleteLock) _ifc.Delete(entity);
         }
 
-        private static void Collect(IIfcObjectDefinition entity, List<IPersistEntity> doomed)
+        /// <summary>The object and its subtree: aggregated and nested objects (e.g. ports), contained elements and openings.</summary>
+        private static void Collect(IIfcObjectDefinition entity, HashSet<IIfcObjectDefinition> doomed)
         {
-            if (doomed.Contains(entity)) return;
-            doomed.Add(entity);
-            if (entity is IIfcProduct product)
-            {
-                if (product.ObjectPlacement != null) doomed.Add(product.ObjectPlacement);
-                if (product.Representation != null) doomed.Add(product.Representation);
-            }
+            if (!doomed.Add(entity)) return;
             foreach (var child in XbimModelLoader.Children(entity)) Collect(child, doomed);
+            foreach (var nested in entity.IsNestedBy.SelectMany(r => r.RelatedObjects).ToList()) Collect(nested, doomed);
             if (entity is IIfcElement host)
                 foreach (var opening in host.HasOpenings.Select(r => r.RelatedOpeningElement).Where(o => o != null).ToList()) Collect(opening, doomed);
             if (entity is IIfcSpatialElement spatial)
@@ -634,6 +798,7 @@ namespace IfcHopper.Core.Backends.Xbim
             // A source product may instead have been placed relative to world or another
             // spatial object; update that reference too or XY translation is applied twice.
             local.PlacementRelTo = parent.Frame.Ifc;
+            Release(local.RelativePlacement as IPersistEntity);
             local.RelativePlacement = Builder.NewAxis(target.RelativeTo(parent.NewWorld));
             return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
         }

@@ -23,14 +23,14 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         public const string OriginatingSystem = "IfcHopper";
 
-        public IReadOnlyList<string> Write(IfcHopperModel model, string path, IfcSchema? schema = null)
+        public IReadOnlyList<string> Write(IfcHopperModel model, string path, IfcSchema? schema = null, ICollection<string> remarks = null)
         {
             if (model?.Project == null) throw new ArgumentException("Model has no project.", nameof(model));
 
             if (model.Project.Source is IPersistEntity source && source.Model is MemoryModel sourceModel)
             {
                 var sourceSchema = SchemaOf(sourceModel);
-                if (schema == null || schema == sourceSchema) return WriteInPlace(sourceModel, model, path);
+                if (schema == null || schema == sourceSchema) return WriteInPlace(sourceModel, model, path, remarks);
 
                 var warnings = new List<string>
                 {
@@ -51,7 +51,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// (<see cref="XbimInPlaceEditor"/>) and it is saved, so data IfcHopper does not map is preserved.
         /// The cached source model is never modified.
         /// </summary>
-        private static IReadOnlyList<string> WriteInPlace(MemoryModel source, IfcHopperModel model, string path)
+        private static IReadOnlyList<string> WriteInPlace(MemoryModel source, IfcHopperModel model, string path, ICollection<string> remarks)
         {
             var sourcePath = XbimDocumentCache.PathOf(source) ?? throw new InvalidOperationException("The source file of this model is no longer known; read it again.");
             using (var ifc = MemoryModel.OpenRead(sourcePath))
@@ -68,6 +68,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (!string.IsNullOrWhiteSpace(model.Author)) fileName.AuthorName = new List<string> { model.Author };
                 if (!string.IsNullOrWhiteSpace(model.Organization)) fileName.Organization = new List<string> { model.Organization };
                 Save(ifc, path);
+                if (remarks != null) foreach (var remark in editor.Remarks) remarks.Add(remark);
                 return editor.Warnings;
             }
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using IfcHopper.Core.IO;
 using IfcHopper.Types;
@@ -90,10 +91,12 @@ namespace IfcHopper.Components
             }
             try
             {
-                var warnings = IfcBackend.Writer.Write(model.Value, path, schema);
+                var remarks = new List<string>();
+                var warnings = IfcBackend.Writer.Write(model.Value, path, schema, remarks);
                 _hasSuccessfulResults = true;
                 foreach (var warning in warnings) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, warning);
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Written {DateTime.Now:T}");
+                foreach (var remark in remarks) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, remark);
                 if (model.Value.RebuildsReadObjects)
                     AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
                         "Objects read from a file were written into a new project: data IfcHopper does not model (e.g. alignments, other representations) is not copied. Edit the read project to keep it.");
