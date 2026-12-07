@@ -49,6 +49,32 @@ namespace IfcHopper.Tests
             Assert.Contains(slabs, e => e.Openings.Count > 0);
         }
 
+        /// <summary>
+        /// The signals are placed by IfcLinearPlacement along the gradient curve of the track alignment (lines, circular arcs and
+        /// clothoids, with a vertical profile), at a distance along with lateral and vertical offsets (#53). The expected values
+        /// are the file's own IfcLinearPlacement.CartesianPosition (#6303, #6307), computed by the authoring tool, so they check
+        /// the curve evaluation, offsets and frames independently of IfcHopper's code. The reader ignores cant; the positions
+        /// still match within 1 mm here.
+        /// </summary>
+        [Theory]
+        [InlineData("Route Indicator_01", 452600.861459492, 4539527.81761349, 7.50000000000003, 0.939398720423267, 0.342826550995001)]
+        [InlineData("Route Indicator_02", 453043.983513108, 4539754.92863765, 4.49999999999926, 0.900181207129064, 0.435515550045759)]
+        public void PublicSignal_LinearPlacementMatchesTheFileCartesianPosition(string name, double x, double y, double z, double dx, double dy)
+        {
+            var model = IfcBackend.Reader.Read(TestFiles.PublicFixture("linear-placement-of-signal.ifc"));
+            var signal = Descendants(model.Project).OfType<Element>().Single(e => e.Name == name);
+
+            Assert.Equal("IfcSignal", signal.IfcClass);
+            Assert.NotNull(signal.Placement);
+            // Metres (the file's length unit); 1 mm over about a kilometre of alignment.
+            Assert.Equal(x, signal.Placement.Origin[0], 0.001);
+            Assert.Equal(y, signal.Placement.Origin[1], 0.001);
+            Assert.Equal(z, signal.Placement.Origin[2], 0.001);
+            Assert.Equal(dx, signal.Placement.XAxis[0], 1e-6);
+            Assert.Equal(dy, signal.Placement.XAxis[1], 1e-6);
+            Assert.Equal(1, signal.Placement.ZAxis[2], 1e-9);
+        }
+
         private static IEnumerable<ModelObject> Descendants(ModelObject parent) =>
             parent.Children.SelectMany(child => new[] { child }.Concat(Descendants(child)));
     }
