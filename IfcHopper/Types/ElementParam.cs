@@ -32,6 +32,19 @@ namespace IfcHopper.Types
 
         public void DrawViewportWires(IGH_PreviewArgs args) => Preview_DrawWires(args);
 
+        /// <summary>
+        /// Prepares the cut meshes of the elements at the end of the solve when they will be drawn, so that the display pipeline
+        /// only draws them (#55). A hidden or locked parameter, or one owned by a hidden or locked component, prepares nothing.
+        /// </summary>
+        public override void PostProcessData()
+        {
+            base.PostProcessData();
+            if (Hidden || Locked) return;
+            if (Attributes?.GetTopLevel?.DocObject is GH_Component owner && owner != (object)this && (owner.Hidden || owner.Locked)) return;
+            foreach (var goo in m_data.AllData(true))
+                (goo as ElementGoo)?.PrepareMeshes();
+        }
+
         public bool IsBakeCapable => !m_data.IsEmpty;
 
         public void BakeGeometry(RhinoDoc doc, List<Guid> obj_ids) => BakeGeometry(doc, null, obj_ids);

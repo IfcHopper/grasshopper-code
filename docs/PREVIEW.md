@@ -15,6 +15,17 @@ Baking an IFC element still preserves its stored IFC colours, including mesh par
 
 Sample **08 Materials** includes a colour-free slab Geometry plus IFC concrete Material wired to native Custom Preview. The source/deconstruct previews are hidden for that branch. No additional IfcHopper preview component is needed for this workflow. For explicit class-based display colours, use [Class Colours](CLASS_COLOURS.md), demonstrated in sample **17 Class colours**. Attribute palettes and wireframe styling remain future extensions.
 
+## Preview cost
+
+An element's preview is its body with its openings subtracted. Computing it loads the element's geometry from the IFC file (for models that were read) and runs Rhino mesh booleans for its openings, which can take seconds on large models. This is done once per element and document unit system, and shared by every component and parameter that shows, bakes or deconstructs that element. The results are released with the element.
+
+- Components and Element parameters compute it at the end of their solve when their preview is on, so the viewport only draws finished meshes. A component or parameter with preview off (or disabled) computes nothing.
+- Turning a preview on after the solve, changing the Rhino document units, or showing elements in a parameter that is not IfcHopper's (e.g. a generic Data parameter) computes the missing meshes on the next redraw instead. The viewport then waits once, as it did for every first redraw before.
+- **Deconstruct Object** reuses the result: solving it again on the same element does no booleans. Its Geometry output holds copies.
+- There is no limit on the number of elements previewed: the cost grows with the elements and openings shown. To keep large models responsive, turn off the preview of components that output many elements (e.g. **Find Objects** on a whole model) and preview a filtered selection.
+
+Measured with `--check-cut-bodies` (one wall with one opening, Windows x64): the solve computed the wall and its opening once each (about 0.2 s in Rhino 8 and 0.4 s in Rhino 9, including first-use costs). The bounds for the first redraw of four previews sharing them took 3–6 ms and computed nothing. A representative large model has not been profiled.
+
 ## Compatibility and checks
 
 Beta.3 deliberately changes the earlier beta behavior: automatic IFC-coloured previews and vertex colours on implicit/deconstructed meshes are removed. Existing component GUIDs, IO positions and types, IFC style data and bake colours are preserved. Definitions that relied on automatically coloured meshes should add explicit Custom Preview wiring.

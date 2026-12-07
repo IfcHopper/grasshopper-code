@@ -81,6 +81,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-cut-bodies"))
+                {
+                    CutBodyChecks.Run();
+                    return 0;
+                }
+
                 if (args.Contains("--check-inputs"))
                     return CollapsibleInputChecks.Run(Path.Combine(root, "artifacts", "input-checks"));
 
@@ -276,7 +282,7 @@ namespace SampleBuilder
             }
         }
 
-        private static RhinoDoc RhinoDocument()
+        internal static RhinoDoc RhinoDocument()
         {
             if (_rhinoDoc == null)
             {
