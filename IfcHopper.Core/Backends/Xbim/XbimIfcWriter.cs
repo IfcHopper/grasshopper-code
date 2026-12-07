@@ -337,9 +337,11 @@ namespace IfcHopper.Core.Backends.Xbim
 
             /// <summary>
             /// Sets PredefinedType and ObjectType. A predefined type the entity does not have in this schema is written as USERDEFINED
-            /// (where the entity has a PredefinedType) with the value as ObjectType.
+            /// (where the entity has a PredefinedType) with the value as ObjectType, with a warning. Entities without a PredefinedType
+            /// in this schema (e.g. IFC2X3 walls) keep the type in ObjectType, where <see cref="XbimModelLoader"/> reads it.
             /// </summary>
-            private void SetPredefinedType(IIfcObject entity, TypedModelObject source, string ifcClass)
+            /// <remarks>Sets values only: the in-place editor clears both attributes before calling this on an existing entity.</remarks>
+            internal void SetPredefinedType(IIfcObject entity, TypedModelObject source, string ifcClass)
             {
                 if (source.PredefinedType != null && source.PredefinedType != TypedModelObject.UserDefined && !SetEnum(entity, "PredefinedType", source.PredefinedType))
                 {
@@ -594,7 +596,8 @@ namespace IfcHopper.Core.Backends.Xbim
             /// Sets PredefinedType (mandatory on most type classes, so NOTDEFINED when not set) and ElementType, which holds the user defined
             /// type. A predefined type the class does not have in this schema is written as USERDEFINED with the value as ElementType.
             /// </summary>
-            private void SetTypePredefinedType(IIfcTypeProduct entity, ElementType source, string className)
+            /// <remarks>Sets values only: the in-place editor clears ElementType before calling this on an existing entity.</remarks>
+            internal void SetTypePredefinedType(IIfcTypeProduct entity, TypedModelObject source, string className)
             {
                 var userDefined = source.ObjectType;
                 if (source.PredefinedType != null && source.PredefinedType != TypedModelObject.UserDefined && !SetEnum(entity, "PredefinedType", source.PredefinedType))

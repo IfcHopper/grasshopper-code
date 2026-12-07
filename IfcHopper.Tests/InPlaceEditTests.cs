@@ -197,6 +197,65 @@ namespace IfcHopper.Tests
         }
 
         /// <summary>
+        /// In-place edits write predefined types like a new file (#49): RETAININGWALL exists in IFC4X3 only, so on an IFC4 or IFC2X3
+        /// source it is written as USERDEFINED with the value as ObjectType/ElementType and a warning, instead of aborting the
+        /// write (IFC4) or clearing the type (IFC2X3 walls have no PredefinedType and keep it in ObjectType).
+        /// </summary>
+        [Theory]
+        [InlineData(IfcSchema.Ifc2x3)]
+        [InlineData(IfcSchema.Ifc4)]
+        public void PredefinedTypeMissingFromTheSchema_IsWrittenAsUserDefined(IfcSchema schema)
+        {
+            var wallType = new ElementType("Wall type", "IfcWallType");
+            wallType.SetType("STANDARD");
+            var wall = new Element("Wall", "IfcWall");
+            wall.SetType("STANDARD");
+            wall.AssignType(wallType);
+            var storey = new Storey("L1", 0);
+            storey.Elements.Add(wall);
+            var building = new Building("Building");
+            building.Storeys.Add(storey);
+            var site = new Site("Site");
+            site.Facilities.Add(building);
+            var project = new Project("Project");
+            project.Sites.Add(site);
+            var source = TestFiles.NewPath("source.ifc");
+            IfcBackend.Writer.Write(new IfcHopperModel(project), source, schema);
+
+            var read = IfcBackend.Reader.Read(source);
+            var (edited, editedSite) = EditSite(read);
+            var editedBuilding = (Building)editedSite.Facilities[0].Copy();
+            editedSite.Facilities[0] = editedBuilding;
+            var editedStorey = (Storey)editedBuilding.Storeys[0].Copy();
+            editedBuilding.Storeys[0] = editedStorey;
+            var editedWall = (Element)editedStorey.Elements[0].Copy();
+            editedStorey.Elements[0] = editedWall;
+            editedWall.SetType("RETAININGWALL");
+            var editedType = (ElementType)editedWall.Type.Copy();
+            editedType.SetType("RETAININGWALL");
+            var model = new IfcHopperModel(edited);
+            model.Types.Add(editedType);
+            var path = TestFiles.NewPath();
+
+            var warnings = IfcBackend.Writer.Write(model, path);
+
+            Assert.Contains(warnings, w => w.Contains("IfcWall predefined type RETAININGWALL is written as object type"));
+            Assert.Contains(warnings, w => w.Contains("IfcWallType predefined type RETAININGWALL is written as element type"));
+            using (var ifc = Xbim.IO.Memory.MemoryModel.OpenRead(path))
+            {
+                var ifcWall = ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcWall>().Single();
+                Assert.Equal("RETAININGWALL", ifcWall.ObjectType?.ToString());
+                if (schema == IfcSchema.Ifc4) Assert.Equal("USERDEFINED", ifcWall.PredefinedType?.ToString());
+                var ifcType = ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcWallType>().Single();
+                Assert.Equal("USERDEFINED", ifcType.PredefinedType.ToString());
+                Assert.Equal("RETAININGWALL", ifcType.ElementType?.ToString());
+            }
+            var readWall = ((Building)IfcBackend.Reader.Read(path).Project.Sites[0].Facilities[0]).Storeys[0].Elements[0];
+            Assert.Equal("RETAININGWALL", readWall.PredefinedType);
+            Assert.Equal("RETAININGWALL", readWall.Type.PredefinedType);
+        }
+
+        /// <summary>
         /// In-place edits map read entities to a fresh copy of the source by entity label (#48). A source rewritten after
         /// the read has other labels, so the write must fail before anything is written instead of editing the wrong entities.
         /// </summary>

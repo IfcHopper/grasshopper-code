@@ -382,7 +382,7 @@ namespace IfcHopper.Core.Backends.Xbim
                     scope = ApplyStorey(storey, (IIfcBuildingStorey)entity, (Storey)baseline, parent);
                     break;
                 case FacilityPart part:
-                    if (part.Usage != ((FacilityPart)baseline).Usage) SetEnum(entity, "UsageType", part.Usage.ToString().ToUpperInvariant());
+                    if (part.Usage != ((FacilityPart)baseline).Usage) Builder.SetEnum(entity, "UsageType", part.Usage.ToString());
                     scope = ApplyPlacement(obj, product, baseline, parent, null);
                     break;
                 default:
@@ -742,7 +742,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 foreach (var element in spatial.ContainsElements.SelectMany(r => r.RelatedElements)) Collect(element, doomed);
         }
 
-        private static void ApplyRoot(ModelObject obj, IIfcRoot entity, ModelObject baseline)
+        private void ApplyRoot(ModelObject obj, IIfcRoot entity, ModelObject baseline)
         {
             if (obj.Name != baseline.Name) entity.Name = obj.Name == null ? (IfcLabel?)null : new IfcLabel(obj.Name);
             if (obj.Description != baseline.Description) entity.Description = obj.Description == null ? (IfcText?)null : new IfcText(obj.Description);
@@ -750,29 +750,22 @@ namespace IfcHopper.Core.Backends.Xbim
             if (obj is TypedModelObject typed && baseline is TypedModelObject typedBaseline &&
                 (typed.PredefinedType != typedBaseline.PredefinedType || typed.ObjectType != typedBaseline.ObjectType))
             {
-                var userDefined = typed.ObjectType == null ? (IfcLabel?)null : new IfcLabel(typed.ObjectType);
+                // Clear the old values, then write the new ones exactly as a new file would (#49): a value the file schema
+                // lacks becomes USERDEFINED with the value as ObjectType/ElementType, with a warning, and entities without a
+                // PredefinedType in this schema (e.g. IFC2X3 walls) keep their type in ObjectType, where it is read from.
                 switch (entity)
                 {
                     case IIfcObject ifcObject:
-                        SetEnum(entity, "PredefinedType", typed.PredefinedType);
-                        ifcObject.ObjectType = userDefined;
+                        Builder.SetEnum(entity, "PredefinedType", null);
+                        ifcObject.ObjectType = null;
+                        Builder.SetPredefinedType(ifcObject, typed, entity.ExpressType.Name);
                         break;
-                    case IIfcTypeProduct _:
-                        // Mandatory on most type classes.
-                        SetEnum(entity, "PredefinedType", typed.PredefinedType ?? "NOTDEFINED");
-                        if (entity is IIfcElementType elementType) elementType.ElementType = userDefined;
+                    case IIfcTypeProduct typeProduct:
+                        if (entity is IIfcElementType elementType) elementType.ElementType = null;
+                        Builder.SetTypePredefinedType(typeProduct, typed, entity.ExpressType.Name);
                         break;
                 }
             }
-        }
-
-        /// <summary>Sets an enum attribute that only exists on some (schema-specific) entity classes; null clears it.</summary>
-        private static void SetEnum(object entity, string property, string value)
-        {
-            var info = entity.GetType().GetProperty(property);
-            if (info == null) return;
-            var enumType = Nullable.GetUnderlyingType(info.PropertyType) ?? info.PropertyType;
-            info.SetValue(entity, value == null ? null : Enum.Parse(enumType, value));
         }
 
         /// <summary>
