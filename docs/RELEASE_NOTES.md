@@ -1,9 +1,28 @@
 # Release notes
 
-## Unreleased
+## 1.0.0-rc.1
 
+Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from beta.5
+
+No component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with beta.5 open with their wires and values. Only the layout of some components and three nicknames on newly placed components change.
+
+### Fixes and changes
+
+- Compact parameters no longer collapse a side (inputs or outputs) that has four parameters or fewer, or where collapsing would hide only one or two rows. **Deconstruct Model** showed only its Project output and now shows Author, Organization and Source too; the **Georeference** component hid its only output and now shows it. **Material**, **Modify Material**, **Deconstruct Context**, **Deconstruct Classification**, **Deconstruct Pset** and **Deconstruct Material** also show every row and no longer have the expand arrow. Components that hide three or more rows collapse as before. See [compact parameters](ADVANCED_INPUTS.md). [PR #144](https://github.com/IfcHopper/grasshopper-code/pull/144)
 - **Modify Site**, **Modify Space** and **Modify Facility Part** gave the edited object the same nickname as a child list (Si for Site and Sites, Sp for Space and Spaces, FP for Part and Parts), so the two inputs could not be told apart with nicknames shown. The edited object's input and output now have the nicknames Site, Space and Part. Names, order and types are unchanged; components already in a definition keep the nicknames saved with it.
 - Requirements wording: Rhino 8.20 is the minimum because the plugin builds against the Rhino 8.20 SDK. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them.
+
+### Known issues
+
+- The net8.0 and net10.0 builds ship System.Drawing.Common and System.Resources.Extensions 10.x; their effect on Rhino 8 for Mac is unverified. [#51](https://github.com/IfcHopper/grasshopper-code/issues/51)
+- Previews are not prepared again after undoing a preview change, and in hosts that raise no unit-change event; they are then computed on the first redraw.
+
+### Validation
+
+- Release candidate (2026-12-16), Windows x64, SDK 10.0.401: the Release build had no warnings; all 326 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate and class-colour checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.0.26300.09401 (.NET 10). The saved-sample, input and runtime-message checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP. The compact-parameter change was also tried by the maintainer in interactive Rhino on Windows.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.0.0-beta.5
 
