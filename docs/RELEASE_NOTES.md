@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The IfcHopper tab in Grasshopper's toolbar shows the plugin icon when tab icons are enabled in Grasshopper's display settings. Before, the tab had no icon. [#142](https://github.com/IfcHopper/grasshopper-code/issues/142)
 - The samples ZIP stores its folder paths with forward slashes. Up to 1.0.0-rc.1 it used backslashes, which some macOS and Linux tools extract as flat file names such as `IfcHopper samples\01 First building.gh`; the files themselves are unchanged.
 
 ## 1.0.0-rc.1
