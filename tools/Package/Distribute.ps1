@@ -63,7 +63,13 @@ try {
     foreach ($sample in $sampleFiles) { Copy-Item -LiteralPath $sample.FullName -Destination $sampleStage }
     Copy-Item -LiteralPath (Join-Path $sampleRoot 'ifc') -Destination $sampleStage -Recurse
     $sampleZip = Join-Path $artifacts "ifchopper-samples-$version.zip"
-    Compress-Archive -LiteralPath $sampleStage -DestinationPath $sampleZip -Force
+    # Windows PowerShell 5.1's Compress-Archive writes backslash entry names, which some
+    # macOS and Linux tools extract as flat file names. tar.exe writes forward slashes,
+    # as for the plugin ZIP in Package.ps1.
+    $stagedSampleZip = Join-Path $stage 'samples.zip'
+    & (Join-Path $env:SystemRoot 'System32\tar.exe') -a -c -f $stagedSampleZip -C $stage 'IfcHopper samples'
+    if ($LASTEXITCODE -ne 0) { throw 'Samples zip failed.' }
+    Move-Item -LiteralPath $stagedSampleZip -Destination $sampleZip -Force
 } finally {
     if (-not $KeepStage -and (Test-Path -LiteralPath $stage)) {
         $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
