@@ -68,6 +68,10 @@ namespace SampleBuilder
                     if (objectProxy.CreateInstance().GetType().Module.ModuleVersionId != metadata.GetGuid(metadata.GetModuleDefinition().Mvid))
                         throw new InvalidOperationException("SampleBuilder loaded a different IfcHopper build; remove other installed copies from this session.");
                 }
+                // The plugin's GH_AssemblyPriority registers the 16x16 tab icon (#142).
+                var tabIcon = Instances.ComponentServer.GetCategoryIcon("IfcHopper");
+                if (tabIcon == null || tabIcon.Width != 16 || tabIcon.Height != 16)
+                    throw new InvalidOperationException("The IfcHopper tab icon was not registered at 16x16 when the plugin loaded.");
 
                 if (args.Contains("--check-class-colours"))
                 {
