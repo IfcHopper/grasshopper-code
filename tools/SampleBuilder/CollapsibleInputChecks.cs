@@ -186,10 +186,31 @@ namespace SampleBuilder
             CheckStateTags(output);
             CheckInputControlCollapse();
             CheckDeconstructOutputs(output);
+            CheckFewParametersStayVisible();
             CheckIndividualControls(output);
             CheckVisibilityCompatibility();
             Console.WriteLine("All affected component families: arrow toggles, top collapse of all plus-opened inputs/outputs, undo/redo, registered identities and compact bounds passed.");
             return 0;
+        }
+
+        // A side never compacts when it has four parameters or fewer (Deconstruct Model used to show
+        // only Project; Georeference hid its only output, named like project metadata) or when
+        // compacting would hide only one or two rows (Material, Deconstruct Classification).
+        private static void CheckFewParametersStayVisible()
+        {
+            foreach (var (name, input) in new[] { ("Deconstruct Model", false), ("Georeference", false), ("Material", true),
+                ("Modify Material", true), ("Deconstruct Classification", false), ("Deconstruct Context", false),
+                ("Deconstruct Pset", false), ("Deconstruct Material", false) })
+            {
+                var canvas = new Canvas(expandAdvancedInputs: false);
+                using (canvas.Document)
+                {
+                    var component = (GH_Component)canvas.Ifc(name, 0, 0);
+                    component.Attributes.PerformLayout();
+                    Require((input ? component.Params.Input : component.Params.Output).All(p => !p.Attributes.Bounds.IsEmpty),
+                        $"{name}: a side with few parameters, or only one or two to hide, must keep every row visible.");
+                }
+            }
         }
 
         private static void CheckVisibilityCompatibility()
