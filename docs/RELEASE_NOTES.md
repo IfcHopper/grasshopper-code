@@ -2,11 +2,15 @@
 
 ## Unreleased
 
-### Alignments (1.1, read only)
+### Alignments (1.1)
 
 - Alignments in IFC4X3 files can be read. **Deconstruct Project** has a new last output, Alignments. **Deconstruct Alignment** gives the curve, length, layouts, referents and child alignments; **Deconstruct Layout** lists the segments of a horizontal, vertical or cant layout; **Deconstruct Referent** gives the distance along and the station. The curve is a polyline within the document tolerance; with cant, its height is that of the track centre.
 - All IFC transition curves are evaluated: clothoid, cubic, Helmert, Bloss, cosine, sine and Viennese bend. Objects and sectioned solids placed along such curves were skipped or had no placement before.
 - **Changed:** objects and sectioned solids placed on a curve with cant (`IfcSegmentedReferenceCurve`) are now tilted by the cant and raised with the track centre. Before, cant was ignored.
+- **Linear Placement** places objects at a distance along an alignment, with offsets, an orientation and the choice to follow the cant. Connect it to a Placement input: when the object is written to the IFC4X3 file that contains the alignment, it stays linked to it (`IfcLinearPlacement` with a Cartesian fallback, and `IfcRelPositions`). In other files the object is written at a fixed position, with a warning.
+- **Deconstruct Object**, **Site**, **Facility**, **Facility Part** and **Space** have a new last output, Linear Placement, shown with the advanced parameters. **Deconstruct Linear Placement** gives its alignment, distance and offsets.
+- Objects with a linear placement can be moved with **Modify Object**. Before, writing the file failed.
+- Alignments that a file stores in a site or facility instead of directly under the project are read too, with a warning.
 - Alignments stay unchanged when a file is edited, but cannot be created, added or removed. Writing to a new file leaves them out with a warning.
 - The new components are in their own panel, **6 - Alignment**. Utilities is now panel 7 and Params panel 8.
 - Definitions saved with an earlier version open without "Archive is corrupt" errors when a component has gained parameters.

@@ -35,6 +35,7 @@ namespace IfcHopper.Components
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.OutputDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterOutput(this);
             RegisterPlacementOutput(pManager);
+            RegisterLinearPlacementOutput(pManager);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -51,6 +52,7 @@ namespace IfcHopper.Components
             DA.SetDataList(7, facility.Spaces.Select(s => new SpaceGoo(s)));
             DA.SetDataList(8, facility.Elements.Select(e => new ElementGoo(e)));
             SetMetadataOutputs(DA, facility, 9, 11);
+            SetLinearPlacement(DA, facility);
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructFacility;

@@ -8,6 +8,7 @@ using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
 using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
+using IfcLinearPlacement = Xbim.Ifc4x3.GeometricConstraintResource.IfcLinearPlacement;
 using IfcReferent = Xbim.Ifc4x3.ProductExtension.IfcReferent;
 
 namespace IfcHopper.Core.Backends.Xbim
@@ -146,9 +147,14 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
+        private readonly Dictionary<IfcAlignment, Alignment> _loadedAlignments = new Dictionary<IfcAlignment, Alignment>();
+
+        /// <summary>The object of an alignment, converted once so that the objects placed along it share it and its evaluated line.</summary>
         private Alignment LoadAlignment(IfcAlignment entity)
         {
-            var alignment = Init(new Alignment(), entity);
+            if (_loadedAlignments.TryGetValue(entity, out var converted)) return converted;
+
+            var alignment = _loadedAlignments[entity] = Init(new Alignment(), entity);
             ReadPredefinedType(alignment, entity);
             alignment.LoadLayouts(() => _alignmentReader.Horizontal(entity), () => _alignmentReader.Vertical(entity), () => _alignmentReader.Cant(entity));
             alignment.LoadReferents(() => _alignmentReader.Referents(entity).Select(LoadReferent));
@@ -267,12 +273,22 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         internal static IEnumerable<IIfcObjectDefinition> MappedChildren(IIfcObjectDefinition entity)
         {
-            var aggregated = Children(entity).Where(c => IsMapped(c) && !IsVoiding(c));
+            var aggregated = Children(entity).Where(c => IsMapped(c) && !IsVoiding(c) && !(c is IfcAlignment alignment && IsMisplaced(alignment)));
+            if (entity is IIfcProject project) return aggregated.Concat(MisplacedAlignments(project));
             if (!(entity is IIfcSpatialElement spatial)) return aggregated;
             var contained = spatial.ContainsElements.SelectMany(r => r.RelatedElements).OfType<IIfcElement>()
                 .Where(e => !e.Decomposes.Any(r => r.RelatingObject is IIfcElement) && !IsVoiding(e));
             return aggregated.Concat(contained).Distinct();
         }
+
+        /// <summary>
+        /// Alignments that are neither aggregated to a project nor to another alignment, e.g. contained in a site or railway. IFC 4.3 does not
+        /// allow this, but older files do it; they are read as alignments of the project.
+        /// </summary>
+        internal static IEnumerable<IfcAlignment> MisplacedAlignments(IIfcProject project) => project.Model.Instances.OfType<IfcAlignment>().Where(IsMisplaced);
+
+        internal static bool IsMisplaced(IfcAlignment alignment) =>
+            !alignment.Decomposes.Any(r => r.RelatingObject is IIfcProject || r.RelatingObject is IfcAlignment);
 
         /// <summary>True for an opening that voids an element (listed in that element's openings).</summary>
         private static bool IsVoiding(IIfcObjectDefinition entity) => entity is IIfcFeatureElementSubtraction opening && opening.VoidsElements != null;
@@ -295,6 +311,8 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 target.Placement = ReadPlacement(product, out var warning);
                 target.PlacementWarning = warning;
+                if (target.Placement != null && product.ObjectPlacement is IfcLinearPlacement linear)
+                    target.Placement = target.Placement.WithLinear(_alignmentReader.Linear(linear, LoadAlignment));
             }
             if (entity is IIfcObjectDefinition definition)
             {

@@ -9,7 +9,7 @@ using static SampleBuilder.HostCheck;
 
 namespace SampleBuilder
 {
-    /// <summary>Reads the public alignment fixtures and deconstructs their alignments, layouts and referents in metres and millimetres.</summary>
+    /// <summary>Reads the public alignment fixtures and deconstructs their alignments, layouts, referents and linear placements in metres and millimetres.</summary>
     internal static class AlignmentChecks
     {
         private const double Length = 1029.3720713;
@@ -30,6 +30,7 @@ namespace SampleBuilder
                     doc.ModelAbsoluteTolerance = 0.001 * scale;
                     Check(path, scale);
                     CheckCosineCant(cosine, scale);
+                    CheckLinearPlacement(path, scale);
                 }
             }
             Console.WriteLine("Alignment checks passed in metres and millimetres.");
@@ -122,6 +123,92 @@ namespace SampleBuilder
                 var curve = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value;
                 Require(curve.PointAtStart.DistanceTo(new Point3d(0, 0, 0.08 * scale)) < 1e-6 * scale, $"Wrong start of the cosine alignment: {curve.PointAtStart}.");
                 Require(curve.PointAtEnd.DistanceTo(new Point3d(98.9298874 * scale, 13.1346247 * scale, 0)) < 1e-5 * scale, $"Wrong end of the cosine alignment: {curve.PointAtEnd}.");
+            }
+        }
+
+        /// <summary>
+        /// Reads the position of a signal, moves the signal 100 m along the alignment, writes the file and reads it back. Also places by a list of
+        /// distances, one of them beyond the end.
+        /// </summary>
+        private static void CheckLinearPlacement(string path, double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-linear-" + Guid.NewGuid().ToString("N"));
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                GH_Component Place(string name) => (GH_Component)canvas.Ifc(name, 0, 0);
+                GH_Component Position(string file, out GH_Component find, out GH_Component read, out GH_Component placement)
+                {
+                    read = Place("Read IFC");
+                    Canvas.Set(read, "Path", file);
+                    find = Place("Find Objects");
+                    canvas.Wire(read, find, "Model");
+                    Canvas.Set(find, "Name", "^Route Indicator_01$");
+                    placement = Place("Deconstruct Object");
+                    canvas.Wire(find, placement, "Object", "Elements");
+                    var linear = Place("Deconstruct Linear Placement");
+                    canvas.Wire(placement, linear, "Placement", "Linear Placement");
+                    return linear;
+                }
+
+                var source = Position(path, out var found, out var model, out _);
+                var place = Place("Linear Placement");
+                foreach (var name in new[] { "Alignment", "Lateral", "Vertical", "Axes", "Follow Cant" }) canvas.Wire(source, place, name, name);
+                Canvas.Set(place, "Distance", 453.1 * scale);
+                var modify = Place("Modify Object");
+                canvas.Wire(found, modify, "Object", "Elements");
+                canvas.Wire(place, modify, "Placement");
+                var apply = Place("Apply Edits");
+                canvas.Wire(model, apply, "Model");
+                canvas.Wire(modify, apply, "Edits");
+                var write = Place("Write IFC");
+                canvas.Wire(apply, write, "Model");
+                Canvas.Set(write, "Name", "moved");
+                Canvas.Set(write, "Directory", directory);
+                Canvas.Set(write, "Write", true);
+                var plane = (GH_Component)canvas.Native("Deconstruct Plane", 0, 0);
+                canvas.Wire(place, plane, "Plane");
+
+                var row = Place("Linear Placement");
+                canvas.Wire(source, row, "Alignment", "Alignment");
+                Canvas.Set(row, "Distance", 0.0, 10 * scale, 2000 * scale);
+                Canvas.Set(row, "Follow Cant", true);
+                canvas.Document.Enabled = true;
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+
+                foreach (var component in new[] { source, place, modify, apply, write, plane })
+                    Require(component.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0 && component.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Count == 0,
+                        component.Name + ": " + string.Join("; ", component.RuntimeMessages(GH_RuntimeMessageLevel.Error).Concat(component.RuntimeMessages(GH_RuntimeMessageLevel.Warning))));
+                Near(Numbers(source, "Distance").Single(), 353.1 * scale, 1e-6 * scale, "distance of the signal");
+                Near(Numbers(source, "Lateral").Single(), 3 * scale, 1e-6 * scale, "lateral offset of the signal");
+                Require(Goo(source, "Follow Cant").OfType<GH_Boolean>().Single().Value == false, "The signal refers to the line without cant.");
+                var origin = Goo(plane, "Origin").OfType<GH_Point>().Single().Value;
+
+                Require(Goo(row, "Placement").Length == 3, "Linear Placement must give one placement per distance.");
+                Require(row.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Count == 1, "A distance beyond the end must give one warning.");
+
+                // Internalised data keeps the plane.
+                var goo = Goo(place, "Placement").Single();
+                var chunk = new GH_IO.Serialization.GH_LooseChunk("placement");
+                var copy = (IGH_Goo)Activator.CreateInstance(goo.GetType());
+                Require(goo.Write(chunk) && copy.Read(chunk) && copy.CastTo(out GH_Plane saved) && saved.Value.Origin.DistanceTo(origin) < 1e-9 * scale,
+                    "An internalised linear placement must keep its plane.");
+
+                var check = new Canvas();
+                try
+                {
+                    canvas = check;
+                    using (check.Document)
+                    {
+                        var written = Position(Path.Combine(directory, "moved.ifc"), out _, out _, out var signal);
+                        check.Document.Enabled = true;
+                        check.Document.NewSolution(true, GH_SolutionMode.Silent);
+                        Near(Numbers(written, "Distance").Single(), 453.1 * scale, 1e-6 * scale, "distance of the written signal");
+                        var position = Goo(signal, "Placement").OfType<GH_Plane>().Single().Value.Origin;
+                        Require(position.DistanceTo(origin) < 1e-6 * scale, $"The written signal is at {position} instead of {origin}.");
+                    }
+                }
+                finally { Directory.Delete(directory, true); }
             }
         }
 

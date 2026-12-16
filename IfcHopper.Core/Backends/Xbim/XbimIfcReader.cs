@@ -86,7 +86,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 SourcePath = Path.GetFullPath(path),
                 SourceSchemas = Array.AsReadOnly(model.Header.FileSchema.Schemas.ToArray()),
                 ReadWarnings = XbimDocumentCache.ReadWarnings(model, source => XbimCoordinateChecks.Warnings(model)
-                    .Concat(ProductWarnings(project)).Concat(XbimAbstractProductChecks.Warnings(model, source))
+                    .Concat(AlignmentWarnings(project)).Concat(ProductWarnings(project)).Concat(XbimAbstractProductChecks.Warnings(model, source))
                     .Concat(loader.PlacementWarnings(model.Instances.OfType<IIfcProduct>())).ToArray()),
                 Author = fileName.AuthorName.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 Organization = fileName.Organization.FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
@@ -158,10 +158,24 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>The aggregating object, or for elements the containing spatial structure.</summary>
         private static IIfcObjectDefinition Parent(IIfcObjectDefinition entity) =>
             (entity as IIfcFeatureElementSubtraction)?.VoidsElements?.RelatingBuildingElement ??
+            (entity is IfcAlignment alignment && XbimModelLoader.IsMisplaced(alignment) ? FindProject(entity.Model) : null) ??
             (IIfcObjectDefinition)entity.Decomposes.FirstOrDefault()?.RelatingObject ??
             (entity as IIfcElement)?.ContainedInStructure.FirstOrDefault()?.RelatingStructure;
 
         private static IIfcProject FindProject(IModel model) => model.Instances.FirstOrDefault<IIfcProject>();
+
+        private static IEnumerable<string> AlignmentWarnings(IIfcProject project)
+        {
+            var misplaced = XbimModelLoader.MisplacedAlignments(project).ToList();
+            if (misplaced.Count == 0) yield break;
+            string Where(IfcAlignment alignment)
+            {
+                var parent = alignment.ContainedInStructure.Select(r => r.RelatingStructure as IIfcRoot).Concat(alignment.Decomposes.Select(r => r.RelatingObject)).FirstOrDefault(p => p != null);
+                return parent == null ? $"'{alignment.Name}' (no parent)" : $"'{alignment.Name}' (in {parent.ExpressType.Name} '{parent.Name}')";
+            }
+            yield return $"IfcAlignment: {misplaced.Count} alignment(s) are not aggregated to the project, as IFC 4.3 requires: " +
+                string.Join(", ", misplaced.Take(5).Select(Where)) + (misplaced.Count > 5 ? ", …" : "") + ". They are read as alignments of the project.";
+        }
 
         // Inspect backend relationships only: do not materialize the lazy Core tree or geometry.
         private static IEnumerable<string> ProductWarnings(IIfcProject project)

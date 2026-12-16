@@ -9,8 +9,8 @@ namespace IfcHopper.Components
     {
         public const string Name = "Placement";
         public const string NickName = "Pl";
-        public const string Description = "World placement plane. Empty: the placement of the parent.";
-        public const string ModifyDescription = "New world placement plane. Unconnected or connected but empty: unchanged.";
+        public const string Description = "World placement plane, or a Linear Placement along an alignment. Empty: the placement of the parent.";
+        public const string ModifyDescription = "New world placement plane, or a Linear Placement along an alignment. Unconnected or connected but empty: unchanged.";
 
         /// <summary>Adds the Placement input; call from RegisterInputParams.</summary>
         public static void RegisterInput(GH_Component component, string description) =>
@@ -20,7 +20,8 @@ namespace IfcHopper.Components
         public static Placement Read(GH_Component component, IGH_DataAccess DA, int index)
         {
             PlacementGoo goo = null;
-            return ComponentInputs.TryGetValid(DA, index, ref goo) ? DocumentUnits.For(component).ToPlacement(goo.Value) : null;
+            if (!ComponentInputs.TryGetValid(DA, index, ref goo)) return null;
+            return goo.Linked ?? DocumentUnits.For(component).ToPlacement(goo.Value);
         }
     }
 }

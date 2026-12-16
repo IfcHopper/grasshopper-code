@@ -1,5 +1,6 @@
 using Grasshopper.Kernel;
 using IfcHopper.Core.Model;
+using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
@@ -31,6 +32,19 @@ namespace IfcHopper.Components
         protected void SetPlacement(IGH_DataAccess DA, int index, ModelObject obj)
         {
             if (obj.Placement != null) DA.SetData(index, DocumentUnits.For(this).ToPlane(obj.Placement));
+        }
+
+        protected const string LinearPlacementOutput = "Linear Placement";
+
+        /// <summary>Adds the Linear Placement output; call last from RegisterOutputParams.</summary>
+        protected static void RegisterLinearPlacementOutput(GH_OutputParamManager pManager) =>
+            pManager.AddParameter(new PlacementParam(), LinearPlacementOutput, "LP",
+                "Placement with its position along an alignment (IfcLinearPlacement); see Deconstruct Linear Placement. Empty for other placements.", GH_ParamAccess.item);
+
+        protected void SetLinearPlacement(IGH_DataAccess DA, ModelObject obj)
+        {
+            if (obj.Placement?.Linear != null)
+                DA.SetData(LinearPlacementOutput, new PlacementGoo(DocumentUnits.For(this).ToPlane(obj.Placement), obj.Placement));
         }
 
         protected void SetMetadataOutputs(IGH_DataAccess DA, ModelObject obj, int propertySetsIndex, int? placementIndex = null)

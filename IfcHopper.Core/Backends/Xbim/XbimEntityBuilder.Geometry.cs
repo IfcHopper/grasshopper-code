@@ -142,8 +142,11 @@ namespace IfcHopper.Core.Backends.Xbim
         private static bool IsModelContext(IIfcGeometricRepresentationContext context) =>
             context != null && Dimension(context) == 3 && string.Equals(context.ContextType, RepresentationContext.ModelType, StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Local placement of a world placement, relative to the parent frame.</summary>
-        internal IIfcLocalPlacement NewPlacement(Frame parent, Placement world) =>
+        /// <summary>Placement of an object: along its alignment when it is linked to one and the file allows it, else relative to the parent frame.</summary>
+        internal IIfcObjectPlacement NewPlacement(Frame parent, Placement world) =>
+            (world.Linear == null ? null : NewLinearPlacement(world)) ?? (IIfcObjectPlacement)NewLocalPlacement(parent, world);
+
+        private IIfcLocalPlacement NewLocalPlacement(Frame parent, Placement world) =>
             New<IIfcLocalPlacement>(p =>
             {
                 p.PlacementRelTo = parent.Ifc;

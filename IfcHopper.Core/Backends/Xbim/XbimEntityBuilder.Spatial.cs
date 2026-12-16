@@ -88,7 +88,7 @@ namespace IfcHopper.Core.Backends.Xbim
         internal void AddChildren(ModelObject parent, IIfcObjectDefinition entity, Frame frame)
         {
             if (parent.Children.Any(c => c is Alignment))
-                Warn("Alignments are not written to the new file: writing them is not supported yet. Objects placed along them keep their position.");
+                Warn("Alignments are not written to the new file: writing them is not supported yet.");
             var created = parent.Children.Where(c => !(c is Alignment)).Select(c => AddChild(parent, c, frame)).ToList();
             if (entity is IIfcSpatialElement spatial)
             {

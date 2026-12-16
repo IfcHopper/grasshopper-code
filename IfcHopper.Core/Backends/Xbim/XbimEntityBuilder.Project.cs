@@ -143,7 +143,8 @@ namespace IfcHopper.Core.Backends.Xbim
             public Frame(IIfcObjectPlacement ifc, Placement world, Placement elevationBase = null)
             {
                 Ifc = ifc;
-                World = world;
+                // Children without a placement take over this one, but not its link to an alignment.
+                World = world.WithLinear(null);
                 ElevationBase = elevationBase;
             }
         }

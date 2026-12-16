@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.Model;
+using Xbim.Common;
 using Xbim.Ifc4x3.GeometricConstraintResource;
 using Xbim.Ifc4x3.GeometryResource;
 using Xbim.Ifc4x3.Kernel;
@@ -84,6 +85,58 @@ namespace IfcHopper.Core.Backends.Xbim
             return Length(distance) + (point.OffsetLongitudinal.HasValue ? Length(point.OffsetLongitudinal.Value) : 0);
         }
 
+        /// <summary>The alignment whose curve a linear placement refers to, and how that curve relates to the alignment's line.</summary>
+        private sealed class CurveOwner
+        {
+            public IfcAlignment Alignment;
+            /// <summary>The alignment's curve without cant.</summary>
+            public IfcCurve Upright;
+        }
+
+        private Dictionary<IfcCurve, CurveOwner> _owners;
+
+        /// <summary>
+        /// Position of a linear placement along its alignment; null when it does not refer to the curve of an alignment by length, or is placed in
+        /// another coordinate system than the alignment.
+        /// </summary>
+        /// <param name="load">Gives the object of an alignment; called on first access to <see cref="LinearPlacement.Alignment"/>.</param>
+        public LinearPlacement Linear(IfcLinearPlacement placement, Func<IfcAlignment, Alignment> load)
+        {
+            var axis = placement.RelativePlacement;
+            if (!(axis?.Location is IfcPointByDistanceExpression point) || point.BasisCurve == null || !(point.DistanceAlong is IfcLengthMeasure)) return null;
+            _owners = _owners ?? CurveOwners(placement.Model);
+            if (!_owners.TryGetValue(point.BasisCurve, out var owner)) return null;
+            if (placement.PlacementRelTo != owner.Alignment.ObjectPlacement && !SameFrame(_curves.Resolve(placement.PlacementRelTo), _curves.Resolve(owner.Alignment.ObjectPlacement)))
+                return null;
+
+            var (_, distance, lateral, vertical) = _curves.Expression(axis);
+            var cant = point.BasisCurve is IfcSegmentedReferenceCurve;
+            // Objects on the horizontal curve of an alignment with heights: the height becomes part of the vertical offset.
+            if (!cant && point.BasisCurve != owner.Upright) vertical += _curves.Curve(point.BasisCurve).At(distance).Point[2] - _curves.Curve(owner.Upright).At(distance).Point[2];
+            var axes = axis.Axis == null && axis.RefDirection == null ? null : new Placement(new double[3],
+                axis.RefDirection != null ? Direction(axis.RefDirection) : new[] { 1.0, 0, 0 }, axis.Axis != null ? Direction(axis.Axis) : new[] { 0, 0, 1.0 });
+            return new LinearPlacement(owner.Alignment.GlobalId, () => load(owner.Alignment), distance * _toMetres, lateral * _toMetres, vertical * _toMetres, axes, cant);
+        }
+
+        private static Dictionary<IfcCurve, CurveOwner> CurveOwners(IModel model)
+        {
+            var owners = new Dictionary<IfcCurve, CurveOwner>();
+            var alignments = model.Instances.OfType<IfcAlignment>().Select(a => new CurveOwner { Alignment = a, Upright = BasisCurve(a, false) }).Where(o => o.Upright != null).ToList();
+            // Child alignments share the horizontal curve of their parent, so every alignment first gets its own curve.
+            foreach (var owner in alignments)
+                foreach (var curve in new[] { Curve(owner.Alignment), owner.Upright })
+                    if (!owners.ContainsKey(curve)) owners.Add(curve, owner);
+            foreach (var owner in alignments)
+                if (owner.Upright is IfcGradientCurve gradient && gradient.BaseCurve != null && !owners.ContainsKey(gradient.BaseCurve)) owners.Add(gradient.BaseCurve, owner);
+            return owners;
+        }
+
+        private static bool SameFrame(Affine a, Affine b)
+        {
+            bool Same(double[] u, double[] v) => u.Zip(v, (x, y) => Math.Abs(x - y)).All(d => d < 1e-9);
+            return Same(a.Origin, b.Origin) && Same(a.X, b.X) && Same(a.Z, b.Z);
+        }
+
         /// <summary>The line from the curve in the file, or from the layouts when the file has none or it cannot be read.</summary>
         public AlignmentEvaluation Evaluate(IfcAlignment entity, Alignment alignment)
         {
@@ -154,9 +207,16 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>The alignment's curve: its Axis representation, else any other curve (e.g. FootPrint).</summary>
-        private static IfcCurve Curve(IfcAlignment alignment) =>
+        internal static IfcCurve Curve(IfcAlignment alignment) =>
             (alignment.Representation?.Representations ?? Enumerable.Empty<IfcRepresentation>())
                 .OrderBy(r => r.RepresentationIdentifier == "Axis" ? 0 : 1).SelectMany(r => r.Items).OfType<IfcCurve>().FirstOrDefault();
+
+        /// <summary>The curve objects on the alignment refer to: its line, or without cant the gradient curve under it. Null when the file has none.</summary>
+        internal static IfcCurve BasisCurve(IfcAlignment alignment, bool cant)
+        {
+            var curve = Curve(alignment);
+            return !cant && curve is IfcSegmentedReferenceCurve reference ? reference.BaseCurve : curve;
+        }
 
         private static IEnumerable<T> Nested<T>(IfcObjectDefinition entity) => entity.IsNestedBy.SelectMany(r => r.RelatedObjects).OfType<T>();
 

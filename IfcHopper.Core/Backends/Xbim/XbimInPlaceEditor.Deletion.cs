@@ -8,6 +8,9 @@ using Xbim.Common.Metadata;
 using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
 using Xbim.Ifc4.MeasureResource;
+using Xbim.Ifc4x3.GeometricConstraintResource;
+using Xbim.Ifc4x3.GeometryResource;
+using Xbim.Ifc4x3.ProductExtension;
 using Xbim.IO.Memory;
 using Builder = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder;
 using Frame = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder.Frame;
@@ -57,7 +60,8 @@ namespace IfcHopper.Core.Backends.Xbim
                 var values = value is System.Collections.IEnumerable list && !(value is string) ? list.Cast<object>() : new[] { value };
                 foreach (var part in values.OfType<IPersistEntity>())
                     if (part is IIfcPresentationStyle || part is IIfcPresentationStyleAssignment || part is IIfcSurfaceStyleShading ||
-                        part is IIfcColourRgb || part is IIfcAxis2Placement || part is IIfcCartesianPoint || part is IIfcDirection)
+                        part is IIfcColourRgb || part is IIfcAxis2Placement || part is IIfcCartesianPoint || part is IIfcDirection ||
+                        part is IfcAxis2PlacementLinear || part is IfcPointByDistanceExpression)
                         yield return part;
             }
         }
@@ -113,7 +117,8 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             if (roots.Count == 0) return;
             var doomed = new HashSet<IIfcObjectDefinition>();
-            foreach (var root in roots) Collect(root, doomed);
+            var alignments = new List<IfcAlignment>();
+            foreach (var root in roots) Collect(root, doomed, alignments);
 
             // Found before deleting, while the relationships still refer to the doomed objects.
             var kinds = doomed.Select(entity => entity.GetType()).Distinct().ToList();
@@ -145,7 +150,12 @@ namespace IfcHopper.Core.Backends.Xbim
             var deletedPlacements = placements.Where(p => p.PlacesObject.All(doomed.Contains) &&
                 p.ReferencedByPlacements.All(l => l.PlacesObject.Any() && l.PlacesObject.All(doomed.Contains))).ToList();
             foreach (var placement in deletedPlacements)
+            {
                 if (placement is IIfcLocalPlacement local) Release(local.RelativePlacement as IPersistEntity);
+                if (!(placement is IfcLinearPlacement linear)) continue;
+                Release(linear.RelativePlacement);
+                Release(linear.CartesianPosition);
+            }
 
             foreach (var entity in doomed) _byGlobalId.Remove(entity.GlobalId);
             // xBIM can remove references to all products and placements in a single transaction-aware pass.
@@ -163,6 +173,14 @@ namespace IfcHopper.Core.Backends.Xbim
                 var items = Items(set).ToList();
                 Delete(set);
                 _detachedSetItems.UnionWith(items);
+            }
+
+            // Alignments stored in a deleted spatial object are read as children of the project, so they stay, now where IFC 4.3 wants them.
+            alignments.RemoveAll(a => !XbimModelLoader.IsMisplaced(a));
+            if (alignments.Count > 0)
+            {
+                AttachAggregated(_ifc.Instances.FirstOrDefault<IIfcProject>(), alignments.Cast<IIfcObjectDefinition>().ToList());
+                _remarks.Add($"{alignments.Count} alignment(s) stored in deleted spatial objects are kept, now directly under the project.");
             }
 
             _remarks.Add($"Deleted {string.Join(", ", summary)}, with what only they used.");
@@ -222,16 +240,24 @@ namespace IfcHopper.Core.Backends.Xbim
             lock (DeleteLock) _ifc.Delete(entity);
         }
 
-        /// <summary>The object and its subtree: aggregated and nested objects (e.g. ports), contained elements and openings.</summary>
-        private static void Collect(IIfcObjectDefinition entity, HashSet<IIfcObjectDefinition> doomed)
+        /// <summary>
+        /// The object and its subtree: aggregated and nested objects (e.g. ports), contained elements and openings. Alignments in it are not
+        /// part of it (<see cref="XbimModelLoader.MisplacedAlignments"/>) and go to <paramref name="alignments"/>.
+        /// </summary>
+        private static void Collect(IIfcObjectDefinition entity, HashSet<IIfcObjectDefinition> doomed, List<IfcAlignment> alignments)
         {
+            if (entity is IfcAlignment alignment)
+            {
+                alignments.Add(alignment);
+                return;
+            }
             if (!doomed.Add(entity)) return;
-            foreach (var child in XbimModelLoader.Children(entity)) Collect(child, doomed);
-            foreach (var nested in entity.IsNestedBy.SelectMany(r => r.RelatedObjects).ToList()) Collect(nested, doomed);
+            foreach (var child in XbimModelLoader.Children(entity)) Collect(child, doomed, alignments);
+            foreach (var nested in entity.IsNestedBy.SelectMany(r => r.RelatedObjects).ToList()) Collect(nested, doomed, alignments);
             if (entity is IIfcElement host)
-                foreach (var opening in host.HasOpenings.Select(r => r.RelatedOpeningElement).Where(o => o != null).ToList()) Collect(opening, doomed);
+                foreach (var opening in host.HasOpenings.Select(r => r.RelatedOpeningElement).Where(o => o != null).ToList()) Collect(opening, doomed, alignments);
             if (entity is IIfcSpatialElement spatial)
-                foreach (var element in spatial.ContainsElements.SelectMany(r => r.RelatedElements)) Collect(element, doomed);
+                foreach (var element in spatial.ContainsElements.SelectMany(r => r.RelatedElements)) Collect(element, doomed, alignments);
         }
     }
 }

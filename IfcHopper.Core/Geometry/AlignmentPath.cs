@@ -8,7 +8,7 @@ namespace IfcHopper.Core.Geometry
     /// <summary>The line of an alignment in world coordinates. All lengths are in metres; distances are measured along the horizontal curve.</summary>
     public sealed class AlignmentPath
     {
-        private readonly AlignmentCurve _curve;
+        private readonly AlignmentCurve _curve, _upright;
         private readonly double _toMetres;
         private readonly Placement _world;
         private readonly Affine _toWorld;
@@ -25,6 +25,7 @@ namespace IfcHopper.Core.Geometry
         internal AlignmentPath(AlignmentCurve curve, double toMetres, Placement world)
         {
             _curve = curve;
+            _upright = curve.HasCant ? curve.WithCant(null) : curve;
             _toMetres = toMetres;
             _world = world;
             _toWorld = world.ToAffine();
@@ -34,10 +35,18 @@ namespace IfcHopper.Core.Geometry
         /// Frame at a distance along: X along the horizontal tangent, Y to the left, Z up, tilted around X by the cant.
         /// Beyond the ends the line continues along its end tangents.
         /// </summary>
-        public Placement PlacementAt(double distance)
+        /// <param name="distance">Distance along the horizontal curve.</param>
+        /// <param name="lateral">Horizontal offset, positive to the left.</param>
+        /// <param name="vertical">Vertical offset, positive upwards.</param>
+        /// <param name="cant">False for the frame without cant: upright, at the height of the vertical layout.</param>
+        public Placement PlacementAt(double distance, double lateral = 0, double vertical = 0, bool cant = true)
         {
-            var (point, angle, tilt) = _curve.At(distance / _toMetres);
+            var (point, angle, tilt) = (cant ? _curve : _upright).At(distance / _toMetres);
             var axes = AlignmentCurve.Axes(angle, tilt);
+            // The offsets are horizontal and vertical, also when cant tilts the axes.
+            point[0] -= lateral / _toMetres * Math.Sin(angle);
+            point[1] += lateral / _toMetres * Math.Cos(angle);
+            point[2] += vertical / _toMetres;
             return new Placement(ToWorld(point), _toWorld.ApplyVector(axes.X), _toWorld.ApplyVector(axes.Z));
         }
 
