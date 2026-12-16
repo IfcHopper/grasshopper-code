@@ -184,6 +184,31 @@ namespace IfcHopper.Core.Geometry
                 var f = _shape(Math.Max(0, Math.Min(1, (distance - Start) / Length)));
                 return (_startHeight + f * (_endHeight - _startHeight), _tilt(f));
             }
+
+            public double StartHeight => _startHeight;
+            public double EndHeight => _endHeight;
+
+            /// <summary>Height within the segment, with its first and second derivative by distance.</summary>
+            public (double Height, double Slope, double Second) HeightAt(double distance)
+            {
+                // Shapes are given by their values only: use finite differences, one-sided at the ends.
+                const double h = 1e-3;
+                double x = Math.Max(0, Math.Min(1, (distance - Start) / Length)), change = _endHeight - _startHeight, f = _shape(x), first, second;
+                if (x >= h && x <= 1 - h)
+                {
+                    double before = _shape(x - h), after = _shape(x + h);
+                    first = (after - before) / (2 * h);
+                    second = (after - 2 * f + before) / (h * h);
+                }
+                else
+                {
+                    var step = x < h ? h : -h;
+                    double f1 = _shape(x + step), f2 = _shape(x + 2 * step), f3 = _shape(x + 3 * step);
+                    first = (-11 * f + 18 * f1 - 9 * f2 + 2 * f3) / (6 * step);
+                    second = (2 * f - 5 * f1 + 4 * f2 - f3) / (h * h);
+                }
+                return (_startHeight + f * change, first * change / Length, second * change / (Length * Length));
+            }
         }
 
         private readonly Segment[] _segments;
@@ -194,11 +219,44 @@ namespace IfcHopper.Core.Geometry
             if (_segments.Length == 0) throw new ArgumentException("The cant has no segments.");
         }
 
-        public (double Height, double Tilt) At(double distance)
+        public (double Height, double Tilt) At(double distance) => PartAt(distance).At(distance);
+
+        private Segment PartAt(double distance)
         {
             var i = _segments.Length - 1;
             while (i > 0 && _segments[i].Start > distance) i--;
-            return _segments[i].At(distance);
+            return _segments[i];
+        }
+
+        /// <summary>Distances where a change in height starts or ends, or where the height jumps.</summary>
+        public IEnumerable<double> HeightBoundaries
+        {
+            get
+            {
+                for (int i = 0; i < _segments.Length; i++)
+                {
+                    var segment = _segments[i];
+                    if (segment.HeightChange > 1e-12)
+                    {
+                        yield return segment.Start;
+                        yield return segment.Start + segment.Length;
+                    }
+                    else if (i > 0 && Math.Abs(segment.StartHeight - _segments[i - 1].EndHeight) > 1e-12) yield return segment.Start;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Height with its first and second derivative as a function of distance, for the segment at <paramref name="distance"/> only;
+        /// <paramref name="level"/> when it is constant there.
+        /// </summary>
+        public Func<double, (double Height, double Slope, double Second)> HeightsNear(double distance, out bool level)
+        {
+            var segment = PartAt(distance);
+            level = segment.HeightChange <= 1e-12 || distance < segment.Start || distance > segment.Start + segment.Length;
+            if (!level) return segment.HeightAt;
+            var height = segment.At(distance).Height;
+            return at => (height, 0, 0);
         }
 
         /// <summary>

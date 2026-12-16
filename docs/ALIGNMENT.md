@@ -92,7 +92,10 @@ Rules:
 New parameters: Alignment, Alignment Layout, Referent.
 
 - Rhino has no clothoid type, so transition curves come from the list inputs. A Rhino curve with spans other than lines and arcs is an error that names the span; it is never approximated silently.
-- The output curve is sampled within the document tolerance for display and modelling. Exact values stay in the layouts.
+- The output curve is a polycurve, split where the horizontal or vertical segment changes or the cant changes the height. Exact values stay in the layouts.
+  - Lines: straights with a constant gradient. Arcs: circular curves at constant height, and vertical arcs on a straight.
+  - NURBS: everything else. A circular curve with a gradient is a helix, so it cannot be a Rhino arc. These are quintic splines with the exact position, tangent and curvature at their knots, with knots added until the deviation is within the document tolerance. Parabolas on a straight are exact.
+  - Gaps in the file up to the tolerance are closed by moving the end of a segment, larger ones with a line.
 - The object and the alignment it is placed on must be in the same model. Otherwise Write IFC reports an error, as it does for elements filling an opening.
 
 ## Writing

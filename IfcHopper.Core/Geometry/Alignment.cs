@@ -173,6 +173,9 @@ namespace IfcHopper.Core.Geometry
         public override double MinRadius(double u0, double u1) => MinRadius(u0, u1, 8);
     }
 
+    /// <summary>Segments that are straight or have a constant radius can be represented exactly by lines and arcs.</summary>
+    internal enum SegmentShape { Straight, Circular, Other }
+
     /// <summary>
     /// IfcCurveSegment: the parent curve from Start over Length (negative: backwards), moved so that its start point and
     /// travel direction coincide with the segment placement.
@@ -206,6 +209,11 @@ namespace IfcHopper.Core.Geometry
             return (new[] { _origin[0] + dx * cos - dy * sin, _origin[1] + dx * sin + dy * cos }, TravelAngle(u) + _rotation);
         }
 
+        /// <summary>Curvature at distance <paramref name="t"/> from the segment start, positive turning left in the direction of travel.</summary>
+        public double CurvatureAt(double t) => _direction * _curve.Curvature(_start + _direction * t);
+
+        public SegmentShape Shape => _curve is LineCurve ? SegmentShape.Straight : _curve is CircleCurve ? SegmentShape.Circular : SegmentShape.Other;
+
         public double MinRadius => _curve.MinRadius(_start, _start + _direction * Length);
     }
 
@@ -234,9 +242,48 @@ namespace IfcHopper.Core.Geometry
         {
             if (s <= 0) return Extend(_segments[0].At(0), s);
             if (s >= Length) return Extend(_segments[_segments.Count - 1].At(_segments[_segments.Count - 1].Length), s - Length);
+            return PartAt(s, out var start).At(s - start);
+        }
+
+        /// <summary>Arc length at the start of each segment.</summary>
+        public IEnumerable<double> Starts => _starts;
+
+        /// <summary>Segment at arc length <paramref name="s"/> within the curve, and the arc length at its start.</summary>
+        public CurveSegment2D PartAt(double s, out double start)
+        {
             var i = Array.BinarySearch(_starts, s);
             if (i < 0) i = ~i - 1;
-            return _segments[i].At(s - _starts[i]);
+            start = _starts[i];
+            return _segments[i];
+        }
+
+        /// <summary>X at the start of each segment and at the end.</summary>
+        public IEnumerable<double> BoundariesByX => _segments.Select(s => s.At(0).Point[0]).Append(_ends.Value[_segments.Count - 1].Point[0]);
+
+        /// <summary>
+        /// Y with its first and second derivative as a function of X, for the segment at X = <paramref name="x"/> only, or the straight extension
+        /// beyond the ends; see <see cref="YAtX"/>.
+        /// </summary>
+        public Func<double, (double Y, double Slope, double Second)> HeightsNear(double x, out SegmentShape shape)
+        {
+            var first = _segments[0].At(0);
+            var index = x <= first.Point[0] ? -1 : Array.FindIndex(_ends.Value, end => end.Point[0] >= x);
+            if (index < 0)
+            {
+                shape = SegmentShape.Straight;
+                var (point, angle) = x <= first.Point[0] ? first : _ends.Value[_segments.Count - 1];
+                var slope = Math.Tan(angle);
+                return at => (point[1] + (at - point[0]) * slope, slope, 0);
+            }
+
+            var segment = _segments[index];
+            shape = segment.Shape;
+            return at =>
+            {
+                var station = StationAtX(index, at);
+                var (point, angle) = segment.At(station);
+                return (point[1], Math.Tan(angle), segment.CurvatureAt(station) / Math.Pow(Math.Cos(angle), 3));
+            };
         }
 
         private static (double[] Point, double Angle) Extend((double[] Point, double Angle) end, double distance) =>
@@ -255,20 +302,23 @@ namespace IfcHopper.Core.Geometry
                 var end = ends[ends.Length - 1];
                 return end.Point[1] + (x - end.Point[0]) * Math.Tan(end.Angle);
             }
+            return _segments[index].At(StationAtX(index, x)).Point[1];
+        }
 
+        /// <summary>Arc length in a segment at X = <paramref name="x"/>.</summary>
+        private double StationAtX(int index, double x)
+        {
             var segment = _segments[index];
-            double lo = 0, hi = segment.Length;
-            var startX = index == 0 ? first.Point[0] : segment.At(0).Point[0];
-            var endX = ends[index].Point[0];
+            double lo = 0, hi = segment.Length, startX = segment.At(0).Point[0], endX = _ends.Value[index].Point[0];
             var station = endX > startX ? hi * Math.Max(0, Math.Min(1, (x - startX) / (endX - startX))) : hi / 2;
             for (int k = 0; k < 60 && hi - lo > 1e-9; k++)
             {
                 var sample = segment.At(station);
                 var distance = sample.Point[0] - x;
                 var slope = Math.Cos(sample.Angle);
-                if (distance == 0) return sample.Point[1];
+                if (distance == 0) return station;
                 var step = distance / slope;
-                if (slope > 0 && Math.Abs(step) < 1e-10) return sample.Point[1];
+                if (slope > 0 && Math.Abs(step) < 1e-10) return station;
                 if (distance < 0) lo = station;
                 else hi = station;
 
@@ -276,7 +326,7 @@ namespace IfcHopper.Core.Geometry
                 var next = station - step;
                 station = slope > 0 && next > lo && next < hi ? next : (lo + hi) / 2;
             }
-            return segment.At((lo + hi) / 2).Point[1];
+            return (lo + hi) / 2;
         }
 
         /// <summary>
@@ -310,7 +360,7 @@ namespace IfcHopper.Core.Geometry
     /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance) and optional cant.
     /// Distances along are measured on the horizontal curve.
     /// </summary>
-    internal sealed class AlignmentCurve
+    internal sealed partial class AlignmentCurve
     {
         private readonly Polycurve2D _horizontal;
         private readonly Polycurve2D _vertical;

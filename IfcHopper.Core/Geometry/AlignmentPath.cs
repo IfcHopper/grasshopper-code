@@ -50,10 +50,13 @@ namespace IfcHopper.Core.Geometry
             return new Placement(ToWorld(point), _toWorld.ApplyVector(axes.X), _toWorld.ApplyVector(axes.Z));
         }
 
-        /// <summary>Points along the line, including both ends and all segment ends, whose chords deviate less than <paramref name="tolerance"/>.</summary>
-        public IReadOnlyList<double[]> Sample(double tolerance) =>
-            // Stations bound the deviation in plan, in height and by cant separately. All can occur at the same place, the last two both in height.
-            _curve.Stations(0, _curve.Length, tolerance / Math.Sqrt(HasCant ? 5 : 2) / _toMetres).Select(s => ToWorld(_curve.At(s).Point)).ToList();
+        /// <summary>
+        /// The line as connected lines, arcs and splines, in order. Lines and arcs are exact. Splines, used for transition curves, for curves with a
+        /// gradient and for changing cant, have continuous curvature and deviate less than <paramref name="tolerance"/> from the line.
+        /// </summary>
+        public IReadOnlyList<PathSegment> Segments(double tolerance) =>
+            _curve.Segments(tolerance / _toMetres).Select(s => new PathSegment(s.Kind, s.StartDistance * _toMetres, s.EndDistance * _toMetres,
+                s.Points.Select(ToWorld).ToList(), s.Degree, s.Knots.Select(k => k * _toMetres).ToList())).ToList();
 
         private double[] ToWorld(double[] point) => _world.PointToWorld(new[] { point[0] * _toMetres, point[1] * _toMetres, point[2] * _toMetres });
     }

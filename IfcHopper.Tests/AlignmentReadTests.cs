@@ -107,25 +107,6 @@ namespace IfcHopper.Tests
             Assert.Contains("Track alignment [IfcAlignment]", ModelSearch.Tree(project));
         }
 
-        /// <summary>The line is sampled within the tolerance, with the segment ends included.</summary>
-        [Theory]
-        [InlineData(0.1)]
-        [InlineData(0.001)]
-        public void Path_SamplesWithinTheTolerance(double tolerance)
-        {
-            var path = ReadFixture().Path;
-            var points = path.Sample(tolerance);
-            AssertClose(path.PlacementAt(0).Origin, points[0], 1e-9);
-            AssertClose(path.PlacementAt(path.Length).Origin, points[points.Count - 1], 1e-6);
-
-            for (var distance = 0.5; distance < path.Length; distance += 3.7)
-            {
-                var point = path.PlacementAt(distance).Origin;
-                var nearest = Enumerable.Range(0, points.Count - 1).Min(i => DistanceToSegment(point, points[i], points[i + 1]));
-                Assert.True(nearest <= tolerance, $"The polyline is {nearest} m away at {distance} m.");
-            }
-        }
-
         /// <summary>
         /// Layouts without a curve, in millimetres and degrees, on a moved and turned alignment: a line, a clothoid and an arc turning
         /// right, with a parabolic crest. Expected values come from integrating the curvature and from the parabola's equation.
@@ -244,13 +225,6 @@ namespace IfcHopper.Tests
                 heading += turn;
             }
             return (x, y, heading);
-        }
-
-        private static double DistanceToSegment(double[] p, double[] a, double[] b)
-        {
-            double[] ab = b.Zip(a, (u, v) => u - v).ToArray(), ap = p.Zip(a, (u, v) => u - v).ToArray();
-            var t = Math.Max(0, Math.Min(1, ab.Zip(ap, (u, v) => u * v).Sum() / ab.Sum(u => u * u)));
-            return Math.Sqrt(ap.Zip(ab, (u, v) => (u - t * v) * (u - t * v)).Sum());
         }
 
         private static void AssertClose(double[] expected, double[] actual, double tolerance)

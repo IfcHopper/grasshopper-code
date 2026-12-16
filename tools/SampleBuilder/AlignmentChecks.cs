@@ -67,7 +67,7 @@ namespace SampleBuilder
 
                 Near(Numbers(alignment, "Length").Single(), Length * scale, 0.001 * scale, "alignment length");
                 var curve = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value;
-                Require(curve.IsValid, "The alignment curve is invalid.");
+                CheckPolycurve(curve, scale);
 
                 var types = Goo(horizontal, "Types").Select(t => t.ToString()).ToList();
                 Require(types.Count > 0 && types.Contains("CLOTHOID"), "The horizontal layout has no clothoids.");
@@ -100,6 +100,30 @@ namespace SampleBuilder
                     Require(curve.PointAt(t).DistanceTo(point) <= 0.0011 * scale, $"The curve is {curve.PointAt(t).DistanceTo(point)} from a referent.");
                 }
             }
+        }
+
+        /// <summary>The curve is a connected polycurve of lines, arcs and NURBS curves whose tangent and curvature continue those of the layout.</summary>
+        private static void CheckPolycurve(Curve curve, double scale)
+        {
+            Require(curve.IsValid, "The alignment curve is invalid.");
+            var polycurve = curve as PolyCurve;
+            Require(polycurve != null && !polycurve.HasGap, "The alignment curve must be a polycurve without gaps.");
+            var segments = Enumerable.Range(0, polycurve.SegmentCount).Select(polycurve.SegmentCurve).ToArray();
+            Require(segments.All(s => s is LineCurve || s is ArcCurve || s is NurbsCurve) && segments.OfType<LineCurve>().Any() && segments.OfType<NurbsCurve>().Any(),
+                "The alignment curve must consist of lines, arcs and NURBS curves: " + string.Join(", ", segments.Select(s => s.GetType().Name)));
+            Require(segments.All(s => s.IsValid && s.GetLength() > 0.5 * scale), "The alignment curve has an invalid or tiny segment.");
+            for (int i = 1; i < segments.Length; i++)
+            {
+                var angle = Vector3d.VectorAngle(segments[i - 1].TangentAtEnd, segments[i].TangentAtStart);
+                Require(angle < 1e-4, $"The alignment curve has a kink of {angle} rad after segment {i}.");
+            }
+            // Parameters are distances along. The first circular curve, radius 1000 m, starts at 427.7 m after a clothoid.
+            Near(curve.Domain.Length, Length * scale, 0.001 * scale, "domain of the alignment curve");
+            Near(1 / curve.CurvatureAt(450 * scale).Length, 1000 * scale, 1 * scale, "radius in the first curve");
+            foreach (var spline in segments.OfType<NurbsCurve>())
+                Require(!spline.GetNextDiscontinuity(Continuity.C2_continuous, spline.Domain.Min, spline.Domain.Max, out _), "A transition has a discontinuous curvature.");
+            Console.WriteLine($"Alignment curve: {segments.OfType<LineCurve>().Count()} lines, {segments.OfType<ArcCurve>().Count()} arcs, " +
+                $"{segments.OfType<NurbsCurve>().Count()} NURBS curves with at most {segments.OfType<NurbsCurve>().Max(s => s.Points.Count)} points.");
         }
 
         /// <summary>A cosine transition whose cant raises the right rail by 0.16 m at the start: the curve starts 0.08 m up and ends level.</summary>
