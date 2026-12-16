@@ -222,11 +222,12 @@ namespace SampleBuilder
                 legacy.RemoveItem("AdvancedInputsExpanded");
                 var old = (GH_Component)canvas.Ifc("Deconstruct Object", 300, 300);
                 Require(old.Read(legacy) && Expanded(old), "Legacy deconstruct definitions must open expanded.");
-                var modify = (GH_Component)canvas.Ifc("Modify Material", 0, 300);
-                Require(Canvas.Input(modify, "Description").Attributes.Bounds.IsEmpty, "Modify Material must start compact.");
+                // Modify Material hides only two rows, which stay visible; Modify Storey hides three.
+                var modify = (GH_Component)canvas.Ifc("Modify Storey", 0, 300);
+                Require(Canvas.Input(modify, "Description").Attributes.Bounds.IsEmpty, "Modify Storey must start compact.");
                 ClickArrow(modify);
                 modify.Attributes.PerformLayout();
-                Require(!Canvas.Input(modify, "Description").Attributes.Bounds.IsEmpty, "Modify Material metadata must expand.");
+                Require(!Canvas.Input(modify, "Description").Attributes.Bounds.IsEmpty, "Modify Storey metadata must expand.");
                 // Creating an export canvas can service pending solutions from wire edits.
                 // Capture only after assertions about layout-only actions and computed data.
                 Capture(canvas.Document, Path.Combine(output, "deconstruct-collapsed.png"));
@@ -234,7 +235,7 @@ namespace SampleBuilder
                 component.Attributes.PerformLayout();
                 Capture(canvas.Document, Path.Combine(output, "deconstruct-expanded.png"));
             }
-            Console.WriteLine("Deconstruct outputs and Modify Material: compact layout, wired visibility, identities, undo, persistence and legacy defaults passed.");
+            Console.WriteLine("Deconstruct outputs and Modify Storey: compact layout, wired visibility, identities, undo, persistence and legacy defaults passed.");
         }
     }
 }

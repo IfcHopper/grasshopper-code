@@ -26,6 +26,14 @@ namespace IfcHopper.Components
             "Identifiers", "Target Views", "From Type", "Method", "Formulas"
         };
 
+        // A side with this many parameters or fewer always shows them all: hiding rows there saves
+        // little and can leave a component with a single visible output, or none (Georeference).
+        private const int AlwaysVisibleParameterCount = 4;
+        // Likewise a side with fewer advanced parameters than this: hiding one or two rows saves
+        // little height and costs a hidden-row control. Counted from the static advanced set, not
+        // current wiring, so a side does not switch modes as wires come and go.
+        private const int MinimumCollapsibleRows = 3;
+
         private bool _expanded;
         private bool[] _configuredParameters;
         private readonly Dictionary<Guid, bool> _visibility = new Dictionary<Guid, bool>();
@@ -34,8 +42,8 @@ namespace IfcHopper.Components
             : base(name, nickname, description + " Use the bottom arrow to show advanced parameters and the top arrow to collapse them; connected parameters and inputs with persistent values stay visible.", category, subcategory) { }
 
         internal bool Expanded => _expanded;
-        internal bool HasAdvancedOutputs => Params.Output.Any(IsAdvancedOutput);
-        internal bool HasAdvancedParameters => Params.Input.Any(IsAdvancedInput) || HasAdvancedOutputs;
+        internal bool HasAdvancedOutputs => Params.Output.Any(IsEligible);
+        internal bool HasAdvancedParameters => Params.Input.Any(IsEligible) || HasAdvancedOutputs;
         internal bool CanCollapseParameters => Params.Input.Any(p => CanHide(p) && IsInputVisible(p))
             || Params.Output.Any(p => CanHide(p) && IsOutputVisible(p));
         internal string AdvancedMenuText => HasAdvancedOutputs ? "Show advanced parameters" : "Show advanced inputs";
@@ -47,20 +55,25 @@ namespace IfcHopper.Components
         protected virtual bool IsAdvancedOutput(IGH_Param parameter) => AdvancedOutputNames.Contains(parameter.Name);
 
         internal bool IsOutputVisible(IGH_Param parameter) =>
-            !IsAdvancedOutput(parameter) || parameter.Recipients.Count > 0 || ChosenVisibility(parameter);
+            !IsEligible(parameter) || parameter.Recipients.Count > 0 || ChosenVisibility(parameter);
 
         private bool ChosenVisibility(IGH_Param parameter) =>
             _visibility.TryGetValue(parameter.InstanceGuid, out var visible) ? visible : _expanded;
 
+        /// <summary>True for advanced metadata on a side with enough parameters, and enough advanced ones, to be worth compacting.</summary>
         internal bool IsEligible(IGH_Param parameter) => parameter.Kind == GH_ParamKind.input
-            ? IsAdvancedInput(parameter) : IsAdvancedOutput(parameter);
+            ? IsAdvancedInput(parameter) && IsCollapsibleSide(Params.Input, IsAdvancedInput)
+            : IsAdvancedOutput(parameter) && IsCollapsibleSide(Params.Output, IsAdvancedOutput);
+
+        private static bool IsCollapsibleSide(List<IGH_Param> side, Func<IGH_Param, bool> isAdvanced) =>
+            side.Count > AlwaysVisibleParameterCount && side.Count(isAdvanced) >= MinimumCollapsibleRows;
 
         internal bool CanHide(IGH_Param parameter) => IsEligible(parameter) && (parameter.Kind == GH_ParamKind.input
             ? !InputConfigured(parameter) : parameter.Recipients.Count == 0);
 
         internal bool IsInputVisible(IGH_Param parameter)
         {
-            return !IsAdvancedInput(parameter) || InputConfigured(parameter) || ChosenVisibility(parameter);
+            return !IsEligible(parameter) || InputConfigured(parameter) || ChosenVisibility(parameter);
         }
 
         private static bool InputConfigured(IGH_Param parameter)
@@ -291,8 +304,8 @@ namespace IfcHopper.Components
         protected override void AfterSolveInstance()
         {
             base.AfterSolveInstance();
-            var configured = Params.Input.Where(IsAdvancedInput).Select(InputConfigured)
-                .Concat(Params.Output.Where(IsAdvancedOutput).Select(p => p.Recipients.Count > 0)).ToArray();
+            var configured = Params.Input.Where(IsEligible).Select(InputConfigured)
+                .Concat(Params.Output.Where(IsEligible).Select(p => p.Recipients.Count > 0)).ToArray();
             if (_configuredParameters != null && configured.SequenceEqual(_configuredParameters)) return;
             _configuredParameters = configured;
             Attributes?.ExpireLayout();
