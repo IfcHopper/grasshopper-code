@@ -14,7 +14,7 @@ namespace IfcHopper.Core.Backends.Xbim
 {
     /// <summary>
     /// Resolves object placements to world transforms (file units), including IFC4X3 linear placements along alignment curves
-    /// (IfcGradientCurve, IfcCompositeCurve of IfcCurveSegment with line, circle, clothoid and polynomial parent curves).
+    /// (IfcGradientCurve, IfcCompositeCurve of IfcCurveSegment with line, circle, spiral and polynomial parent curves).
     /// Results are cached per instance; use one instance per model.
     /// </summary>
     internal class XbimAlignments
@@ -50,7 +50,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// Frame of an IfcAxis2PlacementLinear: origin on the curve plus offsets; X along the horizontal tangent, Y to the left, Z up,
-        /// unless Axis and RefDirection (given in that frame) say otherwise.
+        /// the last two tilted by cant, unless Axis and RefDirection (given in that frame) say otherwise.
         /// </summary>
         public Affine Frame(IfcAxis2PlacementLinear placement)
         {
@@ -64,13 +64,17 @@ namespace IfcHopper.Core.Backends.Xbim
             return new Affine(axes.Origin, axes.XAxis, axes.YAxis, axes.ZAxis);
         }
 
-        /// <summary>Curve-aligned frame at <paramref name="distance"/>, moved by lateral (to the left) and vertical offsets.</summary>
+        /// <summary>
+        /// Curve-aligned frame at <paramref name="distance"/>, moved by lateral (to the left) and vertical offsets. IFC measures these horizontally
+        /// and vertically, so cant tilts the axes but not the offsets.
+        /// </summary>
         public static Affine CurveFrame(AlignmentCurve curve, double distance, double lateral = 0, double vertical = 0)
         {
-            var (point, angle) = curve.At(distance);
+            var (point, angle, tilt) = curve.At(distance);
+            var axes = AlignmentCurve.Axes(angle, tilt);
             double cos = Math.Cos(angle), sin = Math.Sin(angle);
             return new Affine(new[] { point[0] - lateral * sin, point[1] + lateral * cos, point[2] + vertical },
-                new[] { cos, sin, 0.0 }, new[] { -sin, cos, 0.0 }, new[] { 0.0, 0, 1 });
+                axes.X, axes.Y, axes.Z);
         }
 
         /// <summary>Curve, distance along (with the longitudinal offset) and lateral and vertical offsets of a linear placement.</summary>
@@ -83,7 +87,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 point.OffsetVertical.HasValue ? Double(point.OffsetVertical.Value) : 0);
         }
 
-        /// <summary>Alignment curve of a gradient curve, segmented reference curve (cant ignored) or composite curve of curve segments.</summary>
+        /// <summary>Alignment curve of a gradient curve, segmented reference curve (with cant) or composite curve of curve segments.</summary>
         public AlignmentCurve Curve(IfcCurve curve)
         {
             if (_curves.TryGetValue(curve, out var cached)) return cached;
@@ -91,7 +95,7 @@ namespace IfcHopper.Core.Backends.Xbim
             switch (curve)
             {
                 case IfcSegmentedReferenceCurve reference:
-                    result = Curve(reference.BaseCurve);
+                    result = Curve(reference.BaseCurve).WithCant(Cant(reference));
                     break;
                 case IfcGradientCurve gradient:
                     result = new AlignmentCurve(Polycurve(gradient.BaseCurve), Polycurve(gradient.Segments));
@@ -135,13 +139,54 @@ namespace IfcHopper.Core.Backends.Xbim
         private static CurveSegment2D Segment(IfcCurveSegment segment)
         {
             var (origin, angle) = Plane(segment.Placement);
-            var parent = Parent(segment.ParentCurve, out var parameterScale);
-            double Measure(object value) => Double(value) * (value is global::Xbim.Ifc4x3.MeasureResource.IfcParameterValue ? parameterScale : 1);
-            return new CurveSegment2D(parent, Measure(segment.SegmentStart), Measure(segment.SegmentLength), origin, angle);
+            var (parent, start, length) = Trimmed(segment);
+            return new CurveSegment2D(parent, start, length, origin, angle);
         }
 
-        /// <summary>Parent curve; <paramref name="parameterScale"/> converts IfcParameterValue measures to arc length.</summary>
-        private static PlanarCurve Parent(IfcCurve curve, out double parameterScale)
+        /// <summary>Parent curve of a segment, with the start and signed length on it as arc lengths.</summary>
+        private static (PlanarCurve Parent, double Start, double Length) Trimmed(IfcCurveSegment segment)
+        {
+            // Only lines and circles have a parameter other than arc length, so the spirals that need the length can take it as given.
+            var parent = Parent(segment.ParentCurve, Math.Abs(Double(segment.SegmentLength)), out var parameterScale);
+            double Measure(object value) => Double(value) * (value is global::Xbim.Ifc4x3.MeasureResource.IfcParameterValue ? parameterScale : 1);
+            return (parent, Measure(segment.SegmentStart), Measure(segment.SegmentLength));
+        }
+
+        /// <summary>
+        /// Cant of a segmented reference curve. Segments are placed at (distance along, height of the track centre), with the tilted up direction
+        /// as their Axis (along, left, up). Both change to the values of the next segment, or of EndPoint after the last one, in proportion to
+        /// the curvature of the parent curve.
+        /// </summary>
+        private static CantCurve Cant(IfcSegmentedReferenceCurve curve)
+        {
+            (double Distance, double Height, double Tilt) Position(IfcPlacement placement)
+            {
+                var axes = Axis(placement as IIfcAxis2Placement ?? throw Unsupported(placement));
+                return (axes.Origin[0], axes.Origin[1], Math.Atan2(axes.Z[1], axes.Z[2]));
+            }
+
+            var segments = curve.Segments.Select(s => s as IfcCurveSegment ?? throw Unsupported(s)).ToList();
+            var result = new List<CantCurve.Segment>();
+            for (int i = 0; i < segments.Count; i++)
+            {
+                if (Double(segments[i].SegmentLength) == 0) continue;
+                var start = Position(segments[i].Placement);
+                var end = i + 1 < segments.Count ? Position(segments[i + 1].Placement) : curve.EndPoint != null ? Position(curve.EndPoint) : start;
+                var (parent, from, length) = Trimmed(segments[i]);
+                if (!(parent is LineCurve || parent is SpiralCurve)) throw Unsupported(segments[i].ParentCurve);
+                double first = parent.Curvature(from), change = parent.Curvature(from + length) - first;
+                // A parent without a change in curvature, such as a line, does not say how to vary: both values change linearly.
+                var shape = change != 0 ? (Func<double, double>)(x => (parent.Curvature(from + length * x) - first) / change) : x => x;
+                result.Add(new CantCurve.Segment(start.Distance, Math.Abs(length), start.Height, end.Height, f => start.Tilt + f * (end.Tilt - start.Tilt), shape));
+            }
+            return new CantCurve(result);
+        }
+
+        /// <summary>
+        /// Parent curve; <paramref name="parameterScale"/> converts IfcParameterValue measures to arc length. Cosine and sine spirals depend on
+        /// the <paramref name="length"/> of the segment.
+        /// </summary>
+        private static PlanarCurve Parent(IfcCurve curve, double length, out double parameterScale)
         {
             parameterScale = 1;
             switch (curve)
@@ -161,7 +206,33 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IfcClothoid clothoid:
                     {
                         var (origin, angle) = Plane(clothoid.Position);
-                        return new ClothoidCurve(origin, angle, Double(clothoid.ClothoidConstant));
+                        return SpiralCurve.Polynomial(origin, angle, null, Double(clothoid.ClothoidConstant));
+                    }
+                case IfcSecondOrderPolynomialSpiral spiral:
+                    {
+                        var (origin, angle) = Plane(spiral.Position);
+                        return SpiralCurve.Polynomial(origin, angle, Term(spiral.ConstantTerm), Term(spiral.LinearTerm), Double(spiral.QuadraticTerm));
+                    }
+                case IfcThirdOrderPolynomialSpiral spiral:
+                    {
+                        var (origin, angle) = Plane(spiral.Position);
+                        return SpiralCurve.Polynomial(origin, angle, Term(spiral.ConstantTerm), Term(spiral.LinearTerm), Term(spiral.QuadraticTerm), Double(spiral.CubicTerm));
+                    }
+                case IfcSeventhOrderPolynomialSpiral spiral:
+                    {
+                        var (origin, angle) = Plane(spiral.Position);
+                        return SpiralCurve.Polynomial(origin, angle, Term(spiral.ConstantTerm), Term(spiral.LinearTerm), Term(spiral.QuadraticTerm),
+                            Term(spiral.CubicTerm), Term(spiral.QuarticTerm), Term(spiral.QuinticTerm), Term(spiral.SexticTerm), Double(spiral.SepticTerm));
+                    }
+                case IfcCosineSpiral spiral:
+                    {
+                        var (origin, angle) = Plane(spiral.Position);
+                        return SpiralCurve.Cosine(origin, angle, Double(spiral.CosineTerm), Term(spiral.ConstantTerm), length);
+                    }
+                case IfcSineSpiral spiral:
+                    {
+                        var (origin, angle) = Plane(spiral.Position);
+                        return SpiralCurve.Sine(origin, angle, Double(spiral.SineTerm), Term(spiral.LinearTerm), Term(spiral.ConstantTerm), length);
                     }
                 case IfcPolynomialCurve polynomial:
                     {
@@ -174,6 +245,8 @@ namespace IfcHopper.Core.Backends.Xbim
                     throw Unsupported(curve);
             }
         }
+
+        private static double? Term(global::Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure? value) => value.HasValue ? Double(value.Value) : (double?)null;
 
         /// <summary>Origin (X, Y) and X axis angle of a 2D or 3D placement.</summary>
         private static (double[] Origin, double Angle) Plane(object placement)

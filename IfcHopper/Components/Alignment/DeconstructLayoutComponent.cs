@@ -27,6 +27,7 @@ namespace IfcHopper.Components
             public const int StartRight = 12;
             public const int EndRight = 13;
             public const int RailHeadDistance = 14;
+            public const int GravityHeights = 15;
         }
 
         public DeconstructLayoutComponent()
@@ -50,7 +51,7 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Distances", "Di", "Distance along the alignment at the start of each segment, in document units.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Lengths", "L", "Length of each segment along the horizontal curve, in document units.", GH_ParamAccess.list);
             pManager.AddPlaneParameter("Start Planes", "SP", "Horizontal: start point, with X along the start direction, in the coordinate system of the alignment.", GH_ParamAccess.list);
-            pManager.AddNumberParameter("Start Radii", "R0", "Horizontal: radius at the start, positive turning left, negative turning right, 0 when straight. Vertical: radius of arcs and parabolas, positive in sags, negative on crests, empty when not given.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Start Radii", "R0", "Horizontal: radius at the start, positive turning left, negative turning right, 0 when straight. Vertical: radius of arcs and parabolas as given in the file, usually positive in sags and negative on crests; empty when not given.", GH_ParamAccess.list);
             pManager.AddNumberParameter("End Radii", "R1", "Horizontal: radius at the end.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Start Heights", "H", "Vertical: height at the start, in document units.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Start Gradients", "G0", "Vertical: gradient at the start as a ratio, e.g. 0.02 for 2 %.", GH_ParamAccess.list);
@@ -60,6 +61,7 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Start Cant Right", "C0", "Cant: raising of the right rail at the start.", GH_ParamAccess.list);
             pManager.AddNumberParameter("End Cant Right", "C1", "Cant: raising of the right rail at the end.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Rail Head Distance", "RD", "Cant: distance between the contact points of the rails, in document units.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Gravity Heights", "GH", "Horizontal: height of the gravity centre line above the track, used by Viennese bends. Empty when not given.", GH_ParamAccess.list);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -80,6 +82,8 @@ namespace IfcHopper.Components
                         new[] { Math.Cos(s.StartDirection), Math.Sin(s.StartDirection), 0 }, new[] { 0.0, 0, 1 }))));
                     SetLengths(Output.StartRadii, horizontal.Segments.Select(s => (double?)s.StartRadius));
                     SetLengths(Output.EndRadii, horizontal.Segments.Select(s => (double?)s.EndRadius));
+                    if (horizontal.Segments.Any(s => s.GravityCenterLineHeight.HasValue))
+                        SetLengths(Output.GravityHeights, horizontal.Segments.Select(s => s.GravityCenterLineHeight));
                     break;
                 case VerticalLayout vertical:
                     SetLengths(Output.StartRadii, vertical.Segments.Select(s => s.Radius));

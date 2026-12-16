@@ -42,7 +42,7 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- --find Block   # G
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs # compact input layout, persistence and undo regressions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-goo # goo duplication, archive roundtrips and bake document units
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-added-parameters # definitions saved before a component got new parameters open without errors
-dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-alignments # alignment, layouts and referents of the public signal fixture in metres and millimetres
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-alignments # alignments, layouts and referents of the public alignment fixtures in metres and millimetres
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-saved-samples # open the checked-in Grasshopper definitions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-large-coordinates # synthetic survey IFCs, definitions and precision checks
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-custom-preview # native material override, plain geometry and bake-style regressions

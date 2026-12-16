@@ -27,7 +27,7 @@ namespace IfcHopper.Components
         {
             RegisterCommonOutputs(pManager);
             pManager.AddTextParameter("Type", "T", "Predefined type, or the object type when user defined.", GH_ParamAccess.item);
-            pManager.AddCurveParameter("Curve", "C", "The alignment as a polyline within the document tolerance, in world coordinates. Cant is not applied.", GH_ParamAccess.item);
+            pManager.AddCurveParameter("Curve", "C", "The alignment as a polyline within the document tolerance, in world coordinates. With cant, its height is that of the track centre.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Length", "L", "Length of the horizontal curve in document units. Distances along the alignment are measured on it.", GH_ParamAccess.item);
             pManager.AddParameter(new AlignmentLayoutParam(), "Horizontal", "H", "Horizontal layout. A child alignment gives that of its parent. Empty when the file only has a curve.", GH_ParamAccess.item);
             pManager.AddParameter(new AlignmentLayoutParam(), "Vertical", "V", "Vertical layout. Empty when there is none.", GH_ParamAccess.item);
@@ -54,7 +54,6 @@ namespace IfcHopper.Components
                 DA.SetData(4, new PolylineCurve(alignment.Path.Sample(units.ToleranceMetres)
                     .Select(p => new Point3d(units.FromMetres(p[0]), units.FromMetres(p[1]), units.FromMetres(p[2])))));
                 DA.SetData(5, units.FromMetres(alignment.Path.Length));
-                if (alignment.Path.CantIgnored) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"{alignment.Name}: cant is not applied to the curve.");
             }
             if (alignment.Horizontal != null) DA.SetData(6, new AlignmentLayoutGoo(alignment.Horizontal));
             if (alignment.Vertical != null) DA.SetData(7, new AlignmentLayoutGoo(alignment.Vertical));

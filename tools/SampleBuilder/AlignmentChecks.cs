@@ -9,15 +9,17 @@ using static SampleBuilder.HostCheck;
 
 namespace SampleBuilder
 {
-    /// <summary>Reads the public signal fixture and deconstructs its alignment, layouts and referents in metres and millimetres.</summary>
+    /// <summary>Reads the public alignment fixtures and deconstructs their alignments, layouts and referents in metres and millimetres.</summary>
     internal static class AlignmentChecks
     {
         private const double Length = 1029.3720713;
 
         public static void Run(string root)
         {
-            var path = Path.Combine(root, "IfcHopper.Tests", "Fixtures", "cache", "linear-placement-of-signal.ifc");
-            Require(File.Exists(path), "Fetch public fixtures first: powershell -File tools/FetchTestFixtures.ps1");
+            var cache = Path.Combine(root, "IfcHopper.Tests", "Fixtures", "cache");
+            var path = Path.Combine(cache, "linear-placement-of-signal.ifc");
+            var cosine = Path.Combine(cache, "segmented-reference-curve.ifc");
+            Require(File.Exists(path) && File.Exists(cosine), "Fetch public fixtures first: powershell -File tools/FetchTestFixtures.ps1");
             using (var doc = RhinoDoc.CreateHeadless(null))
             {
                 RhinoDoc.ActiveDoc = doc;
@@ -27,6 +29,7 @@ namespace SampleBuilder
                     var scale = RhinoMath.UnitScale(UnitSystem.Meters, unit);
                     doc.ModelAbsoluteTolerance = 0.001 * scale;
                     Check(path, scale);
+                    CheckCosineCant(cosine, scale);
                 }
             }
             Console.WriteLine("Alignment checks passed in metres and millimetres.");
@@ -60,7 +63,6 @@ namespace SampleBuilder
                     Require(component.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0,
                         component.Name + ": " + string.Join("; ", component.RuntimeMessages(GH_RuntimeMessageLevel.Error)));
                 Require(alignment.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Count == 0, "Deconstruct Alignment must not warn for the fixture.");
-                Require(alignment.RuntimeMessages(GH_RuntimeMessageLevel.Remark).Any(m => m.Contains("cant")), "Deconstruct Alignment must say that cant is not applied.");
 
                 Near(Numbers(alignment, "Length").Single(), Length * scale, 0.001 * scale, "alignment length");
                 var curve = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value;
@@ -96,6 +98,30 @@ namespace SampleBuilder
                     Require(curve.ClosestPoint(point, out var t), "A referent has no closest point on the curve.");
                     Require(curve.PointAt(t).DistanceTo(point) <= 0.0011 * scale, $"The curve is {curve.PointAt(t).DistanceTo(point)} from a referent.");
                 }
+            }
+        }
+
+        /// <summary>A cosine transition whose cant raises the right rail by 0.16 m at the start: the curve starts 0.08 m up and ends level.</summary>
+        private static void CheckCosineCant(string path, double scale)
+        {
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                var read = (GH_Component)canvas.Ifc("Read IFC", 0, 0);
+                Canvas.Set(read, "Path", path);
+                var model = (GH_Component)canvas.Ifc("Deconstruct Model", 0, 0);
+                canvas.Wire(read, model, "Model");
+                var project = (GH_Component)canvas.Ifc("Deconstruct Project", 0, 0);
+                canvas.Wire(model, project, "Project", "Project");
+                var alignment = (GH_Component)canvas.Ifc("Deconstruct Alignment", 0, 0);
+                canvas.Wire(project, alignment, "Alignment", "Alignments");
+                canvas.Document.Enabled = true;
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                Require(alignment.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Count == 0 && alignment.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0,
+                    "The cosine alignment must be read without warnings.");
+                var curve = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value;
+                Require(curve.PointAtStart.DistanceTo(new Point3d(0, 0, 0.08 * scale)) < 1e-6 * scale, $"Wrong start of the cosine alignment: {curve.PointAtStart}.");
+                Require(curve.PointAtEnd.DistanceTo(new Point3d(98.9298874 * scale, 13.1346247 * scale, 0)) < 1e-5 * scale, $"Wrong end of the cosine alignment: {curve.PointAtEnd}.");
             }
         }
 

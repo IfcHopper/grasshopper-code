@@ -66,7 +66,11 @@ namespace IfcHopper.Core.Model
         /// <summary>Radius at the end: positive turning left, negative turning right, 0 when straight.</summary>
         public double EndRadius { get; }
 
-        public HorizontalSegment(string type, double startDistance, double length, double startX, double startY, double startDirection, double startRadius, double endRadius)
+        /// <summary>Height of the vehicle's gravity centre line above the track, used by the Viennese bend; null when not given.</summary>
+        public double? GravityCenterLineHeight { get; }
+
+        public HorizontalSegment(string type, double startDistance, double length, double startX, double startY, double startDirection,
+            double startRadius, double endRadius, double? gravityCenterLineHeight = null)
             : base(type, startDistance, length)
         {
             StartX = startX;
@@ -74,6 +78,7 @@ namespace IfcHopper.Core.Model
             StartDirection = startDirection;
             StartRadius = startRadius;
             EndRadius = endRadius;
+            GravityCenterLineHeight = gravityCenterLineHeight;
         }
     }
 
@@ -98,7 +103,7 @@ namespace IfcHopper.Core.Model
         /// <summary>Gradient at the end as a ratio.</summary>
         public double EndGradient { get; }
 
-        /// <summary>Radius of an arc or parabola: positive in sags, negative on crests; null when not given.</summary>
+        /// <summary>Radius of an arc or parabola as given in the file, null when missing: usually positive in sags and negative on crests, but some files omit the sign.</summary>
         public double? Radius { get; }
 
         public VerticalSegment(string type, double startDistance, double length, double startHeight, double startGradient, double endGradient, double? radius)

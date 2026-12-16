@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft.** Steps 1 and 2 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Steps 1 to 3 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -34,12 +34,12 @@ Not tested yet: a definition saved with 1.0 and opened in the Grasshopper window
 
 ## What exists already
 
-- `Geometry/Alignment.cs` evaluates horizontal and vertical curves made of lines, circles, clothoids and polynomials.
-- `XbimAlignments` builds those curves from `IfcCompositeCurve`, `IfcGradientCurve`, `IfcSegmentedReferenceCurve` (cant ignored) and `IfcPolyline`, and resolves `IfcLinearPlacement`.
+- `Geometry/Alignment.cs` and `Spirals.cs` evaluate horizontal and vertical curves made of lines, circles, polynomials and spirals, and cant.
+- `XbimAlignments` builds those curves from `IfcCompositeCurve`, `IfcGradientCurve`, `IfcSegmentedReferenceCurve` and `IfcPolyline`, and resolves `IfcLinearPlacement`.
 - `Alignment`, `AlignmentLayout`, `Referent` and `AlignmentPath` read alignments as objects, see [step 2](#read-support-step-2).
 - The pinned fixture `linear-placement-of-signal.ifc` has an alignment with horizontal, vertical and cant layouts and 23 referents.
 
-Missing: applying cant, the other spirals, `IfcIndexedPolyCurve`, and all writing.
+Missing: `IfcIndexedPolyCurve` and all writing.
 
 ## IFC rules that shape the design
 
@@ -94,14 +94,6 @@ New parameters: Alignment, Alignment Layout, Referent.
 - The output curve is sampled within the document tolerance for display and modelling. Exact values stay in the layouts.
 - The object and the alignment it is placed on must be in the same model. Otherwise Write IFC reports an error, as it does for elements filling an opening.
 
-## Evaluation
-
-- Add cosine, sine and second, third and seventh order polynomial spirals. Each has a closed heading formula θ(s); points come from integrating it, as for the clothoid.
-- The specification page of `IfcSineSpiral` gives a curvature formula that is not the derivative of its own heading formula. Implement the heading formula and check it against the curvature formulas of the segment types.
-- Cosine and sine spirals depend on the segment length, which the spiral entity does not store. The evaluator must receive it from the segment.
-- The Helmert transition has separate formulas for its two halves. A Viennese bend also depends on cant and on the height of the gravity centre line.
-- Cant rotates the frame around the curve. Objects placed on an `IfcSegmentedReferenceCurve` will therefore read with a different orientation than in 1.0. This is a correction, and needs a release note.
-
 ## Writing
 
 - Write alignments before the spatial tree, so placements can refer to them.
@@ -119,7 +111,7 @@ Each step can be merged into this branch separately.
 
 1. (Done) Load old definitions without errors when parameters were added, with a check in SampleBuilder.
 2. (Done) Read alignments: model, layouts, referents, Deconstruct Alignment, Alignments output on Deconstruct Project.
-3. Remaining spirals and cant.
+3. (Done) Remaining spirals and cant, see [below](#transition-curves-and-cant-step-3).
 4. Linear Placement component, output and writing for alignments already in a file.
 5. Layout and Alignment components, writing new alignments, Alignments input on Project.
 6. Modify Alignment and in-place editing, including objects placed on it.
@@ -130,12 +122,24 @@ Steps 1 and 2 can ship in an early beta: they are useful on their own and do not
 ## Read support (step 2)
 
 - The closing zero-length segment of a layout is not listed.
-- The path uses the curve in the file when it can be evaluated, otherwise the layouts. It supports lines, arcs and clothoids, with constant gradients, arcs and parabolas. Other segment types give a warning and no curve; their layout values are still read.
-- The curve and the layouts are compared, and a difference of more than 1 mm is a warning.
-- Cant values are read, but the curve and placements ignore them until step 3.
+- The path uses the curve in the file when it can be evaluated, otherwise the layouts. From layouts it supports all horizontal and cant types, and constant gradients, arcs and parabolas. A vertical clothoid gives a warning and no curve: its layout does not fix the curve and the reference files have none. Its values are still read.
+- The curve and the layouts are compared, and a difference of more than 1 mm at the line or at the rails is a warning.
+- The sign of the radius of a vertical arc is ignored: some files leave it out on crests, so the gradients give the direction.
+- Alignments contained in a spatial element are reported as omitted. IFC 4.3 does not allow this, but older files do it, including the buildingSMART rail test set.
 - The station comes from `Pset_Stationing`. The restart distance of a referent is not available: xBIM Essentials 6.1.605 has no such attribute on `IfcReferent`.
 - Alignments cannot be added to or removed from a file. Writing a new file leaves them out with a warning, and Move Model refuses models that contain them.
 - SampleBuilder checks the components with `--check-alignments`.
+
+## Transition curves and cant (step 3)
+
+- **Horizontal:** the heading is the integral of the curvature formula of each type; points come from integrating it. A cubic is y = x³·Δκ / (6·L), starting where the clothoid it approximates has the start curvature.
+- **Viennese bend:** needs the cant layout and the height of the gravity centre line. The cant angle in its formula is taken as cant / rail head distance.
+- **Cant:** the track centre rises by the mean of both rails, and the frame tilts around the horizontal tangent by arcsin((right - left) / rail head distance).
+- **Cant in curves:** a segment of `IfcSegmentedReferenceCurve` is placed at (distance, height of the track centre) with the tilted up direction as Axis. Height and tilt change to the values of the next segment in proportion to the curvature of the parent curve, or linearly when the parent is a line.
+- **Offsets** of linear placements stay horizontal and vertical, as `IfcPointByDistanceExpression` says. Only the axes tilt, including those of sectioned solids.
+- As before, frames do not pitch with the gradient.
+
+Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.com/bSI-RailwayRoom/IFC-Rail-Unit-Test-Reference-Code) (not part of the repository, no licence stated). Plan coordinates of all transitions agree with its expert tables within 0.01 µm, from the curves and from the layouts. Known faults in that set: its cubic tables contain clothoids, the curves of its Helmert cant files have wrong tilts at the middle, some cant files put the end cant on the other rail, and its parabolas store the horizontal length as the curve length.
 
 ## Tests
 
@@ -143,7 +147,7 @@ Steps 1 and 2 can ship in an early beta: they are useful on their own and do not
 - Curves rebuilt from the fixture's layouts against its own geometry.
 - Each segment type: end point, end direction and end radius against its curvature formula, for left and right turns.
 - Write, read back and compare, in metres and millimetres, at large coordinates.
-- Consider pinning `segmented-reference-curve.ifc` from the same repository revision for cant.
+- `segmented-reference-curve.ifc`, from the same repository revision, covers a cosine transition with cosine cant.
 - Open a written file in at least one other IFC viewer that supports alignments.
 
 ## Decisions

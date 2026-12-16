@@ -4,7 +4,9 @@
 
 ### Alignments (1.1, read only)
 
-- Alignments in IFC4X3 files can be read. **Deconstruct Project** has a new last output, Alignments. **Deconstruct Alignment** gives the curve, length, layouts, referents and child alignments; **Deconstruct Layout** lists the segments of a horizontal, vertical or cant layout; **Deconstruct Referent** gives the distance along and the station. The curve is a polyline within the document tolerance and does not include cant.
+- Alignments in IFC4X3 files can be read. **Deconstruct Project** has a new last output, Alignments. **Deconstruct Alignment** gives the curve, length, layouts, referents and child alignments; **Deconstruct Layout** lists the segments of a horizontal, vertical or cant layout; **Deconstruct Referent** gives the distance along and the station. The curve is a polyline within the document tolerance; with cant, its height is that of the track centre.
+- All IFC transition curves are evaluated: clothoid, cubic, Helmert, Bloss, cosine, sine and Viennese bend. Objects and sectioned solids placed along such curves were skipped or had no placement before.
+- **Changed:** objects and sectioned solids placed on a curve with cant (`IfcSegmentedReferenceCurve`) are now tilted by the cant and raised with the track centre. Before, cant was ignored.
 - Alignments stay unchanged when a file is edited, but cannot be created, added or removed. Writing to a new file leaves them out with a warning.
 - The new components are in their own panel, **6 - Alignment**. Utilities is now panel 7 and Params panel 8.
 - Definitions saved with an earlier version open without "Archive is corrupt" errors when a component has gained parameters.

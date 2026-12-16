@@ -52,11 +52,18 @@ namespace IfcHopper.Tests
             var alignment = ReadFixture();
 
             Assert.Empty(alignment.PathWarnings);
-            Assert.True(alignment.Path.CantIgnored);
+            Assert.True(alignment.Path.HasCant);
             Assert.Equal(1029.372, alignment.Path.Length, 0.001);
-            var layouts = new AlignmentPath(LayoutCurves.Build(alignment.Horizontal, alignment.Vertical), 1, alignment.Placement, false);
+            var layouts = new AlignmentPath(LayoutCurves.Build(alignment.Horizontal, alignment.Vertical, alignment.Cant), 1, alignment.Placement);
             for (var distance = 0.0; distance < alignment.Path.Length; distance += 7.3)
-                AssertClose(alignment.Path.PlacementAt(distance).Origin, layouts.PlacementAt(distance).Origin, 0.001);
+            {
+                Placement actual = alignment.Path.PlacementAt(distance), expected = layouts.PlacementAt(distance);
+                AssertClose(expected.Origin, actual.Origin, 0.001);
+                // The file rounds the angle in another way (tangent instead of sine).
+                AssertClose(expected.ZAxis, actual.ZAxis, 1e-4);
+            }
+            // In the first curve, which turns left, the right rail is 60 mm higher.
+            Assert.Equal(-0.06 / 1.435, alignment.Path.PlacementAt(500).YAxis[2], 1e-4);
         }
 
         [Fact]
@@ -154,10 +161,12 @@ namespace IfcHopper.Tests
         [Fact]
         public void UnsupportedSegment_IsReported()
         {
-            var alignment = Assert.Single(IfcBackend.Reader.Read(WriteLayouts(IfcAlignmentHorizontalSegmentTypeEnum.BLOSSCURVE)).Project.Alignments);
-            Assert.Equal(3, alignment.Horizontal.Segments.Count);
+            var parent = Assert.Single(IfcBackend.Reader.Read(WriteLayouts(IfcAlignmentVerticalSegmentTypeEnum.CLOTHOID)).Project.Alignments);
+            Assert.NotNull(parent.Path);
+            var alignment = Assert.Single(parent.Alignments);
+            Assert.Equal(2, alignment.Vertical.Segments.Count);
             Assert.Null(alignment.Path);
-            Assert.Contains("BLOSSCURVE", Assert.Single(alignment.PathWarnings));
+            Assert.Contains("CLOTHOID", Assert.Single(alignment.PathWarnings));
         }
 
         [Fact]
@@ -252,9 +261,9 @@ namespace IfcHopper.Tests
 
         /// <summary>
         /// A file in millimetres and degrees with a parent alignment (horizontal layout) and a child alignment (vertical layout), each closed
-        /// by a zero-length segment, and no curves. <paramref name="transition"/> is the type of the second horizontal segment.
+        /// by a zero-length segment, and no curves. <paramref name="crest"/> is the type of the second vertical segment.
         /// </summary>
-        private static string WriteLayouts(IfcAlignmentHorizontalSegmentTypeEnum transition = IfcAlignmentHorizontalSegmentTypeEnum.CLOTHOID)
+        private static string WriteLayouts(IfcAlignmentVerticalSegmentTypeEnum crest = IfcAlignmentVerticalSegmentTypeEnum.PARABOLICARC)
         {
             var model = IfcHopperModel.CreateDefault();
             model.Project.Units = new Units { Length = Units.Find(UnitKind.Length, "mm"), Angle = Units.Find(UnitKind.Angle, "deg") };
@@ -315,14 +324,14 @@ namespace IfcHopper.Tests
                     Nest(parent, horizontal);
                     Nest(horizontal,
                         Horizontal(0, 0, 30, 0, 0, 1e5, IfcAlignmentHorizontalSegmentTypeEnum.LINE),
-                        Horizontal(x1 * 1000, y1 * 1000, 30, 0, -2e5, 6e4, transition),
+                        Horizontal(x1 * 1000, y1 * 1000, 30, 0, -2e5, 6e4, IfcAlignmentHorizontalSegmentTypeEnum.CLOTHOID),
                         Horizontal(x2 * 1000, y2 * 1000, heading * 180 / Math.PI, -2e5, -2e5, 5e4, IfcAlignmentHorizontalSegmentTypeEnum.CIRCULARARC),
                         Horizontal(0, 0, 0, 0, 0, 0, IfcAlignmentHorizontalSegmentTypeEnum.LINE));
                     var vertical = Root<IfcAlignmentVertical>();
                     Nest(child, vertical);
                     Nest(vertical,
                         Vertical(0, 1e5, 5000, 0.02, 0.02, IfcAlignmentVerticalSegmentTypeEnum.CONSTANTGRADIENT),
-                        Vertical(1e5, 1.1e5, 7000, 0.02, -0.03, IfcAlignmentVerticalSegmentTypeEnum.PARABOLICARC),
+                        Vertical(1e5, 1.1e5, 7000, 0.02, -0.03, crest),
                         Vertical(2.1e5, 0, 6450, -0.03, -0.03, IfcAlignmentVerticalSegmentTypeEnum.CONSTANTGRADIENT));
                     txn.Commit();
                 }

@@ -48,7 +48,8 @@ namespace IfcHopper.Core.Backends.Xbim
                     if (length == 0) continue;
                     var start = Point(s.StartPoint);
                     segments.Add(new HorizontalSegment(s.PredefinedType.ToString(), distance, length, start[0] * _toMetres, start[1] * _toMetres,
-                        Double(s.StartDirection) * _toRadians, Length(s.StartRadiusOfCurvature), Length(s.EndRadiusOfCurvature)));
+                        Double(s.StartDirection) * _toRadians, Length(s.StartRadiusOfCurvature), Length(s.EndRadiusOfCurvature),
+                        s.GravityCenterLineHeight.HasValue ? Length(s.GravityCenterLineHeight.Value) : (double?)null));
                     distance += length;
                 }
                 return new HorizontalLayout(segments);
@@ -93,13 +94,13 @@ namespace IfcHopper.Core.Backends.Xbim
             AlignmentPath path = null, layoutPath = null;
             var curve = Curve(entity);
             if (curve != null)
-                path = Try(() => new AlignmentPath(_curves.Curve(curve), _toMetres, world, curve is IfcSegmentedReferenceCurve), "The curve in the file cannot be read", warnings);
+                path = Try(() => new AlignmentPath(_curves.Curve(curve), _toMetres, world), "The curve in the file cannot be read", warnings);
 
             // A missing or unsupported layout only matters when there is no curve to use instead.
             var layoutWarnings = new List<string>();
             var horizontal = alignment.Horizontal;
             if (horizontal != null && horizontal.Segments.Count > 0)
-                layoutPath = Try(() => new AlignmentPath(LayoutCurves.Build(horizontal, alignment.Vertical), 1, world, alignment.Cant != null),
+                layoutPath = Try(() => new AlignmentPath(LayoutCurves.Build(horizontal, alignment.Vertical, alignment.Cant), 1, world),
                     "The layouts cannot be evaluated", layoutWarnings);
 
             if (path == null)
@@ -110,7 +111,7 @@ namespace IfcHopper.Core.Backends.Xbim
             }
             if (layoutPath != null)
             {
-                var (deviation, distance) = Deviation(path, layoutPath, horizontal);
+                var (deviation, distance) = Deviation(path, layoutPath, horizontal, alignment.Cant);
                 if (deviation > DeviationTolerance)
                     warnings.Add(FormattableString.Invariant($"The curve in the file deviates from its layouts by up to {deviation:0.###} m (at {distance:0.###} m along); the curve is used."));
             }
@@ -133,15 +134,21 @@ namespace IfcHopper.Core.Backends.Xbim
             return null;
         }
 
-        /// <summary>Largest distance between both lines at the start, middle and end of the horizontal segments.</summary>
-        private static (double Deviation, double Distance) Deviation(AlignmentPath path, AlignmentPath layoutPath, HorizontalLayout horizontal)
+        /// <summary>Largest distance between both lines, and between their rails when there is cant, at the start, middle and end of the horizontal and cant segments.</summary>
+        private static (double Deviation, double Distance) Deviation(AlignmentPath path, AlignmentPath layoutPath, HorizontalLayout horizontal, CantLayout cant)
         {
             var largest = (Deviation: 0.0, Distance: 0.0);
-            foreach (var distance in horizontal.Segments.SelectMany(s => new[] { s.StartDistance, s.StartDistance + s.Length / 2, s.StartDistance + s.Length }))
+            var halfTrack = path.HasCant && cant != null ? cant.RailHeadDistance / 2 : 0;
+            var segments = horizontal.AllSegments.Concat(cant?.AllSegments ?? Enumerable.Empty<AlignmentLayoutSegment>());
+            foreach (var distance in segments.SelectMany(s => new[] { s.StartDistance, s.StartDistance + s.Length / 2, s.StartDistance + s.Length }))
             {
-                double[] a = path.PlacementAt(distance).Origin, b = layoutPath.PlacementAt(distance).Origin;
-                var deviation = Math.Sqrt(a.Zip(b, (x, y) => (x - y) * (x - y)).Sum());
-                if (deviation > largest.Deviation) largest = (deviation, distance);
+                Placement a = path.PlacementAt(distance), b = layoutPath.PlacementAt(distance);
+                foreach (var side in halfTrack == 0 ? new[] { 0.0 } : new[] { 0, halfTrack, -halfTrack })
+                {
+                    var across = new[] { 0, side, 0 };
+                    var deviation = Math.Sqrt(a.PointToWorld(across).Zip(b.PointToWorld(across), (x, y) => (x - y) * (x - y)).Sum());
+                    if (deviation > largest.Deviation) largest = (deviation, distance);
+                }
             }
             return largest;
         }

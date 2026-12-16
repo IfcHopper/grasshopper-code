@@ -12,8 +12,25 @@ namespace IfcHopper.Core.Geometry
         /// <summary>Tangent direction in radians.</summary>
         public abstract double Angle(double u);
 
-        /// <summary>Smallest radius of curvature for u in [u0, u1]; infinity when straight.</summary>
-        public abstract double MinRadius(double u0, double u1);
+        /// <summary>Curvature: positive turning left as u grows, 0 when straight.</summary>
+        public abstract double Curvature(double u);
+
+        /// <summary>Vector from the point at <paramref name="u0"/> to the point at <paramref name="u1"/>.</summary>
+        public virtual double[] Displacement(double u0, double u1)
+        {
+            double[] a = Point(u0), b = Point(u1);
+            return new[] { b[0] - a[0], b[1] - a[1] };
+        }
+
+        /// <summary>Smallest radius of curvature for u in [u0, u1], from samples including both ends; infinity when straight.</summary>
+        public virtual double MinRadius(double u0, double u1) => MinRadius(u0, u1, 32);
+
+        protected double MinRadius(double u0, double u1, int samples)
+        {
+            double curvature = 0;
+            for (int i = 0; i <= samples; i++) curvature = Math.Max(curvature, Math.Abs(Curvature(u0 + (u1 - u0) * i / samples)));
+            return curvature > 0 ? 1 / curvature : double.PositiveInfinity;
+        }
 
         protected static double[] Rotate(double[] v, double angle) =>
             new[] { v[0] * Math.Cos(angle) - v[1] * Math.Sin(angle), v[0] * Math.Sin(angle) + v[1] * Math.Cos(angle) };
@@ -32,6 +49,7 @@ namespace IfcHopper.Core.Geometry
 
         public override double[] Point(double u) => new[] { _origin[0] + u * Math.Cos(_angle), _origin[1] + u * Math.Sin(_angle) };
         public override double Angle(double u) => _angle;
+        public override double Curvature(double u) => 0;
         public override double MinRadius(double u0, double u1) => double.PositiveInfinity;
     }
 
@@ -57,50 +75,8 @@ namespace IfcHopper.Core.Geometry
         }
 
         public override double Angle(double u) => _refAngle + u / _radius + Math.PI / 2;
+        public override double Curvature(double u) => 1 / _radius;
         public override double MinRadius(double u0, double u1) => _radius;
-    }
-
-    /// <summary>Clothoid with curvature u / (A·|A|): zero at u = 0, turning left for positive A.</summary>
-    internal sealed class ClothoidCurve : PlanarCurve
-    {
-        private readonly double[] _origin;
-        private readonly double _refAngle, _a2;
-
-        public ClothoidCurve(double[] origin, double refAngle, double a)
-        {
-            _origin = origin;
-            _refAngle = refAngle;
-            _a2 = a * Math.Abs(a);
-            if (_a2 == 0 || double.IsNaN(_a2) || double.IsInfinity(_a2))
-                throw new ArgumentOutOfRangeException(nameof(a), "The squared clothoid constant must be finite and nonzero.");
-        }
-
-        private double Theta(double u) => u * u / (2 * _a2);
-
-        public override double[] Point(double u)
-        {
-            // Simpson integration of (cos θ, sin θ) from 0 to u.
-            var n = 2 * Math.Max(8, (int)Math.Ceiling(Math.Abs(u) / 0.5));
-            var h = u / n;
-            double x = 0, y = 0;
-            for (int i = 0; i <= n; i++)
-            {
-                var w = i == 0 || i == n ? 1 : i % 2 == 1 ? 4 : 2;
-                var theta = Theta(i * h);
-                x += w * Math.Cos(theta);
-                y += w * Math.Sin(theta);
-            }
-            var local = Rotate(new[] { x * h / 3, y * h / 3 }, _refAngle);
-            return new[] { _origin[0] + local[0], _origin[1] + local[1] };
-        }
-
-        public override double Angle(double u) => _refAngle + Theta(u);
-
-        public override double MinRadius(double u0, double u1)
-        {
-            var u = Math.Max(Math.Abs(u0), Math.Abs(u1));
-            return u == 0 ? double.PositiveInfinity : Math.Abs(_a2) / u;
-        }
     }
 
     /// <summary>Planar polynomial curve (x, y) = (Σ cx·p^i, Σ cy·p^i), parameterised here by arc length from p = 0.</summary>
@@ -186,18 +162,15 @@ namespace IfcHopper.Core.Geometry
             return _refAngle + Math.Atan2(Derivative(_cy, p), Derivative(_cx, p));
         }
 
-        public override double MinRadius(double u0, double u1)
+        public override double Curvature(double u)
         {
-            var radius = double.PositiveInfinity;
-            for (int i = 0; i <= 8; i++)
-            {
-                var p = Parameter(u0 + (u1 - u0) * i / 8);
-                double dx = Derivative(_cx, p), dy = Derivative(_cy, p), ddx = Second(_cx, p), ddy = Second(_cy, p);
-                var curvature = Math.Abs(dx * ddy - dy * ddx) / Math.Pow(dx * dx + dy * dy, 1.5);
-                if (curvature > 1e-12) radius = Math.Min(radius, 1 / curvature);
-            }
-            return radius;
+            var p = Parameter(u);
+            double dx = Derivative(_cx, p), dy = Derivative(_cy, p), ddx = Second(_cx, p), ddy = Second(_cy, p);
+            return (dx * ddy - dy * ddx) / Math.Pow(dx * dx + dy * dy, 1.5);
         }
+
+        /// <remarks>Fewer samples than other curves: each needs the parameter at an arc length.</remarks>
+        public override double MinRadius(double u0, double u1) => MinRadius(u0, u1, 8);
     }
 
     /// <summary>
@@ -208,7 +181,7 @@ namespace IfcHopper.Core.Geometry
     {
         private readonly PlanarCurve _curve;
         private readonly double _start, _direction, _rotation;
-        private readonly double[] _origin, _startPoint;
+        private readonly double[] _origin;
 
         public double Length { get; }
 
@@ -219,7 +192,6 @@ namespace IfcHopper.Core.Geometry
             _direction = length < 0 ? -1 : 1;
             Length = Math.Abs(length);
             _origin = origin;
-            _startPoint = curve.Point(start);
             _rotation = angle - TravelAngle(start);
         }
 
@@ -229,8 +201,8 @@ namespace IfcHopper.Core.Geometry
         public (double[] Point, double Angle) At(double t)
         {
             var u = _start + _direction * t;
-            var p = _curve.Point(u);
-            double dx = p[0] - _startPoint[0], dy = p[1] - _startPoint[1], cos = Math.Cos(_rotation), sin = Math.Sin(_rotation);
+            var d = _curve.Displacement(_start, u);
+            double dx = d[0], dy = d[1], cos = Math.Cos(_rotation), sin = Math.Sin(_rotation);
             return (new[] { _origin[0] + dx * cos - dy * sin, _origin[1] + dx * sin + dy * cos }, TravelAngle(u) + _rotation);
         }
 
@@ -335,35 +307,57 @@ namespace IfcHopper.Core.Geometry
     }
 
     /// <summary>
-    /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance).
+    /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance) and optional cant.
     /// Distances along are measured on the horizontal curve.
     /// </summary>
     internal sealed class AlignmentCurve
     {
         private readonly Polycurve2D _horizontal;
         private readonly Polycurve2D _vertical;
+        private readonly CantCurve _cant;
 
-        public AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical = null)
+        public AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical = null, CantCurve cant = null)
         {
             _horizontal = horizontal;
             _vertical = vertical;
+            _cant = cant;
         }
+
+        /// <summary>The same line with the given cant.</summary>
+        public AlignmentCurve WithCant(CantCurve cant) => new AlignmentCurve(_horizontal, _vertical, cant);
+
+        public bool HasCant => _cant != null;
 
         /// <summary>Length of the horizontal curve.</summary>
         public double Length => _horizontal.Length;
 
-        /// <summary>Point (x, y, z) and horizontal tangent angle at distance <paramref name="s"/>.</summary>
-        public (double[] Point, double Angle) At(double s)
+        /// <summary>
+        /// Point (x, y, z), horizontal tangent angle and tilt around the tangent at distance <paramref name="s"/>. The height includes that of
+        /// the cant; the tilt is positive when the right side is higher.
+        /// </summary>
+        public (double[] Point, double Angle, double Tilt) At(double s)
         {
             var h = _horizontal.At(s);
-            return (new[] { h.Point[0], h.Point[1], _vertical?.YAtX(s) ?? 0 }, h.Angle);
+            var (height, tilt) = _cant?.At(s) ?? (0, 0);
+            return (new[] { h.Point[0], h.Point[1], (_vertical?.YAtX(s) ?? 0) + height }, h.Angle, tilt);
         }
 
-        /// <summary>Sorted sampling stations from <paramref name="from"/> to <paramref name="to"/>, including both.</summary>
-        public List<double> Stations(double from, double to, double tolerance)
+        /// <summary>Unit axes for a tangent angle and tilt: X along the horizontal tangent, Y to the left, Z up, the last two tilted around X.</summary>
+        public static (double[] X, double[] Y, double[] Z) Axes(double angle, double tilt)
+        {
+            double cos = Math.Cos(angle), sin = Math.Sin(angle), up = Math.Cos(tilt), left = Math.Sin(tilt);
+            return (new[] { cos, sin, 0 }, new[] { -sin * up, cos * up, -left }, new[] { -sin * left, cos * left, up });
+        }
+
+        /// <summary>
+        /// Sorted sampling stations from <paramref name="from"/> to <paramref name="to"/>, including both. The deviation in plan, in height and by
+        /// cant is each within the tolerance, the last for points up to <paramref name="reach"/> from the line.
+        /// </summary>
+        public List<double> Stations(double from, double to, double tolerance, double reach = 0)
         {
             var stations = _horizontal.Stations(from, to, tolerance, false);
             if (_vertical != null) stations = stations.Concat(_vertical.Stations(from, to, tolerance, true));
+            if (_cant != null) stations = stations.Concat(_cant.Stations(tolerance, reach));
             var sorted = stations.Where(s => s > from && s < to).Append(from).Append(to).OrderBy(s => s).ToList();
             var result = new List<double>();
             foreach (var s in sorted)

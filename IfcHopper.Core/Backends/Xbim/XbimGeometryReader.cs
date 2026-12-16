@@ -331,7 +331,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// Cross sections swept along the directrix: each profile lies in the vertical plane across the horizontal tangent
-        /// (profile X to the left, Y up), and consecutive profiles with the same structure are interpolated linearly.
+        /// (profile X to the left, Y up, tilted by cant), and consecutive profiles with the same structure are interpolated linearly.
         /// </summary>
         private LocalMesh SectionedSolid(global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid)
         {
@@ -351,7 +351,8 @@ namespace IfcHopper.Core.Backends.Xbim
 
             var mesh = new LocalMesh { Closed = true };
             var rings = new List<List<(List<int> Outer, List<List<int>> Holes)>>();
-            foreach (var s in curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, ChordTolerance / _toMetres))
+            var reach = sections.SelectMany(s => s).SelectMany(r => r.Outer).Max(p => Math.Sqrt(p[0] * p[0] + p[1] * p[1]));
+            foreach (var s in curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, ChordTolerance / _toMetres, reach))
             {
                 var span = 0;
                 while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;

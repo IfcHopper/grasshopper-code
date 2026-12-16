@@ -16,35 +16,35 @@ namespace IfcHopper.Core.Geometry
         /// <summary>Length of the horizontal curve.</summary>
         public double Length => _curve.Length * _toMetres;
 
-        /// <summary>True when the alignment has cant, which is not applied to this line.</summary>
-        public bool CantIgnored { get; }
+        /// <summary>True when the line includes cant: the height of the track centre, and the tilt of the frames.</summary>
+        public bool HasCant => _curve.HasCant;
 
         /// <param name="curve">Curve in the coordinate system of the alignment.</param>
         /// <param name="toMetres">Length of the curve's unit in metres.</param>
         /// <param name="world">World placement of the alignment, in metres.</param>
-        /// <param name="cantIgnored">Whether the source includes cant.</param>
-        internal AlignmentPath(AlignmentCurve curve, double toMetres, Placement world, bool cantIgnored)
+        internal AlignmentPath(AlignmentCurve curve, double toMetres, Placement world)
         {
             _curve = curve;
             _toMetres = toMetres;
             _world = world;
             _toWorld = world.ToAffine();
-            CantIgnored = cantIgnored;
         }
 
         /// <summary>
-        /// Frame at a distance along: X along the horizontal tangent, Y to the left, Z up. Beyond the ends the line continues along its end tangents.
+        /// Frame at a distance along: X along the horizontal tangent, Y to the left, Z up, tilted around X by the cant.
+        /// Beyond the ends the line continues along its end tangents.
         /// </summary>
         public Placement PlacementAt(double distance)
         {
-            var (point, angle) = _curve.At(distance / _toMetres);
-            return new Placement(ToWorld(point), _toWorld.ApplyVector(new[] { Math.Cos(angle), Math.Sin(angle), 0 }), _world.ZAxis);
+            var (point, angle, tilt) = _curve.At(distance / _toMetres);
+            var axes = AlignmentCurve.Axes(angle, tilt);
+            return new Placement(ToWorld(point), _toWorld.ApplyVector(axes.X), _toWorld.ApplyVector(axes.Z));
         }
 
         /// <summary>Points along the line, including both ends and all segment ends, whose chords deviate less than <paramref name="tolerance"/>.</summary>
         public IReadOnlyList<double[]> Sample(double tolerance) =>
-            // Stations bound the deviation in plan and in height separately; both can occur at the same place.
-            _curve.Stations(0, _curve.Length, tolerance / Math.Sqrt(2) / _toMetres).Select(s => ToWorld(_curve.At(s).Point)).ToList();
+            // Stations bound the deviation in plan, in height and by cant separately. All can occur at the same place, the last two both in height.
+            _curve.Stations(0, _curve.Length, tolerance / Math.Sqrt(HasCant ? 5 : 2) / _toMetres).Select(s => ToWorld(_curve.At(s).Point)).ToList();
 
         private double[] ToWorld(double[] point) => _world.PointToWorld(new[] { point[0] * _toMetres, point[1] * _toMetres, point[2] * _toMetres });
     }
@@ -54,11 +54,14 @@ namespace IfcHopper.Core.Geometry
     {
         /// <exception cref="NotSupportedException">A segment type has no curve here yet.</exception>
         /// <exception cref="ArgumentException">A segment has contradictory or degenerate parameters.</exception>
-        public static AlignmentCurve Build(HorizontalLayout horizontal, VerticalLayout vertical) =>
-            new AlignmentCurve(new Polycurve2D(horizontal.Segments.Select(Horizontal)),
-                vertical == null || vertical.Segments.Count == 0 ? null : new Polycurve2D(vertical.Segments.Select(Vertical)));
+        public static AlignmentCurve Build(HorizontalLayout horizontal, VerticalLayout vertical, CantLayout cant = null)
+        {
+            var cantCurve = cant == null || cant.Segments.Count == 0 ? null : new CantCurve(cant.Segments.Select(s => Cant(s, cant.RailHeadDistance)));
+            return new AlignmentCurve(new Polycurve2D(horizontal.Segments.Select(s => Horizontal(s, cantCurve))),
+                vertical == null || vertical.Segments.Count == 0 ? null : new Polycurve2D(vertical.Segments.Select(Vertical)), cantCurve);
+        }
 
-        private static CurveSegment2D Horizontal(HorizontalSegment segment)
+        private static CurveSegment2D Horizontal(HorizontalSegment segment, CantCurve cant)
         {
             double start = Curvature(segment.StartRadius), end = Curvature(segment.EndRadius);
             var origin = new[] { segment.StartX, segment.StartY };
@@ -69,17 +72,63 @@ namespace IfcHopper.Core.Geometry
                 case "CIRCULARARC":
                     if (start == 0) throw new ArgumentException("A circular arc needs a radius.");
                     return Arc(segment.Length, 1 / start, origin, segment.StartDirection);
-                case "CLOTHOID":
-                    // Without a change in curvature the clothoid constant is infinite: the segment is an arc or a line.
+                case "CUBIC":
                     if (start == end)
                         return start == 0 ? Line(segment.Length, origin, segment.StartDirection) : Arc(segment.Length, 1 / start, origin, segment.StartDirection);
-                    // Curvature is u / (A·|A|) at u, so the segment starts where that equals the start curvature.
-                    var square = segment.Length / (end - start);
-                    return new CurveSegment2D(new ClothoidCurve(new[] { 0.0, 0 }, 0, Math.Sign(square) * Math.Sqrt(Math.Abs(square))),
-                        start * square, segment.Length, origin, segment.StartDirection);
+                    // y = x³·Δκ / (6·L), without curvature at x = 0; the segment starts where the clothoid it approximates has the start curvature.
+                    var change = (end - start) / segment.Length;
+                    return new CurveSegment2D(new PolynomialCurve(new[] { 0.0, 0 }, 0, new[] { 0.0, 1 }, new[] { 0, 0, 0, change / 6 }),
+                        start / change, segment.Length, origin, segment.StartDirection);
                 default:
-                    throw new NotSupportedException($"Horizontal segments of type {segment.Type} are not supported.");
+                    var shape = TransitionShape.Of(segment.Type) ?? throw new NotSupportedException($"Horizontal segments of type {segment.Type} are not supported.");
+                    return Transition(segment, shape, start, end, origin, segment.Type == "VIENNESEBEND" ? GravityTerm(segment, cant) : 0);
             }
+        }
+
+        /// <summary>
+        /// Curvature changing from start to end by a shape. <paramref name="gravity"/> is 420·h·Δψ/L² of the Viennese bend, whose curvature also
+        /// contains -gravity·ξ²·(1 - 4ξ + 5ξ² - 2ξ³).
+        /// </summary>
+        private static CurveSegment2D Transition(HorizontalSegment segment, TransitionShape shape, double start, double end, double[] origin, double gravity)
+        {
+            double length = segment.Length, change = end - start;
+            double Heading(double s)
+            {
+                var x = s / length;
+                return start * s + length * (change * shape.Integral(x) - gravity * x * x * x * (1.0 / 3 + x * (-1 + x * (1 - x / 3))));
+            }
+            double CurvatureAt(double s)
+            {
+                var x = s / length;
+                return start + change * shape.Value(x) - gravity * x * x * (1 + x * (-4 + x * (5 - 2 * x)));
+            }
+            return new CurveSegment2D(new SpiralCurve(new[] { 0.0, 0 }, 0, Heading, CurvatureAt), 0, length, origin, segment.StartDirection);
+        }
+
+        /// <summary>The term by which the cant shifts a Viennese bend; 0 when the cant does not change.</summary>
+        private static double GravityTerm(HorizontalSegment segment, CantCurve cant)
+        {
+            if (cant == null) throw new ArgumentException("A Viennese bend needs the cant layout.");
+            // As in common practice, and allowed by the specification, the angle is taken as its sine: cant / rail head distance.
+            var change = Math.Sin(cant.At(segment.StartDistance + segment.Length).Tilt) - Math.Sin(cant.At(segment.StartDistance).Tilt);
+            if (Math.Abs(change) < 1e-12) return 0;
+            if (!segment.GravityCenterLineHeight.HasValue) throw new ArgumentException("A Viennese bend needs the height of the gravity centre line.");
+            return 420 * segment.GravityCenterLineHeight.Value * change / (segment.Length * segment.Length);
+        }
+
+        private static CantCurve.Segment Cant(CantSegment segment, double railHeadDistance)
+        {
+            if (!(railHeadDistance > 0)) throw new ArgumentException("The cant layout needs a rail head distance.");
+            double Tilt(double cant) => Math.Abs(cant) < railHeadDistance ? Math.Asin(cant / railHeadDistance)
+                : throw new ArgumentException("The cant is larger than the rail head distance.");
+            double start = segment.StartRight - segment.StartLeft, end = segment.EndRight - segment.EndLeft;
+            double startTilt = Tilt(start), startHeight = (segment.StartLeft + segment.StartRight) / 2;
+            if (segment.Type == "CONSTANTCANT")
+                return new CantCurve.Segment(segment.StartDistance, segment.Length, startHeight, startHeight, f => startTilt, x => x);
+            var shape = TransitionShape.Of(segment.Type) ?? throw new NotSupportedException($"Cant segments of type {segment.Type} are not supported.");
+            Tilt(end);
+            return new CantCurve.Segment(segment.StartDistance, segment.Length, startHeight, (segment.EndLeft + segment.EndRight) / 2,
+                f => Tilt(start + f * (end - start)), shape.Value);
         }
 
         private static CurveSegment2D Vertical(VerticalSegment segment)
@@ -95,9 +144,10 @@ namespace IfcHopper.Core.Geometry
                         new[] { 0, segment.StartGradient, (segment.EndGradient - segment.StartGradient) / (2 * length) });
                     return new CurveSegment2D(parabola, 0, parabola.ArcLength(length), origin, angle);
                 case "CIRCULARARC":
-                    // The horizontal extent of an arc is R·(sin θ1 - sin θ0).
-                    var sine = Math.Sin(angle);
-                    var endSine = segment.Radius.HasValue && segment.Radius != 0 ? sine + length / segment.Radius.Value : Math.Sin(Math.Atan(segment.EndGradient));
+                    // The horizontal extent of an arc is R·(sin θ1 - sin θ0). Files differ in the sign of the radius, so the gradients give the direction.
+                    double sine = Math.Sin(angle), endSine = Math.Sin(Math.Atan(segment.EndGradient));
+                    if (segment.Radius.HasValue && segment.Radius != 0)
+                        endSine = sine + (endSine == sine ? length / segment.Radius.Value : Math.Sign(endSine - sine) * length / Math.Abs(segment.Radius.Value));
                     if (Math.Abs(endSine) >= 1) throw new ArgumentException("The radius of a vertical arc is too small for its length.");
                     if (endSine == sine) return Line(length / Math.Cos(angle), origin, angle);
                     var radius = length / (endSine - sine);
