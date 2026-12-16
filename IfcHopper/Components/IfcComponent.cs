@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Linq;
+using GH_IO.Serialization;
 using Grasshopper.Kernel;
 using IfcHopper.Core.Model;
 
@@ -13,6 +15,29 @@ namespace IfcHopper.Components
         {
             // Turning the component preview on prepares its element outputs, not the next redraw (#55).
             ObjectChanged += ElementPreviews.OnObjectChanged;
+        }
+
+        /// <summary>Reads the component; parameters added since the definition was saved keep their defaults.</summary>
+        public override bool Read(GH_IReader reader)
+        {
+            AddMissingParameters(reader, "param_input", Params.Input);
+            AddMissingParameters(reader, "param_output", Params.Output);
+            return base.Read(reader);
+        }
+
+        /// <summary>
+        /// Adds the default state of the parameters after the last saved one to the archive in memory. Without it Grasshopper
+        /// reports "parameter chunk is missing. Archive is corrupt." for every definition saved before they were added
+        /// (Rhino 8.38 and 9.0). A gap before a saved parameter, or no saved parameters at all, is damage and stays reported.
+        /// </summary>
+        private static void AddMissingParameters(GH_IReader reader, string chunkName, List<IGH_Param> parameters)
+        {
+            // GH_IO chunks implement both interfaces; the reader interface alone cannot add chunks.
+            if (!(reader is GH_IWriter writer)) return;
+            var last = parameters.Count - 1;
+            while (last >= 0 && reader.FindChunk(chunkName, last) == null) last--;
+            if (last < 0) return;
+            for (int i = last + 1; i < parameters.Count; i++) parameters[i].Write(writer.CreateChunk(chunkName, i));
         }
 
         /// <summary>Whether this solve produced a usable result; side-effect components must also verify their operation succeeded.</summary>

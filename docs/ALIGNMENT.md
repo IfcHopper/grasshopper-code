@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft, nothing implemented.** Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Step 1 is implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -28,9 +28,9 @@ Out of scope for 1.1: solids swept along an alignment (1.2), offset curves (`Ifc
 - Parameter ids and internalised values are kept, so wires restore.
 - Grasshopper still records two errors: "Input parameter chunk is missing. Archive is corrupt." and the same for the output.
 
-Every 1.0 definition with a Project component would therefore report corruption in 1.1. Filling in the missing `param_input` and `param_output` chunks from the component's defaults, before `base.Read`, removed the errors on both versions. The fix belongs in `IfcComponent.Read` and must be in place before the first parameter is added. It only affects loading in the newer version, so 1.0 does not need it.
+Every 1.0 definition with a Project component would therefore report corruption in 1.1. Filling in the missing `param_input` and `param_output` chunks from the component's defaults, before `base.Read`, removed the errors on both versions. `IfcComponent.Read` does this; SampleBuilder checks it with `--check-added-parameters` for every component and for a wired definition. It only affects loading in the newer version, so 1.0 does not need it.
 
-Not tested yet: a real 1.0 definition opened in the Grasshopper window.
+Not tested yet: a definition saved with 1.0 and opened in the Grasshopper window after a parameter was added.
 
 ## What exists already
 
@@ -116,7 +116,7 @@ New parameters: Alignment, Alignment Layout, Referent.
 
 Each step can be merged into this branch separately.
 
-1. Load old definitions without errors when parameters were added, with a check in SampleBuilder.
+1. (Done) Load old definitions without errors when parameters were added, with a check in SampleBuilder.
 2. Read alignments: model, layouts, referents, Deconstruct Alignment, Alignments output on Deconstruct Project.
 3. Remaining spirals and cant.
 4. Linear Placement component, output and writing for alignments already in a file.

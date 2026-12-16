@@ -108,6 +108,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-added-parameters"))
+                {
+                    AddedParameterChecks.Run();
+                    return 0;
+                }
+
                 if (args.Contains("--check-saved-samples"))
                 {
                     CheckSavedSamples(Path.Combine(root, "samples"));
