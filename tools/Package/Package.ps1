@@ -3,10 +3,12 @@
 # Usage (repository root): powershell -File tools/Package/Package.ps1
 param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Release')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Archive.ps1')
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $project = Join-Path $root 'IfcHopper\IfcHopper.csproj'
 $version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 
+$time = Get-CommitTime $root
 $artifacts = Join-Path $root 'artifacts'
 if ($Configuration -eq 'Debug') { $artifacts = Join-Path $artifacts 'debug' }
 $stage = Join-Path $artifacts ('zip-stage-' + [guid]::NewGuid().ToString('N'))
@@ -28,10 +30,9 @@ try {
     Copy-Item (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.txt') $folder
     [IO.File]::WriteAllText((Join-Path $folder 'INSTALL.txt'), ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'INSTALL.txt')) -replace '\{version\}', $version))
 
-    # Windows tar writes ZIP paths with forward slashes. Finish the archive before replacing any existing package.
+    # Finish the archive before replacing any existing package.
     $stagedZip = Join-Path $stage 'package.zip'
-    & (Join-Path $env:SystemRoot 'System32\tar.exe') -a -c -f $stagedZip -C $stage IfcHopper
-    if ($LASTEXITCODE -ne 0) { throw 'Zip failed.' }
+    New-ReproducibleZip $folder $stagedZip $time
     Move-Item -LiteralPath $stagedZip -Destination $zip -Force
 } finally {
     if (Test-Path -LiteralPath $stage) {
