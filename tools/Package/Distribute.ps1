@@ -5,6 +5,7 @@ param(
     [switch]$KeepStage
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Archive.ps1')
 if (-not (Test-Path -LiteralPath $YakPath -PathType Leaf)) { throw 'Set -YakPath to the Rhino 9 Yak executable.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $project = Join-Path $root 'IfcHopper/IfcHopper.csproj'
@@ -15,6 +16,7 @@ if ($sdk.Count -ne 1 -or $sdk[0].Version -notmatch '^(\d+)\.(\d+)\.') {
     throw 'Cannot determine the Rhino target from the pinned Grasshopper SDK version.'
 }
 $rhinoTag = "rh$($Matches[1])_$($Matches[2])"
+$time = Get-CommitTime $root
 & (Join-Path $PSScriptRoot 'Package.ps1') -Configuration $Configuration
 $artifacts = Join-Path $root 'artifacts'
 if ($Configuration -eq 'Debug') { $artifacts = Join-Path $artifacts 'debug' }
@@ -50,6 +52,7 @@ try {
     if (-not $packages[0].Name.EndsWith("-$rhinoTag-any.yak", [StringComparison]::OrdinalIgnoreCase)) {
         throw "Yak tag differs from the pinned SDK target ($rhinoTag): $($packages[0].Name). Inspect the build references before distributing."
     }
+    Set-ArchiveTime $packages[0].FullName $time
     $rhino8Package = Join-Path $artifacts $packages[0].Name
     $rhino9Package = Join-Path $artifacts ($packages[0].Name -replace "-$rhinoTag-any\.yak$", '-rh9_0-any.yak')
     Copy-Item -LiteralPath $packages[0].FullName -Destination $rhino8Package
@@ -63,12 +66,8 @@ try {
     foreach ($sample in $sampleFiles) { Copy-Item -LiteralPath $sample.FullName -Destination $sampleStage }
     Copy-Item -LiteralPath (Join-Path $sampleRoot 'ifc') -Destination $sampleStage -Recurse
     $sampleZip = Join-Path $artifacts "ifchopper-samples-$version.zip"
-    # Windows PowerShell 5.1's Compress-Archive writes backslash entry names, which some
-    # macOS and Linux tools extract as flat file names. tar.exe writes forward slashes,
-    # as for the plugin ZIP in Package.ps1.
     $stagedSampleZip = Join-Path $stage 'samples.zip'
-    & (Join-Path $env:SystemRoot 'System32\tar.exe') -a -c -f $stagedSampleZip -C $stage 'IfcHopper samples'
-    if ($LASTEXITCODE -ne 0) { throw 'Samples zip failed.' }
+    New-ReproducibleZip $sampleStage $stagedSampleZip $time
     Move-Item -LiteralPath $stagedSampleZip -Destination $sampleZip -Force
 } finally {
     if (-not $KeepStage -and (Test-Path -LiteralPath $stage)) {

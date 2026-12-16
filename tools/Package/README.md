@@ -31,6 +31,11 @@ Outputs in ignored `artifacts/`:
 - `ifchopper-<version>-rh<major>_<service>-any.yak`: Windows/macOS Package Manager distribution.
 - `yak-stage-<id>/IfcHopper/`: inspectable Yak input, including manifest and icon, when using `-KeepStage`.
 
+Packages built twice from the same commit are byte-identical: every archive entry has
+the commit's time, and Release assemblies contain no local paths. Packaging therefore
+needs Git and a clone. See
+[Check the hashes by rebuilding](../../docs/RELEASING.md#check-the-hashes-by-rebuilding).
+
 Both archives carry the plugin, dependency DLLs/runtime folders, installation
 instructions, project licence and third-party notices. Host SDK assemblies and PDBs
 are excluded. Generated packages stay local; commit only scripts, metadata and docs.

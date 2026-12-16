@@ -29,8 +29,24 @@ How an IfcHopper release is made. What each release contains is in the [Release 
    Commit intentional regenerated sample changes. External fixtures come only from the pinned public buildingSMART specification-models repository; never require private manual-testing models. Record skipped tests; do not describe them as passed. For blocked template downloads, use the [offline build procedure](BUILDING.md) and record source/version. Check a fresh build cache as well as an incremental build.
 3. **Prepare docs and notes** using the workflow below, including changed parameter icons/visibility, samples downloads, highlights, installation, compatibility/migrations, known issues and bug reporting. Validate the docs build before release; publish in coordination with the release.
 4. **Package and validate:** `powershell -File tools/Package/Package.ps1` builds in Release and writes `artifacts/IfcHopper-<version>.zip`: an `IfcHopper` folder with the plugin and its DLLs (no `.pdb`), `LICENSE.txt`, `INSTALL.txt` and `THIRD-PARTY-NOTICES.txt` (from `tools/Package/`). Update notices for dependency changes. Inspect archive contents and embedded version; exclude host assemblies and stale outputs. Test the ZIP in a clean installation on Windows with the current Rhino 8 and Rhino 9: loading, solving, preview, bake, save/reopen, undo, update/uninstall. macOS and earlier Rhino 8 releases are supported but not tested by the maintainers; list them as untested rather than as release gates. Record actual coverage and outstanding limits. Close Rhino before rebuilding loaded DLLs.
-5. **Freeze and tag only after validation.** Commit all intended release changes, merge into `main`, confirm a clean working tree, and build the final ZIP from that exact commit. If the commit changes, repeat affected checks and packaging. Then tag and push: `git tag v1.0.0-beta.2`, `git push origin main v1.0.0-beta.2`. Never move an already published tag to repair a release.
+5. **Freeze and tag only after validation.** Commit all intended release changes, merge into `main`, confirm a clean working tree, and build the final packages from that exact commit, in a fresh clone (see [Check the hashes by rebuilding](#check-the-hashes-by-rebuilding)). If the commit changes, repeat affected checks and packaging. Then tag and push: `git tag v1.0.0-beta.2`, `git push origin main v1.0.0-beta.2`. Never move an already published tag to repair a release.
 6. **Publish** a GitHub Release for that tag: title `IfcHopper <version>`, prepared notes and the validated ZIP attached; mark betas as pre-release. Verify the release and its downloadable ZIP first; then push the prepared docs to deploy them immediately afterward. Confirm the deployment and sample ZIP download. Tagging/publication require explicit release authorization, not merely successful local checks.
+
+## Check the hashes by rebuilding
+
+`tools/Package/Distribute.ps1` gives byte-identical ZIP, Yak and samples packages each time it runs on the same commit, in any folder. To check a release made after 1.0.0-rc.1, rebuild it from its tag and compare the printed SHA-256 hashes with the published ones:
+
+```powershell
+git clone -c core.autocrlf=true --branch v<version> https://github.com/IfcHopper/grasshopper-code.git ifchopper-check
+cd ifchopper-check
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/Package/Distribute.ps1
+```
+
+- Use the same .NET SDK (`dotnet --version`) and Rhino 9 Yak version as the release, and Windows PowerShell as above; other versions can compile or compress differently. Record the SDK and Yak versions with the hashes.
+- Use a fresh clone with the line endings set above. Source checksums are part of the assemblies, so files with other line endings, or uncommitted changes, change the hashes. The script warns about uncommitted changes.
+- The commit hash is part of the assemblies, so every commit gives different packages, even when only documentation changed. Hashes therefore cannot be written into the tagged commit itself; record them in the GitHub release.
+- The packaged `IfcHopper.gha` and `IfcHopper.Core.dll` are identical to those in `IfcHopper/bin/Release/<framework>/` after `dotnet build IfcHopper.sln -c Release` on the same commit.
+- Releases up to 1.0.0-rc.1 cannot be checked this way: their packages contain build times and the path of the build folder.
 
 ## Docs
 

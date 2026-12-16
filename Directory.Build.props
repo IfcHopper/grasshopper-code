@@ -11,6 +11,12 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and Exists('$(MSBuildThisFileDirectory).git')">
+    <!-- Keep the checkout path out of the assemblies, so a release can be rebuilt from its tag in any folder.
+         The SDK needs Git information for this; a source archive without .git still builds, with local paths. -->
+    <DeterministicSourcePaths>true</DeterministicSourcePaths>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
     <!-- Compile the same C# syntax as the net8.0 build. The target still checks .NET Framework API compatibility. -->
     <LangVersion>12.0</LangVersion>
