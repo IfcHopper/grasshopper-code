@@ -19,7 +19,7 @@ namespace IfcHopper.Components
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddParameter(new SpaceParam(), "Space", "Sp", "IfcHopper space to edit.", GH_ParamAccess.item);
+            pManager.AddParameter(new SpaceParam(), "Space", "Space", "IfcHopper space to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
             pManager.AddTextParameter("Type", "T", "New predefined type. Unconnected: unchanged. Connected but empty: clears the type.", GH_ParamAccess.item);
             pManager.AddParameter(new SpaceParam(), "Spaces", "Sp", "Nested spaces." + ChildListNote, GH_ParamAccess.list);
@@ -32,7 +32,7 @@ namespace IfcHopper.Components
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddParameter(new SpaceParam(), "Space", "Sp", "Edited IfcHopper space.", GH_ParamAccess.item);
+            pManager.AddParameter(new SpaceParam(), "Space", "Space", "Edited IfcHopper space.", GH_ParamAccess.item);
         }
 
         protected override bool Edit(IGH_DataAccess DA, Space space)
