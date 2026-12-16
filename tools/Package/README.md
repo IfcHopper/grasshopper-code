@@ -75,7 +75,8 @@ version with changed code; increment the project version for a new release.
 Test the actual ZIP in a clean Grasshopper Libraries folder and the actual Yak by
 dragging it into Rhino, with no other IfcHopper copy installed. Restart, check dependency
 loading, icons, sample solves and messages, save/reopen, update and uninstall. Test
-the minimum intended Rhino release and every advertised OS/architecture. Keep
+with the current Rhino 8 and Rhino 9 on Windows; macOS and earlier Rhino 8 releases are
+supported but not tested by the maintainers, so list them as untested. Keep
 unavailable checks explicit; a successful archive build is not a clean-install test.
 
 ## food4Rhino and Package Manager: choose one publishing route

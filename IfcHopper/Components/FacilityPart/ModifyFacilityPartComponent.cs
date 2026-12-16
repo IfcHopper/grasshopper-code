@@ -20,7 +20,7 @@ namespace IfcHopper.Components
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddParameter(new FacilityPartParam(), "Part", "FP", "IfcHopper facility part to edit.", GH_ParamAccess.item);
+            pManager.AddParameter(new FacilityPartParam(), "Part", "Part", "IfcHopper facility part to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
             pManager.AddTextParameter("Type", "T", "New predefined type. Unconnected: unchanged. Connected but empty: clears the type.", GH_ParamAccess.item);
             pManager.AddTextParameter("Usage", "U", $"New usage: {string.Join(", ", Enum.GetNames(typeof(FacilityUsage)))}. Unconnected or connected but empty: unchanged.", GH_ParamAccess.item);
@@ -35,7 +35,7 @@ namespace IfcHopper.Components
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddParameter(new FacilityPartParam(), "Part", "FP", "Edited IfcHopper facility part.", GH_ParamAccess.item);
+            pManager.AddParameter(new FacilityPartParam(), "Part", "Part", "Edited IfcHopper facility part.", GH_ParamAccess.item);
         }
 
         protected override bool Edit(IGH_DataAccess DA, FacilityPart part)

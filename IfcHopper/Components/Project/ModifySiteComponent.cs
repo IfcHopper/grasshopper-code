@@ -19,7 +19,7 @@ namespace IfcHopper.Components
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddParameter(new SiteParam(), "Site", "Si", "IfcHopper site to edit.", GH_ParamAccess.item);
+            pManager.AddParameter(new SiteParam(), "Site", "Site", "IfcHopper site to edit.", GH_ParamAccess.item);
             RegisterCommonInputs(pManager);
             pManager.AddParameter(new SiteParam(), "Sites", "Si", "Nested sites." + ChildListNote, GH_ParamAccess.list);
             pManager.AddParameter(new FacilityParam(), "Facilities", "F", "Facilities." + ChildListNote, GH_ParamAccess.list);
@@ -33,7 +33,7 @@ namespace IfcHopper.Components
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddParameter(new SiteParam(), "Site", "Si", "Edited IfcHopper site.", GH_ParamAccess.item);
+            pManager.AddParameter(new SiteParam(), "Site", "Site", "Edited IfcHopper site.", GH_ParamAccess.item);
         }
 
         protected override bool Edit(IGH_DataAccess DA, Site site)
