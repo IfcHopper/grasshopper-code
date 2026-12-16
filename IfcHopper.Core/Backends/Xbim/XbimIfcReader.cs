@@ -9,6 +9,7 @@ using Xbim.Common.Configuration;
 using Xbim.Common.Model;
 using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
+using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
 using Xbim.IO.Parser;
 using Xbim.IO.Step21.Parser;
 
@@ -122,6 +123,7 @@ namespace IfcHopper.Core.Backends.Xbim
                     foreach (var relation in element.HasOpenings)
                         if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
             }
+            if (reached.Any(e => e is IfcAlignment)) return new[] { "Whole-model translation does not support alignments yet." };
             var issues = new List<string>();
             var usedPlacements = new HashSet<IIfcObjectPlacement>();
             foreach (var product in project.Model.Instances.OfType<IIfcProduct>())
@@ -172,9 +174,17 @@ namespace IfcHopper.Core.Backends.Xbim
                 var entity = pending.Pop();
                 if (!reached.Add(entity)) continue;
                 foreach (var child in XbimModelLoader.MappedChildren(entity)) pending.Push(child);
+                if (entity is IfcAlignment) ReachNested(entity);
                 if (entity is IIfcElement element)
                     foreach (var relation in element.HasOpenings)
                         if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
+            }
+
+            // Layouts, segments and referents belong to their alignment; they are not children in the tree.
+            void ReachNested(IIfcObjectDefinition parent)
+            {
+                foreach (var nested in parent.IsNestedBy.SelectMany(r => r.RelatedObjects))
+                    if (reached.Add(nested)) ReachNested(nested);
             }
 
             foreach (var group in project.Model.Instances.OfType<IIfcProduct>().Where(p => !reached.Contains(p))

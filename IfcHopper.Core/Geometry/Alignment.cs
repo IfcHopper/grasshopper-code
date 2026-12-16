@@ -148,7 +148,8 @@ namespace IfcHopper.Core.Geometry
             return Math.Sqrt(x * x + y * y);
         }
 
-        private double ArcLength(double p)
+        /// <summary>Arc length from p = 0 to <paramref name="p"/>.</summary>
+        internal double ArcLength(double p)
         {
             const int n = 64;
             var h = p / n;
@@ -347,6 +348,9 @@ namespace IfcHopper.Core.Geometry
             _horizontal = horizontal;
             _vertical = vertical;
         }
+
+        /// <summary>Length of the horizontal curve.</summary>
+        public double Length => _horizontal.Length;
 
         /// <summary>Point (x, y, z) and horizontal tangent angle at distance <paramref name="s"/>.</summary>
         public (double[] Point, double Angle) At(double s)

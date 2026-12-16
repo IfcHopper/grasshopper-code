@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft.** Step 1 is implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Steps 1 and 2 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -36,9 +36,10 @@ Not tested yet: a definition saved with 1.0 and opened in the Grasshopper window
 
 - `Geometry/Alignment.cs` evaluates horizontal and vertical curves made of lines, circles, clothoids and polynomials.
 - `XbimAlignments` builds those curves from `IfcCompositeCurve`, `IfcGradientCurve`, `IfcSegmentedReferenceCurve` (cant ignored) and `IfcPolyline`, and resolves `IfcLinearPlacement`.
+- `Alignment`, `AlignmentLayout`, `Referent` and `AlignmentPath` read alignments as objects, see [step 2](#read-support-step-2).
 - The pinned fixture `linear-placement-of-signal.ifc` has an alignment with horizontal, vertical and cant layouts and 23 referents.
 
-Missing: the alignment as an object, its layouts, cant, the other spirals, `IfcIndexedPolyCurve`, and all writing.
+Missing: applying cant, the other spirals, `IfcIndexedPolyCurve`, and all writing.
 
 ## IFC rules that shape the design
 
@@ -62,7 +63,7 @@ Missing: the alignment as an object, its layouts, cant, the other spirals, `IfcI
 | Horizontal segment | Type, start point, start direction, start and end radius, length |
 | Vertical segment | Type, start distance, horizontal length, start height, start and end gradient, radius |
 | Cant segment | Type, start distance, horizontal length, start and end cant, left and right; rail head distance on the layout |
-| `Referent` | Type, distance along, optional station value and restart distance |
+| `Referent` | Type, distance along, optional station value |
 | `LinearPlacement` | GlobalId of the alignment, distance along, lateral, vertical and longitudinal offsets, optional axes |
 
 Rules:
@@ -117,7 +118,7 @@ New parameters: Alignment, Alignment Layout, Referent.
 Each step can be merged into this branch separately.
 
 1. (Done) Load old definitions without errors when parameters were added, with a check in SampleBuilder.
-2. Read alignments: model, layouts, referents, Deconstruct Alignment, Alignments output on Deconstruct Project.
+2. (Done) Read alignments: model, layouts, referents, Deconstruct Alignment, Alignments output on Deconstruct Project.
 3. Remaining spirals and cant.
 4. Linear Placement component, output and writing for alignments already in a file.
 5. Layout and Alignment components, writing new alignments, Alignments input on Project.
@@ -125,6 +126,16 @@ Each step can be merged into this branch separately.
 7. Move Model support, samples, icons, documentation pages and release notes.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
+
+## Read support (step 2)
+
+- The closing zero-length segment of a layout is not listed.
+- The path uses the curve in the file when it can be evaluated, otherwise the layouts. It supports lines, arcs and clothoids, with constant gradients, arcs and parabolas. Other segment types give a warning and no curve; their layout values are still read.
+- The curve and the layouts are compared, and a difference of more than 1 mm is a warning.
+- Cant values are read, but the curve and placements ignore them until step 3.
+- The station comes from `Pset_Stationing`. The restart distance of a referent is not available: xBIM Essentials 6.1.605 has no such attribute on `IfcReferent`.
+- Alignments cannot be added to or removed from a file. Writing a new file leaves them out with a warning, and Move Model refuses models that contain them.
+- SampleBuilder checks the components with `--check-alignments`.
 
 ## Tests
 

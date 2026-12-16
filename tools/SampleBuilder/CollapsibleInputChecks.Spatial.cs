@@ -27,7 +27,7 @@ namespace SampleBuilder
                 ("a85e2c7d-4f9b-46e1-b3a0-9d6c1e8f4b72", "Part|Name|Description|Type|Usage|Parts|Spaces|Elements|Property Sets|Classifications|Placement", "Part", 1),
                 ("2d4598b0-4d8b-431a-b491-76cb62797204", "Space|Name|Description|Type|Spaces|Elements|Property Sets|Classifications|Placement", "Space", 1),
                 ("6f2b8c4e-a175-4d39-8e6a-c0b4d9f3e218", "Storey|Name|Description|Elevation|Spaces|Elements|Property Sets|Classifications", "Storey", 1),
-                ("a2f7d5c8-1e93-4b6a-8d4f-07b3e9c1a586", "Project", "Name|Description|GlobalId|Sites|Facilities|Contexts|Units|Georeference|Property Sets|Classifications", 1),
+                ("a2f7d5c8-1e93-4b6a-8d4f-07b3e9c1a586", "Project", "Name|Description|GlobalId|Sites|Facilities|Contexts|Units|Georeference|Property Sets|Classifications|Alignments", 1),
                 ("3c9e1f6b-a4d8-4275-9b3e-e6a0c2d7f491", "Site", "Name|Description|GlobalId|Sites|Facilities|Spaces|Elements|Property Sets|Classifications|Placement", 1),
                 ("f6b0a3d9-7c25-4e18-a9d1-5e2c8b4f7036", "Facility", "Name|Description|GlobalId|Class|Type|Storeys|Parts|Spaces|Elements|Property Sets|Classifications|Placement", 1),
                 ("1b5f8d2e-c63a-4f97-8e0b-d4a9c7e2f158", "Part", "Name|Description|GlobalId|Class|Type|Usage|Parts|Spaces|Elements|Property Sets|Classifications|Placement", 1),

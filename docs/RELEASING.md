@@ -23,6 +23,7 @@ How an IfcHopper release is made. What each release contains is in the [Release 
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-custom-preview
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-cut-bodies
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-added-parameters
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignments
    ```
 
    The [CI workflow](../.github/workflows/ci.yml) runs the build, the fixture fetch and the Core tests on every pull request and push to `main`, and compiles SampleBuilder and IconRenderer; it has no Rhino, so the SampleBuilder runs stay manual. SampleBuilder prints the path of the plugin it loaded; confirm it is `IfcHopper/bin/Release/<framework>`. Without `--configuration Release` it loads the Debug build, which may be stale. After packaging (step 4), repeat the checks against the extracted ZIP by setting `IFCHOPPER_PLUGIN_DIR` to its `IfcHopper/net8.0` (Rhino 8) or `IfcHopper/net10.0` (Rhino 9) folder; see [samples](../samples/README.md#regenerating).

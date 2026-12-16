@@ -111,6 +111,10 @@ namespace IfcHopper.Core.Backends.Xbim
                 else
                     created.Add(create(item));
             }
+            // Objects can be placed along an alignment without being its children, so deleting it takes more than its subtree.
+            var alignment = existing.Values.FirstOrDefault(e => e is global::Xbim.Ifc4x3.ProductExtension.IfcAlignment);
+            if (alignment != null)
+                throw new NotSupportedException($"Alignment '{alignment.Name}' cannot be deleted: editing alignments is not supported yet.");
             _deletionRoots.AddRange(existing.Values);
             if (created.Count > 0) attach(created);
         }

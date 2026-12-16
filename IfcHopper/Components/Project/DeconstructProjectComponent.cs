@@ -33,6 +33,8 @@ namespace IfcHopper.Components
             pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion of the project. Empty when not georeferenced.", GH_ParamAccess.item);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.OutputDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterOutput(this);
+            // Added in 1.1: new outputs go at the end, so wires in saved definitions stay connected.
+            pManager.AddParameter(new AlignmentParam(), "Alignments", "Al", "Alignments of the project (IFC4X3). Child alignments are listed under their parent alignment.", GH_ParamAccess.list);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -47,6 +49,7 @@ namespace IfcHopper.Components
             if (project.Value.Units != null) DA.SetData(6, new UnitsGoo(project.Value.Units));
             if (project.Value.Georeference != null) DA.SetData(7, new GeoreferenceGoo(project.Value.Georeference));
             SetMetadataOutputs(DA, project.Value, 8);
+            DA.SetDataList(10, project.Value.Alignments.Select(a => new AlignmentGoo(a)));
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructProject;

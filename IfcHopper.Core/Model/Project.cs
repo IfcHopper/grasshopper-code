@@ -10,6 +10,9 @@ namespace IfcHopper.Core.Model
         /// <summary>Facilities directly under the project, without a site.</summary>
         public ChildView<Facility> Facilities => new ChildView<Facility>(this);
 
+        /// <summary>Alignments of the project (IFC4X3). Child alignments are listed under their parent alignment.</summary>
+        public ChildView<Alignment> Alignments => new ChildView<Alignment>(this);
+
         private LazyList<RepresentationContext> _contexts = new LazyList<RepresentationContext>();
         /// <summary>Representation contexts. When empty, a default 3D "Model" context is written.</summary>
         /// <remarks>Loads contexts and subcontexts from the source model on first access for projects read from a file.</remarks>

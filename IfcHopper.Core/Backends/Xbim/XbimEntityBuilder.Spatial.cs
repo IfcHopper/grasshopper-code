@@ -25,6 +25,8 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var error = SpatialRules.Check(parent, child);
             if (error != null) throw new ArgumentException(error);
+            if (child is Alignment)
+                throw new NotSupportedException($"Alignment '{child.Name}' cannot be added: writing new alignments is not supported yet.");
             child.CheckPlacement();
 
             IIfcProduct entity;
@@ -85,7 +87,9 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>Writes the children of <paramref name="parent"/>: aggregated, except elements in spatial objects, which are contained.</summary>
         internal void AddChildren(ModelObject parent, IIfcObjectDefinition entity, Frame frame)
         {
-            var created = parent.Children.Select(c => AddChild(parent, c, frame)).ToList();
+            if (parent.Children.Any(c => c is Alignment))
+                Warn("Alignments are not written to the new file: writing them is not supported yet. Objects placed along them keep their position.");
+            var created = parent.Children.Where(c => !(c is Alignment)).Select(c => AddChild(parent, c, frame)).ToList();
             if (entity is IIfcSpatialElement spatial)
             {
                 Aggregate(entity, created.Where(c => !(c is IIfcElement)));

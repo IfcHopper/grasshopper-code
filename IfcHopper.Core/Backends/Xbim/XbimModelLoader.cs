@@ -7,6 +7,8 @@ using IfcHopper.Core.Model;
 using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
+using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
+using IfcReferent = Xbim.Ifc4x3.ProductExtension.IfcReferent;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -19,6 +21,7 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         private readonly double _toMetres;
         private readonly XbimAlignments _alignments = new XbimAlignments();
+        private readonly XbimAlignmentReader _alignmentReader;
         private readonly XbimGeometryReader.FacetCache _mappedFacets = new XbimGeometryReader.FacetCache();
         private readonly XbimMaterials _materials;
         private readonly XbimPropertySets _propertySets;
@@ -32,6 +35,7 @@ namespace IfcHopper.Core.Backends.Xbim
             _toMetres = model.ModelFactors.LengthToMetresConversionFactor;
             var project = model.Instances.FirstOrDefault<IIfcProject>();
             _schema = schema;
+            _alignmentReader = new XbimAlignmentReader(_toMetres, model.ModelFactors.AngleToRadiansConversionFactor, _alignments);
             _propertySets = new XbimPropertySets(_toMetres, project == null ? null : ReadUnits(project), schema);
             _materials = new XbimMaterials(_toMetres, _propertySets);
         }
@@ -136,9 +140,28 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcBuildingStorey storey: return LoadStorey(storey);
                 case IIfcSpace space: return LoadSpace(space);
                 case IIfcElement element: return LoadElement(element);
+                case IfcAlignment alignment: return LoadAlignment(alignment);
                 case IIfcSpatialStructureElement spatial: return (ModelObject)LoadFacility(spatial) ?? LoadPart(spatial);
                 default: return null;
             }
+        }
+
+        private Alignment LoadAlignment(IfcAlignment entity)
+        {
+            var alignment = Init(new Alignment(), entity);
+            ReadPredefinedType(alignment, entity);
+            alignment.LoadLayouts(() => _alignmentReader.Horizontal(entity), () => _alignmentReader.Vertical(entity), () => _alignmentReader.Cant(entity));
+            alignment.LoadReferents(() => _alignmentReader.Referents(entity).Select(LoadReferent));
+            alignment.LoadPath(() => _alignmentReader.Evaluate(entity, alignment));
+            return LoadChildren(alignment, entity);
+        }
+
+        private Referent LoadReferent(IfcReferent entity)
+        {
+            var referent = Init(new Referent(), entity);
+            ReadPredefinedType(referent, entity);
+            referent.DistanceAlong = _alignmentReader.DistanceAlong(entity);
+            return referent;
         }
 
         private Site LoadSite(IIfcSite entity) => LoadChildren(Init(new Site(), entity), entity);
@@ -254,9 +277,9 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>True for an opening that voids an element (listed in that element's openings).</summary>
         private static bool IsVoiding(IIfcObjectDefinition entity) => entity is IIfcFeatureElementSubtraction opening && opening.VoidsElements != null;
 
-        /// <summary>True for entities with a model object: sites, facilities, storeys, facility parts, spaces and elements.</summary>
+        /// <summary>True for entities with a model object: sites, facilities, storeys, facility parts, spaces, elements and alignments.</summary>
         internal static bool IsMapped(IIfcObjectDefinition entity) =>
-            entity is IIfcSite || entity is IIfcBuildingStorey || entity is IIfcSpace || entity is IIfcElement ||
+            entity is IIfcSite || entity is IIfcBuildingStorey || entity is IIfcSpace || entity is IIfcElement || entity is IfcAlignment ||
             GetFacilityType(entity.ExpressType.Name) != null || GetPartKind(entity.ExpressType.Name) != null;
 
         internal static IEnumerable<IIfcObjectDefinition> Children(IIfcObjectDefinition entity) =>

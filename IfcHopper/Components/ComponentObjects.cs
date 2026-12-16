@@ -8,7 +8,7 @@ namespace IfcHopper.Components
     /// <summary>Converts between model objects and their Grasshopper data, for components taking or giving objects of any kind.</summary>
     internal static class ComponentObjects
     {
-        public const string RootDescription = "IfcHopper model, or a project, site, facility, part, storey, space or object to search below.";
+        public const string RootDescription = "IfcHopper model, or a project, site, facility, part, storey, space, object or alignment to search below.";
 
         /// <summary>The object to start from: the project of a model, or the object itself; null with an error for other data.</summary>
         public static ModelObject Root(GH_Component component, IGH_Goo goo, out IfcHopperModel model)
@@ -39,6 +39,8 @@ namespace IfcHopper.Components
                 case FacilityPart part: return new FacilityPartGoo(part);
                 case Space space: return new SpaceGoo(space);
                 case Element element: return new ElementGoo(element);
+                case Alignment alignment: return new AlignmentGoo(alignment);
+                case Referent referent: return new ReferentGoo(referent);
                 case ElementType type: return new ElementTypeGoo(type);
                 default: return obj == null ? null : new GH_ObjectWrapper(obj);
             }
