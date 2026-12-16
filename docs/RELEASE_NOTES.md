@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- **Modify Site**, **Modify Space** and **Modify Facility Part** gave the edited object the same nickname as a child list (Si for Site and Sites, Sp for Space and Spaces, FP for Part and Parts), so the two inputs could not be told apart with nicknames shown. The edited object's input and output now have the nicknames Site, Space and Part. Names, order and types are unchanged; components already in a definition keep the nicknames saved with it.
+- Requirements wording: Rhino 8.20 is the minimum because the plugin builds against the Rhino 8.20 SDK. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them.
+
 ## 1.0.0-beta.5
 
 Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.

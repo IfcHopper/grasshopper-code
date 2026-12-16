@@ -9,7 +9,7 @@ powershell -File tools/FetchTestFixtures.ps1
 dotnet test IfcHopper.sln
 ```
 
-The `net8.0` target remains for Rhino 8.20 compatibility. Running its tests requires the .NET 8 runtime, which reached [end of support on November 10, 2026](https://devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support/).
+The `net8.0` target serves Rhino 8 running on .NET 8; `net10.0` serves Rhino 8 on .NET 10 and Rhino 9, and `net48` Rhino 8 in .NET Framework mode. The minimum Rhino 8 release comes from the pinned SDK (below), not from the targets. Running the `net8.0` tests requires the .NET 8 runtime, which reached [end of support on November 10, 2026](https://devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support/).
 
 `global.json` selects a stable .NET 10 SDK feature band. Use `dotnet restore IfcHopper.sln --force-evaluate` to refresh package lock files after an intentional dependency change, and include the updated files with that change. CI restores in locked mode and treats warnings as errors.
 
@@ -23,10 +23,11 @@ required to compile. The plugin targets `net8.0;net10.0;net48` and Core `net8.0;
 net8.0 build, so new code must avoid APIs missing from .NET Framework (for example `Math.Clamp`, `double.IsFinite`,
 default interface implementations); the net48 build reports them as compile errors.
 
-Compiling against this SDK checks the 8.20 API baseline. It does not establish host
-loading or platform compatibility: run the plugin/package in an actual Rhino 8.20
-installation for that. `RHINO_SYSTEM_DIR` can point SampleBuilder at a separate
-installation; current local host regressions use Rhino 8.37.
+Compiling against this SDK checks the 8.20 API baseline, which makes Rhino 8.20 the
+stated minimum; Yak derives the `rh8_20` distribution tag from it. It does not establish
+host loading: the maintainers test the current Rhino 8 and Rhino 9 on Windows, and
+earlier Rhino 8 releases and macOS are supported but not tested. `RHINO_SYSTEM_DIR` can
+point SampleBuilder at a separate installation; current local host regressions use Rhino 8.37.
 
 ### .NET Framework mode (Rhino 8 on Windows)
 
