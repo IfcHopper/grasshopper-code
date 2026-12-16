@@ -3,7 +3,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using Grasshopper.Kernel;
 
 namespace IfcHopper
 {
@@ -22,7 +21,7 @@ namespace IfcHopper
     /// The handler stays registered for the AppDomain's lifetime, as Grasshopper never unloads plugins, and answers
     /// only these names. Remove it, and the build exclusion, if the plugin no longer targets .NET Framework.
     /// </remarks>
-    public sealed class RhinoFrameworkAssemblies : GH_AssemblyPriority
+    internal static class RhinoFrameworkAssemblies
     {
         internal static readonly string[] Names =
         {
@@ -34,8 +33,11 @@ namespace IfcHopper
         private static readonly object Sync = new object();
         private static bool _registered;
 
-        /// <summary>Registers the resolver once, before Grasshopper creates IfcHopper's components or icons.</summary>
-        public override GH_LoadingInstruction PriorityLoad()
+        /// <summary>
+        /// Registers the resolver once. <see cref="IfcHopperPriority"/> calls it before Grasshopper creates IfcHopper's
+        /// components or icons.
+        /// </summary>
+        public static void Register()
         {
             lock (Sync)
             {
@@ -45,7 +47,6 @@ namespace IfcHopper
                     _registered = true;
                 }
             }
-            return GH_LoadingInstruction.Proceed;
         }
 
         private static Assembly Resolve(object sender, ResolveEventArgs args)

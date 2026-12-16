@@ -9,20 +9,24 @@ using Svg;
 
 // Renders SVG icons to PNGs (24x24 by default) next to the source file and applies the Grasshopper drop shadow
 // (+1px right, +1px down, 2px blur, black ~30%), see docs/ICONS.md.
-// Usage: IconRenderer [--no-shadow] [--preview] [--size N] <file.svg | directory>...
+// --output writes a single input to another PNG path, e.g. a second size of the same master.
+// Usage: IconRenderer [--no-shadow] [--preview] [--size N] [--output file.png] <file.svg | directory>...
 const int DefaultSize = 24;
 const float ShadowOpacity = 75f / 255f;
+const string Usage = "Usage: IconRenderer [--no-shadow] [--preview] [--size N] [--output file.png] <file.svg | directory>...";
 
 var shadow = !args.Contains("--no-shadow");
 var preview = args.Contains("--preview");
 var sizeIndex = Array.IndexOf(args, "--size");
 var size = sizeIndex >= 0 && sizeIndex + 1 < args.Length ? int.Parse(args[sizeIndex + 1]) : DefaultSize;
-var inputs = args.Where((a, i) => !a.StartsWith("--") && (sizeIndex < 0 || i != sizeIndex + 1))
+var outputIndex = Array.IndexOf(args, "--output");
+var output = outputIndex >= 0 && outputIndex + 1 < args.Length ? args[outputIndex + 1] : null;
+var inputs = args.Where((a, i) => !a.StartsWith("--") && (sizeIndex < 0 || i != sizeIndex + 1) && (outputIndex < 0 || i != outputIndex + 1))
     .SelectMany(a => Directory.Exists(a) ? Directory.GetFiles(a, "*.svg") : new[] { a })
     .ToList();
-if (inputs.Count == 0)
+if (inputs.Count == 0 || outputIndex >= 0 && (output == null || inputs.Count != 1))
 {
-    Console.Error.WriteLine("Usage: IconRenderer [--no-shadow] [--preview] [--size N] <file.svg | directory>...");
+    Console.Error.WriteLine(Usage + (outputIndex >= 0 ? " --output needs a path and exactly one SVG." : ""));
     return 1;
 }
 
@@ -30,7 +34,7 @@ foreach (var svgPath in inputs)
 {
     using var icon = SvgDocument.Open(svgPath).Draw(size, size);
     using var result = shadow ? AddDropShadow(icon) : new Bitmap(icon);
-    var pngPath = Path.ChangeExtension(svgPath, ".png");
+    var pngPath = output ?? Path.ChangeExtension(svgPath, ".png");
     result.Save(pngPath, ImageFormat.Png);
     Console.WriteLine($"{pngPath} {Bounds(icon)}");
     if (preview) Console.WriteLine(Preview(result));
