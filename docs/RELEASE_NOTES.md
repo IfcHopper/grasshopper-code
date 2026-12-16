@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- The samples ZIP stores its folder paths with forward slashes. Up to 1.0.0-rc.1 it used backslashes, which some macOS and Linux tools extract as flat file names such as `IfcHopper samples\01 First building.gh`; the files themselves are unchanged.
+
 ## 1.0.0-rc.1
 
 Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
