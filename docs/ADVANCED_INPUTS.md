@@ -80,18 +80,23 @@ The input groups are explicit, not inferred from optionality alone:
 | Project's optional Contexts, Units and Georeference | Collapse when unused |
 | Georeference's optional Description, Geodetic Datum and Vertical Datum | Collapse when unused |
 
-This applies to Object, Opening, Element Type, Material, Project, Site, facilities,
+This applies to Object, Opening, Element Type, Project, Site, facilities,
 facility parts, Storey, Space, Georeference and their Modify components. Components
-without secondary metadata retain their standard layout. Modify Material uses the same input controls as the other Modify components.
+without secondary metadata retain their standard layout.
 
 Deconstruct components collapse unconnected secondary outputs: Description, GlobalId,
 Tag, Attribute Names/Values, Classifications, Property Sets, Contexts, Units and Georeference;
-model-header Author/Organization/Source; context Identifiers/Target Views; georeference
-datums and Map Zone; property/quantity From Type, Method and Formulas. Main outputs
+georeference datums and Map Zone; quantity From Type, Method and Formulas. Main outputs
 such as Name, Class, Type, Geometry, Colour, Material, Placement, children, property
-Names/Values/Types/Kinds and unit values stay visible. Deconstruct Units has no
-secondary metadata and keeps its standard layout. Wired outputs stay visible even
+Names/Values/Types/Kinds and unit values stay visible. Wired outputs stay visible even
 when they carry no data. Hidden output data is still computed normally.
+
+A side (inputs or outputs) never collapses when it has four parameters or fewer, or
+when collapsing would hide only one or two rows: the saving is small and the side
+would otherwise look incomplete. Material, Modify Material, Deconstruct Model,
+Deconstruct Units, Deconstruct Context, Deconstruct Classification, Deconstruct Pset
+and Deconstruct Material therefore keep their standard layout, as does the
+Georeference component's output.
 
 Connected parameters remain visible, including connections carrying empty data. Inputs
 with persistent values also remain visible. Flatten/graft, reverse and simplify
