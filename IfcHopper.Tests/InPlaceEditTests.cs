@@ -353,5 +353,28 @@ namespace IfcHopper.Tests
             Assert.Equal(new[] { "Building" }, final.Facilities.Select(f => f.Name));
         }
 
+        /// <summary>Two Modify components in a row: the second one copies the edited object and does not look at the lists the first one changed.</summary>
+        [Fact]
+        public void EditsOfAnEditedObject_AreKept()
+        {
+            var source = WriteSource();
+            var (project, site) = EditSite(IfcBackend.Reader.Read(source));
+            var set = new PropertySet("Pset_First");
+            set.Add("Value", 1.0, "IfcReal");
+            site.MergePropertySets(new[] { set });
+            site.MergeClassifications(new[] { new ClassificationReference("System", "Code") });
+            site.Facilities.RemoveAt(1);
+            var second = (Site)site.Copy();
+            second.Name = "Second";
+            project.Sites[project.Sites.IndexOf(site)] = (Site)second.Copy();
+
+            var path = TestFiles.NewPath();
+            IfcBackend.Writer.Write(new IfcHopperModel(project), path);
+            var read = IfcBackend.Reader.Read(path).Project.Sites[0];
+            Assert.Equal("Second", read.Name);
+            Assert.Contains(read.PropertySets, s => s.Name == "Pset_First");
+            Assert.Equal("Code", Assert.Single(read.Classifications).Code);
+            Assert.Equal(new[] { "Building" }, read.Facilities.Select(f => f.Name));
+        }
     }
 }
