@@ -10,10 +10,7 @@ using Xbim.Common.Model;
 using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
 using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
-using IfcAlignmentSegment = Xbim.Ifc4x3.ProductExtension.IfcAlignmentSegment;
-using IfcLinearElement = Xbim.Ifc4x3.ProductExtension.IfcLinearElement;
 using IfcLinearPlacement = Xbim.Ifc4x3.GeometricConstraintResource.IfcLinearPlacement;
-using IfcReferent = Xbim.Ifc4x3.ProductExtension.IfcReferent;
 using Xbim.IO.Parser;
 using Xbim.IO.Step21.Parser;
 
@@ -114,67 +111,40 @@ namespace IfcHopper.Core.Backends.Xbim
             var conversions = project.Model.Instances.OfType<IIfcMapConversion>().ToList();
             if (conversions.Count > 1 || conversions.Any(c => c.ExpressType.Name != "IfcMapConversion"))
                 return new[] { "Whole-model translation supports one uniform IfcMapConversion; multiple or scaled map conversions are not supported." };
-            var reached = new HashSet<IIfcObjectDefinition>();
-            // Layouts, segments and referents move with their alignment, and may share its placement.
-            var alignments = new Dictionary<IIfcObjectDefinition, IIfcObjectDefinition>();
-            void ReachParts(IIfcObjectDefinition item, IIfcObjectDefinition alignment)
-            {
-                foreach (var part in item.IsNestedBy.SelectMany(r => r.RelatedObjects).Where(p => p is IfcLinearElement || p is IfcReferent || p is IfcAlignmentSegment))
-                    if (reached.Add(part))
-                    {
-                        alignments[part] = alignment;
-                        ReachParts(part, alignment);
-                    }
-            }
-            var pending = new Stack<IIfcObjectDefinition>();
-            pending.Push(project);
-            while (pending.Count > 0)
-            {
-                var item = pending.Pop();
-                if (!reached.Add(item))
-                    return new[] { $"'{item.Name}' occurs more than once in the source hierarchy. Whole-model translation requires a tree without cycles or repeated children." };
-                foreach (var child in XbimModelLoader.MappedChildren(item)) pending.Push(child);
-                if (item is IfcAlignment alignment)
-                {
-                    var parent = alignment.Decomposes.Select(r => r.RelatingObject).OfType<IfcAlignment>().FirstOrDefault();
-                    alignments[item] = parent != null && alignments.TryGetValue(parent, out var top) ? top : alignment;
-                    ReachParts(item, alignments[item]);
-                }
-                if (item is IIfcElement element)
-                    foreach (var relation in element.HasOpenings)
-                        if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
-            }
+            if (!XbimModelLoader.TryReachMapped(project, out var reached, out var alignments, out var repeated))
+                return new[] { $"'{repeated.Name}' occurs more than once in the source hierarchy. Whole-model translation requires a tree without cycles or repeated children." };
             var factors = project.Model.ModelFactors;
             var reader = new XbimAlignmentReader(factors.LengthToMetresConversionFactor, factors.AngleToRadiansConversionFactor, new XbimAlignments());
             var issues = new List<string>();
             var usedPlacements = new Dictionary<IIfcObjectPlacement, IIfcObjectDefinition>();
             foreach (var product in project.Model.Instances.OfType<IIfcProduct>())
             {
-                if (!reached.Contains(product))
-                {
-                    issues.Add($"{product.ExpressType.Name} '{product.Name}' is outside the supported project tree. Whole-model translation is not supported for this file.");
-                    break;
-                }
+                var mapped = reached.Contains(product);
                 var chain = new HashSet<IIfcObjectPlacement>();
                 var placement = product.ObjectPlacement;
                 // Alignments and their parts may have none: they are then in world coordinates and get one when needed.
-                if (placement == null && alignments.ContainsKey(product)) continue;
+                // Writing moves unmapped products as well.
+                if (placement == null && (!mapped || alignments.ContainsKey(product))) continue;
                 if (placement == null)
                 {
                     issues.Add($"{product.ExpressType.Name} '{product.Name}' has no placement. Whole-model translation requires local placements.");
                     break;
                 }
-                var owner = alignments.TryGetValue(product, out var line) ? line : product;
-                if (!usedPlacements.TryGetValue(placement, out var user)) usedPlacements.Add(placement, owner);
-                else if (user != owner || !(owner is IfcAlignment))
+                // Where an unmapped product is along a curve does not matter: only the coordinate system it is placed in moves.
+                if (mapped)
                 {
-                    issues.Add($"'{product.Name}' shares its placement entity with another product. Whole-model translation of shared placements is not supported.");
-                    break;
-                }
-                if (placement is IfcLinearPlacement linear && !IsLinked(linear))
-                {
-                    issues.Add($"{product.ExpressType.Name} '{product.Name}' is placed along a curve, but not by a distance along the line of an alignment. Whole-model translation cannot move it without losing that link.");
-                    break;
+                    var owner = alignments.TryGetValue(product, out var line) ? line : product;
+                    if (!usedPlacements.TryGetValue(placement, out var user)) usedPlacements.Add(placement, owner);
+                    else if (user != owner || !(owner is IfcAlignment))
+                    {
+                        issues.Add($"'{product.Name}' shares its placement entity with another product. Whole-model translation of shared placements is not supported.");
+                        break;
+                    }
+                    if (placement is IfcLinearPlacement linear && !IsLinked(linear))
+                    {
+                        issues.Add($"{product.ExpressType.Name} '{product.Name}' is placed along a curve, but not by a distance along the line of an alignment. Whole-model translation cannot move it without losing that link.");
+                        break;
+                    }
                 }
                 while ((placement is IIfcLocalPlacement || placement is IfcLinearPlacement) && chain.Add(placement))
                     placement = placement is IIfcLocalPlacement local ? local.PlacementRelTo : ((IfcLinearPlacement)placement).PlacementRelTo;
@@ -193,6 +163,11 @@ namespace IfcHopper.Core.Backends.Xbim
                 catch (System.Exception error) when (error is System.NotSupportedException || error is InvalidDataException || error is System.ArgumentException) { return true; }
             }
         }
+
+        /// <inheritdoc />
+        public IReadOnlyDictionary<string, int> GetUnmappedProducts(IfcHopperModel model) =>
+            (model.Project.Source is IIfcProject project ? XbimModelLoader.UnmappedProducts(project) : Enumerable.Empty<IIfcProduct>())
+                .GroupBy(p => p.ExpressType.Name).OrderBy(g => g.Key, System.StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count());
 
         /// <summary>The aggregating object, or for elements the containing spatial structure.</summary>
         private static IIfcObjectDefinition Parent(IIfcObjectDefinition entity) =>

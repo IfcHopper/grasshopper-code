@@ -39,5 +39,12 @@ namespace IfcHopper.Core.IO
         /// the project has a source.
         /// </remarks>
         IReadOnlyList<string> GetTranslationLimitations(IfcHopperModel model);
+
+        /// <summary>
+        /// Number of products by IFC class in the source file that have no object in the model. Writing to the source format keeps them, and
+        /// moves them with a translated model.
+        /// </summary>
+        /// <returns>Empty when there are none or the model was not read from a file.</returns>
+        IReadOnlyDictionary<string, int> GetUnmappedProducts(IfcHopperModel model);
     }
 }

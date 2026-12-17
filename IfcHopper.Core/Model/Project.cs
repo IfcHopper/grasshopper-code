@@ -28,6 +28,12 @@ namespace IfcHopper.Core.Model
         /// <summary>Units written to the file. Null means SI defaults (m, m², m³, rad).</summary>
         public Units Units { get; set; }
 
+        /// <summary>
+        /// How far <see cref="ModelTranslation"/> moved the project from its source file, in metres; null when it was not moved. Writing to the
+        /// source file moves what the model does not contain by it.
+        /// </summary>
+        internal Placement Translation { get; set; }
+
         public const string DefaultName = "Hopper Project";
 
         public Project(string name = DefaultName) : base(name) { }

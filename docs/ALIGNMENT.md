@@ -198,6 +198,7 @@ Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 with other heights, a
 - **Links:** objects along the alignment keep their distance and offsets, and point to the moved alignment. In the file they follow it without a change when they are placed relative to it, as IfcHopper and the reference files do. Otherwise they get a new linear placement.
 - **Parts:** layouts, segments and referents move once, also when they are placed relative to something else, such as a site. A child alignment usually follows its parent.
 - **With other edits:** the model can also be moved before or after Modify Alignment; both changes are written.
+- **Unsupported products** along an alignment, such as annotations, move too. They need no readable curve, since only the coordinate system of their placement moves.
 - **Refused:** objects placed on a curve that is not the line of an alignment, or in another coordinate system than their alignment, and alignments that share their placement entity with another object.
 
 Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 and both reference files after a move: no schema or WHERE rule errors. In sample 18 only the placements of the two alignments, the site and its facility changed. This was a manual check.

@@ -20,7 +20,8 @@ namespace IfcHopper.Core.Model
         /// <remarks>
         /// Traverses and copies the object tree, openings and fills, but keeps body/type geometry lazy. Property data, materials and type definitions
         /// retain their existing sharing contracts. Alignments move with their placement: layouts and curves keep their coordinates, and objects
-        /// placed along an alignment stay linked to it. Geometry is translated on first access. The returned tree is independently editable through the
+        /// placed along an alignment stay linked to it. Products of the source file that are not in the model are moved when it is
+        /// written to the source format. Geometry is translated on first access. The returned tree is independently editable through the
         /// normal copy-based edit APIs; this operation does not make shared metadata deeply immutable. Use on the owning model thread, not concurrently
         /// with mutation. Read-time warnings are preserved as source diagnostics, not recomputed bounds. Writing still requires an explicit writer action.
         /// </remarks>
@@ -39,6 +40,8 @@ namespace IfcHopper.Core.Model
             var adjusted = keepMapLocation && geo != null ? AdjustMapConversion(geo, x, y) : geo;
             var project = (Project)TranslateTree(model.Project, x, y);
             project.Georeference = adjusted;
+            var earlier = project.Translation?.Origin ?? new double[3];
+            project.Translation = Placement.Translation(earlier[0] + x, earlier[1] + y, 0);
             return model.CopyWithProject(project);
         }
 

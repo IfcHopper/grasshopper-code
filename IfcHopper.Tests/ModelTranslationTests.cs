@@ -146,24 +146,6 @@ namespace IfcHopper.Tests
             Assert.Equal(3, TestModel.FirstStorey(read).Elevation);
         }
 
-        [Fact]
-        public void UnmappedSourceProduct_IsRejectedInsteadOfPartiallyMovingFile()
-        {
-            var path = TestFiles.NewPath();
-            IfcBackend.Writer.Write(SyntheticLargeCoordinates.Create(true), path);
-            using (var ifc = MemoryModel.OpenRead(path))
-            {
-                using (var tx = ifc.BeginTransaction("Add unsupported product"))
-                {
-                    ifc.Instances.New<IfcAnnotation>(a => { a.GlobalId = GlobalIds.New(); a.Name = "Survey note"; });
-                    tx.Commit();
-                }
-                using (var stream = File.Create(path)) ifc.SaveAsStep21(stream);
-            }
-            var ex = Assert.Throws<NotSupportedException>(() => ModelTranslation.Move(IfcBackend.Reader.Read(path), 1, 2));
-            Assert.Contains("IfcAnnotation", ex.Message, StringComparison.OrdinalIgnoreCase);
-        }
-
         [Theory]
         [InlineData(double.NaN, 0)]
         [InlineData(0, double.PositiveInfinity)]

@@ -37,6 +37,7 @@ namespace SampleBuilder
                     CheckModified(path, scale);
                     CheckDeleted(path, scale);
                     CheckMoved(path, scale);
+                    CheckUnmapped(scale);
                     CheckUnusableInputs(scale);
                 }
             }
@@ -691,6 +692,40 @@ namespace SampleBuilder
                 }
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        /// <summary>Move Model tells about objects without a preview and moves them in the file.</summary>
+        private static void CheckUnmapped(double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-unmapped-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var source = Path.Combine(directory, "source.ifc");
+                IfcHopper.Core.IO.IfcBackend.Writer.Write(IfcHopper.Core.Model.IfcHopperModel.CreateDefault(), source);
+                File.WriteAllText(source, File.ReadAllText(source).Replace("ENDSEC;\nEND-ISO", "ENDSEC;\r\nEND-ISO").Replace("ENDSEC;\r\nEND-ISO",
+                    "#9001=IFCCARTESIANPOINT((10.,20.,0.));\r\n#9002=IFCAXIS2PLACEMENT3D(#9001,$,$);\r\n#9003=IFCLOCALPLACEMENT($,#9002);\r\n" +
+                    "#9004=IFCANNOTATION('0000000000000000000001',$,'Note',$,$,#9003,$,$);\r\nENDSEC;\r\nEND-ISO"));
+                var canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var read = (GH_Component)canvas.Ifc("Read IFC", 0, 0);
+                    Canvas.Set(read, "Path", source);
+                    var move = (GH_Component)canvas.Ifc("Move Model", 0, 0);
+                    canvas.Wire(read, move, "Model");
+                    Canvas.Set(move, "X", 5 * scale);
+                    var write = (GH_Component)canvas.Ifc("Write IFC", 0, 0);
+                    canvas.Wire(move, write, "Model");
+                    Canvas.Set(write, "Name", "moved");
+                    Canvas.Set(write, "Directory", directory);
+                    Canvas.Set(write, "Write", true);
+                    Solve(canvas, move, write);
+                    var remarks = string.Join("; ", move.RuntimeMessages(GH_RuntimeMessageLevel.Remark));
+                    Require(remarks.Contains("1 object(s)") && remarks.Contains("IfcAnnotation: 1"), $"Move Model must tell about the annotation: '{remarks}'.");
+                }
+                Require(File.ReadAllText(Path.Combine(directory, "moved.ifc")).Contains("((15.,20.,0.))"), "The annotation did not move with the model.");
+            }
+            finally { Directory.Delete(directory, true); }
         }
 
         /// <summary>Inputs that cannot give a layout or an alignment are errors that name the problem.</summary>

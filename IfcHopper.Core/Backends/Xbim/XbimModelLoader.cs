@@ -8,6 +8,8 @@ using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
 using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
+using IfcAlignmentSegment = Xbim.Ifc4x3.ProductExtension.IfcAlignmentSegment;
+using IfcLinearElement = Xbim.Ifc4x3.ProductExtension.IfcLinearElement;
 using IfcLinearPlacement = Xbim.Ifc4x3.GeometricConstraintResource.IfcLinearPlacement;
 using IfcReferent = Xbim.Ifc4x3.ProductExtension.IfcReferent;
 
@@ -279,6 +281,56 @@ namespace IfcHopper.Core.Backends.Xbim
             var contained = spatial.ContainsElements.SelectMany(r => r.RelatedElements).OfType<IIfcElement>()
                 .Where(e => !e.Decomposes.Any(r => r.RelatingObject is IIfcElement) && !IsVoiding(e));
             return aggregated.Concat(contained).Distinct();
+        }
+
+        /// <summary>The entities of a file that belong to the model: the mapped ones, and the parts and referents of alignments.</summary>
+        /// <param name="alignments">The alignments and their parts with the topmost alignment they belong to.</param>
+        /// <param name="repeated">The entity that occurs twice when the result is false; the search stops there.</param>
+        internal static bool TryReachMapped(IIfcProject project, out HashSet<IIfcObjectDefinition> reached,
+            out Dictionary<IIfcObjectDefinition, IIfcObjectDefinition> alignments, out IIfcObjectDefinition repeated)
+        {
+            var found = reached = new HashSet<IIfcObjectDefinition>();
+            // Layouts, segments and referents move with their alignment, and may share its placement.
+            var parts = alignments = new Dictionary<IIfcObjectDefinition, IIfcObjectDefinition>();
+            repeated = null;
+            void ReachParts(IIfcObjectDefinition item, IIfcObjectDefinition alignment)
+            {
+                foreach (var part in item.IsNestedBy.SelectMany(r => r.RelatedObjects).Where(p => p is IfcLinearElement || p is IfcReferent || p is IfcAlignmentSegment))
+                    if (found.Add(part))
+                    {
+                        parts[part] = alignment;
+                        ReachParts(part, alignment);
+                    }
+            }
+            var pending = new Stack<IIfcObjectDefinition>();
+            pending.Push(project);
+            while (pending.Count > 0)
+            {
+                var item = pending.Pop();
+                if (!reached.Add(item))
+                {
+                    repeated = item;
+                    return false;
+                }
+                foreach (var child in MappedChildren(item)) pending.Push(child);
+                if (item is IfcAlignment alignment)
+                {
+                    var parent = alignment.Decomposes.Select(r => r.RelatingObject).OfType<IfcAlignment>().FirstOrDefault();
+                    alignments[item] = parent != null && alignments.TryGetValue(parent, out var top) ? top : alignment;
+                    ReachParts(item, alignments[item]);
+                }
+                if (item is IIfcElement element)
+                    foreach (var relation in element.HasOpenings)
+                        if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
+            }
+            return true;
+        }
+
+        /// <summary>Products of the file without an object in the model.</summary>
+        internal static IEnumerable<IIfcProduct> UnmappedProducts(IIfcProject project)
+        {
+            TryReachMapped(project, out var reached, out _, out _);
+            return project.Model.Instances.OfType<IIfcProduct>().Where(p => !reached.Contains(p));
         }
 
         /// <summary>
