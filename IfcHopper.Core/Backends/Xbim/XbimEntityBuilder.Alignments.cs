@@ -26,20 +26,26 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly Dictionary<int, IfcAlignment> _linearPlacements = new Dictionary<int, IfcAlignment>();
 
         /// <summary>
-        /// Linear placement on the alignment of the file with the same GlobalId, with a Cartesian fallback position. Null, with a warning,
-        /// when the file cannot have one; the object then gets a local placement at the same position.
+        /// Linear placement on the alignment with the same GlobalId, in the file or written before. Null, with a warning, when the file cannot have one; the object then gets a local placement at the same position.
         /// </summary>
-        /// <exception cref="ArgumentException">The file can have alignments but not this one.</exception>
+        /// <exception cref="ArgumentException">The file can have alignments but does not have this one.</exception>
         private IfcLinearPlacement NewLinearPlacement(Placement world)
         {
             var linear = world.Linear;
-            if (Existing == null || _schema != IfcSchema.Ifc4x3)
+            if (_schema != IfcSchema.Ifc4x3)
             {
-                Warn("An object placed along an alignment is written at a fixed position: alignments cannot be written to this file.");
+                Warn($"An object placed along an alignment is written at a fixed position: {SchemaName} has no alignments.");
                 return null;
             }
-            if (!(Existing(linear.AlignmentId) is IfcAlignment alignment))
-                throw new ArgumentException($"Alignment '{linear.Alignment?.Name}' ({linear.AlignmentId}) is not in the file. Place objects on an alignment of the model they are in.");
+            if (linear.AlignmentId != null && _omittedAlignments.Contains(linear.AlignmentId))
+            {
+                Warn($"An object placed along alignment '{linear.Alignment?.Name}' is written at a fixed position, because the alignment is not written.");
+                return null;
+            }
+            var alignment = linear.AlignmentId == null ? null
+                : _newAlignments.TryGetValue(linear.AlignmentId, out var added) ? added : Existing?.Invoke(linear.AlignmentId) as IfcAlignment;
+            if (alignment == null)
+                throw new ArgumentException($"Alignment '{linear.Alignment?.Name}' ({linear.AlignmentId}) is not in the model. Place objects on an alignment of the model they are in; connect a new one to the Alignments input of the project.");
 
             var basis = XbimAlignmentReader.BasisCurve(alignment, linear.FollowsCant);
             try
@@ -53,32 +59,38 @@ namespace IfcHopper.Core.Backends.Xbim
                 return null;
             }
 
-            var axis = _ifc.Instances.New<IfcAxis2PlacementLinear>(a =>
-            {
-                a.Location = _ifc.Instances.New<IfcPointByDistanceExpression>(p =>
-                {
-                    p.DistanceAlong = new IfcLengthMeasure(linear.DistanceAlong * _fromMetres);
-                    if (linear.OffsetLateral != 0) p.OffsetLateral = linear.OffsetLateral * _fromMetres;
-                    if (linear.OffsetVertical != 0) p.OffsetVertical = linear.OffsetVertical * _fromMetres;
-                    p.BasisCurve = basis;
-                });
-                if (linear.Axes == null) return;
-                a.Axis = (IfcDirection)NewDirection(linear.Axes.ZAxis);
-                a.RefDirection = (IfcDirection)NewDirection(linear.Axes.XAxis);
-            });
-            var placement = _ifc.Instances.New<IfcLinearPlacement>(p =>
-            {
-                p.PlacementRelTo = alignment.ObjectPlacement;
-                p.RelativePlacement = axis;
-                // Like RelativePlacement, in the coordinate system of PlacementRelTo.
-                p.CartesianPosition = (IfcAxis2Placement3D)NewAxis(InMetres(_curves.Frame(axis)));
-            });
+            var placement = NewPlacementAlong(alignment, basis, linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes);
             _linearPlacements[placement.EntityLabel] = alignment;
 
             var actual = WorldOf(placement);
             if (Math.Sqrt(actual.Origin.Zip(world.Origin, (a, b) => (a - b) * (a - b)).Sum()) > LinearTolerance)
                 Warn($"An object placed along alignment '{alignment.Name}' gets another position than shown, because the alignment in the file differs from the one it was placed on.");
             return placement;
+        }
+
+        /// <summary>Linear placement on a curve of an alignment, with its Cartesian fallback position. Distance and offsets are in metres.</summary>
+        private IfcLinearPlacement NewPlacementAlong(IfcAlignment alignment, IfcCurve basis, double distance, double lateral = 0, double vertical = 0, Placement axes = null)
+        {
+            var axis = _ifc.Instances.New<IfcAxis2PlacementLinear>(a =>
+            {
+                a.Location = _ifc.Instances.New<IfcPointByDistanceExpression>(p =>
+                {
+                    p.DistanceAlong = new IfcLengthMeasure(distance * _fromMetres);
+                    if (lateral != 0) p.OffsetLateral = lateral * _fromMetres;
+                    if (vertical != 0) p.OffsetVertical = vertical * _fromMetres;
+                    p.BasisCurve = basis;
+                });
+                if (axes == null) return;
+                a.Axis = (IfcDirection)NewDirection(axes.ZAxis);
+                a.RefDirection = (IfcDirection)NewDirection(axes.XAxis);
+            });
+            return _ifc.Instances.New<IfcLinearPlacement>(p =>
+            {
+                p.PlacementRelTo = alignment.ObjectPlacement;
+                p.RelativePlacement = axis;
+                // Like RelativePlacement, in the coordinate system of PlacementRelTo.
+                p.CartesianPosition = (IfcAxis2Placement3D)NewAxis(InMetres(_curves.Frame(axis)));
+            });
         }
 
         /// <summary>World placement that a linear placement has now, in metres.</summary>

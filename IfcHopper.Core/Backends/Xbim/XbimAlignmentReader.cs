@@ -19,7 +19,7 @@ namespace IfcHopper.Core.Backends.Xbim
     internal sealed class XbimAlignmentReader
     {
         /// <summary>Largest distance in metres between the curve in the file and its layouts that is not reported.</summary>
-        private const double DeviationTolerance = 0.001;
+        internal const double DeviationTolerance = 0.001;
 
         private readonly double _toMetres, _toRadians;
         private readonly XbimAlignments _curves;
@@ -144,51 +144,31 @@ namespace IfcHopper.Core.Backends.Xbim
             var world = alignment.Placement ?? Placement.World;
             var warnings = new List<string>();
 
-            AlignmentPath path = null, layoutPath = null;
+            AlignmentPath path = null;
             var curve = Curve(entity);
             if (curve != null)
-                path = Try(() => new AlignmentPath(_curves.Curve(curve), _toMetres, world), "The curve in the file cannot be read", warnings);
+                path = AlignmentEvaluation.Try(() => new AlignmentPath(_curves.Curve(curve), _toMetres, world), "The curve in the file cannot be read", warnings);
 
             // A missing or unsupported layout only matters when there is no curve to use instead.
-            var layoutWarnings = new List<string>();
             var horizontal = alignment.Horizontal;
-            if (horizontal != null && horizontal.Segments.Count > 0)
-                layoutPath = Try(() => new AlignmentPath(LayoutCurves.Build(horizontal, alignment.Vertical, alignment.Cant), 1, world),
-                    "The layouts cannot be evaluated", layoutWarnings);
+            var layouts = AlignmentEvaluation.OfLayouts(horizontal, alignment.Vertical, alignment.Cant, world);
 
             if (path == null)
             {
-                warnings.AddRange(layoutWarnings);
-                if (layoutPath == null && warnings.Count == 0) warnings.Add(AlignmentEvaluation.NothingToEvaluate);
-                return new AlignmentEvaluation(layoutPath, warnings);
+                if (warnings.Count == 0 || horizontal?.Segments.Count > 0) warnings.AddRange(layouts.Warnings);
+                return new AlignmentEvaluation(layouts.Path, warnings);
             }
-            if (layoutPath != null)
+            if (layouts.Path != null)
             {
-                var (deviation, distance) = Deviation(path, layoutPath, horizontal, alignment.Cant);
+                var (deviation, distance) = Deviation(path, layouts.Path, horizontal, alignment.Cant);
                 if (deviation > DeviationTolerance)
                     warnings.Add(FormattableString.Invariant($"The curve in the file deviates from its layouts by up to {deviation:0.###} m (at {distance:0.###} m along); the curve is used."));
             }
             return new AlignmentEvaluation(path, warnings);
         }
 
-        private static AlignmentPath Try(Func<AlignmentPath> create, string problem, List<string> warnings)
-        {
-            try
-            {
-                var path = create();
-                // Points are computed on demand: evaluate both ends here, so unusable parameters are reported.
-                if (new[] { path.PlacementAt(0), path.PlacementAt(path.Length) }.SelectMany(p => p.Origin).All(v => !double.IsNaN(v) && !double.IsInfinity(v))) return path;
-                warnings.Add(problem + ": it has non-finite coordinates.");
-            }
-            catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
-            {
-                warnings.Add($"{problem}: {error.Message}");
-            }
-            return null;
-        }
-
         /// <summary>Largest distance between both lines, and between their rails when there is cant, at the start, middle and end of the horizontal and cant segments.</summary>
-        private static (double Deviation, double Distance) Deviation(AlignmentPath path, AlignmentPath layoutPath, HorizontalLayout horizontal, CantLayout cant)
+        internal static (double Deviation, double Distance) Deviation(AlignmentPath path, AlignmentPath layoutPath, HorizontalLayout horizontal, CantLayout cant)
         {
             var largest = (Deviation: 0.0, Distance: 0.0);
             var halfTrack = path.HasCant && cant != null ? cant.RailHeadDistance / 2 : 0;

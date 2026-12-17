@@ -118,21 +118,23 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         private const string BodyIdentifier = "Body";
-        private IIfcGeometricRepresentationSubContext _bodyContext;
+        private readonly Dictionary<string, IIfcGeometricRepresentationSubContext> _subContexts = new Dictionary<string, IIfcGeometricRepresentationSubContext>();
 
-        /// <summary>The Body subcontext of the 3D model context; created when the file has none.</summary>
-        private IIfcGeometricRepresentationSubContext BodyContext()
+        private IIfcGeometricRepresentationSubContext BodyContext() => SubContext(BodyIdentifier);
+
+        /// <summary>The subcontext of the 3D model context with this identifier; created when the file has none.</summary>
+        private IIfcGeometricRepresentationSubContext SubContext(string identifier)
         {
-            if (_bodyContext != null) return _bodyContext;
-            _bodyContext = _ifc.Instances.OfType<IIfcGeometricRepresentationSubContext>()
-                .FirstOrDefault(s => string.Equals(s.ContextIdentifier, BodyIdentifier, StringComparison.OrdinalIgnoreCase) && IsModelContext(s.ParentContext));
-            if (_bodyContext != null) return _bodyContext;
+            if (_subContexts.TryGetValue(identifier, out var context)) return context;
+            context = _ifc.Instances.OfType<IIfcGeometricRepresentationSubContext>()
+                .FirstOrDefault(s => string.Equals(s.ContextIdentifier, identifier, StringComparison.OrdinalIgnoreCase) && IsModelContext(s.ParentContext));
+            if (context != null) return _subContexts[identifier] = context;
 
             var model = _ifc.Instances.OfType<IIfcGeometricRepresentationContext>().FirstOrDefault(c => !(c is IIfcGeometricRepresentationSubContext) && IsModelContext(c))
-                ?? throw new InvalidOperationException("The file has no 3D model representation context for element geometry.");
-            return _bodyContext = New<IIfcGeometricRepresentationSubContext>(s =>
+                ?? throw new InvalidOperationException("The file has no 3D model representation context for geometry.");
+            return _subContexts[identifier] = New<IIfcGeometricRepresentationSubContext>(s =>
             {
-                s.ContextIdentifier = BodyIdentifier;
+                s.ContextIdentifier = identifier;
                 s.ContextType = model.ContextType;
                 s.ParentContext = model;
                 s.TargetView = IfcGeometricProjectionEnum.MODEL_VIEW;

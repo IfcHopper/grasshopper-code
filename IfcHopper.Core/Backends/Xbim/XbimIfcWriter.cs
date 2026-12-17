@@ -41,7 +41,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 var warnings = new List<string>
                 {
                     $"The model was read from an {sourceSchema.Name()} file and is rebuilt as a new {schema.Value.Name()} file: data IfcHopper does not model " +
-                    "(e.g. alignments, other representations, unmapped objects and relationships) is not carried over.",
+                    "(e.g. other representations, unmapped objects and relationships) is not carried over.",
                 };
                 warnings.AddRange(WriteNew(model, path, schema.Value));
                 return warnings;

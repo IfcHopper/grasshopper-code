@@ -76,7 +76,7 @@ namespace IfcHopper.Core.Geometry
                 vertical == null || vertical.Segments.Count == 0 ? null : new Polycurve2D(vertical.Segments.Select(Vertical)), cantCurve);
         }
 
-        private static CurveSegment2D Horizontal(HorizontalSegment segment, CantCurve cant)
+        internal static CurveSegment2D Horizontal(HorizontalSegment segment, CantCurve cant)
         {
             double start = Curvature(segment.StartRadius), end = Curvature(segment.EndRadius);
             var origin = new[] { segment.StartX, segment.StartY };
@@ -146,7 +146,7 @@ namespace IfcHopper.Core.Geometry
                 f => Tilt(start + f * (end - start)), shape.Value);
         }
 
-        private static CurveSegment2D Vertical(VerticalSegment segment)
+        internal static CurveSegment2D Vertical(VerticalSegment segment)
         {
             var origin = new[] { segment.StartDistance, segment.StartHeight };
             double length = segment.Length, angle = Math.Atan(segment.StartGradient);

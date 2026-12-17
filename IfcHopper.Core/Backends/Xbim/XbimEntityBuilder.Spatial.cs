@@ -19,15 +19,14 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         /// <summary>
         /// Writes <paramref name="child"/> with its subtree; throws when <paramref name="parent"/> does not accept it.
-        /// The caller relates it to the parent (<see cref="AddChildren"/>).
+        /// The caller relates it to the parent (<see cref="AddChildren"/>). Null, with a warning, for an alignment that cannot be written.
         /// </summary>
         internal IIfcObjectDefinition AddChild(ModelObject parent, ModelObject child, Frame frame)
         {
             var error = SpatialRules.Check(parent, child);
             if (error != null) throw new ArgumentException(error);
-            if (child is Alignment)
-                throw new NotSupportedException($"Alignment '{child.Name}' cannot be added: writing new alignments is not supported yet.");
             child.CheckPlacement();
+            if (child is Alignment alignment) return AddAlignment(parent, alignment, frame);
 
             IIfcProduct entity;
             Frame childFrame;
@@ -87,9 +86,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>Writes the children of <paramref name="parent"/>: aggregated, except elements in spatial objects, which are contained.</summary>
         internal void AddChildren(ModelObject parent, IIfcObjectDefinition entity, Frame frame)
         {
-            if (parent.Children.Any(c => c is Alignment))
-                Warn("Alignments are not written to the new file: writing them is not supported yet.");
-            var created = parent.Children.Where(c => !(c is Alignment)).Select(c => AddChild(parent, c, frame)).ToList();
+            var created = AlignmentsFirst(parent.Children).Select(c => AddChild(parent, c, frame)).Where(c => c != null).ToList();
             if (entity is IIfcSpatialElement spatial)
             {
                 Aggregate(entity, created.Where(c => !(c is IIfcElement)));
@@ -98,6 +95,9 @@ namespace IfcHopper.Core.Backends.Xbim
             }
             else Aggregate(entity, created);
         }
+
+        /// <summary>Alignments come first, since the placements of other objects can refer to them.</summary>
+        internal static IEnumerable<T> AlignmentsFirst<T>(IEnumerable<T> children) where T : ModelObject => children.OrderBy(c => c is Alignment ? 0 : 1);
 
         /// <summary>The facility class in IFC4X3; an IfcBuilding with the class in ObjectType in schemas without facilities.</summary>
         private IIfcSpatialStructureElement NewFacility(Facility facility, Frame parent, Placement world)

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Cant Layout: sleeper with two rails, the right one raised. -->
+  <defs>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5CC4D2"/>
+      <stop offset="1" stop-color="#2A9DAE"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect x="2.5" y="2.5" width="19" height="19" fill="#E8E8E8" stroke="#454545"/>
+    <path d="M4.5,18.5 H19.5" fill="none" stroke="#454545"/>
+    <path d="M4.5,16.5 L19.5,11.5" fill="none" stroke="#124A52" stroke-width="3"/>
+    <g fill="url(#teal)" stroke="#124A52">
+      <rect x="5.5" y="10.5" width="3" height="4"/>
+      <rect x="15.5" y="6.5" width="3" height="4"/>
+    </g>
+  </g>
+</svg>

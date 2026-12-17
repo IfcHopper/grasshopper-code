@@ -201,8 +201,7 @@ namespace IfcHopper.Tests
         [Theory]
         [InlineData(IfcSchema.Ifc2x3)]
         [InlineData(IfcSchema.Ifc4)]
-        [InlineData(IfcSchema.Ifc4x3)]
-        public void NewFile_GetsAFixedPosition(IfcSchema schema)
+        public void OlderSchemas_GetAFixedPosition(IfcSchema schema)
         {
             var target = LinearPlacement.Place(IfcBackend.Reader.Read(Fixture).Project.Alignments[0], 353.1, 3, 2.5);
             var path = TestFiles.NewPath();

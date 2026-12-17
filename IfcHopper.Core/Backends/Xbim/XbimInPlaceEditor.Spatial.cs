@@ -102,17 +102,22 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var existing = current.Distinct().ToDictionary(e => (string)e.GlobalId, StringComparer.Ordinal);
             var created = new List<TCreated>();
-            foreach (var item in wanted)
+            foreach (var item in Builder.AlignmentsFirst(wanted))
             {
                 if (item.GlobalId != null && existing.TryGetValue(item.GlobalId, out var entity))
                 {
+                    if (item is Alignment && item.Source == null)
+                        throw new NotSupportedException($"Alignment '{item.Name}' has the GlobalId of an alignment in the file ({item.GlobalId}): replacing alignments is not supported yet. Use another GlobalId to add it as a new alignment.");
                     existing.Remove(item.GlobalId);
                     applyExisting(item, entity);
                 }
                 else if (item.GlobalId != null && _byGlobalId.ContainsKey(item.GlobalId))
                     throw new NotSupportedException($"'{item.Name}' ({item.GlobalId}) is used twice or moved to another parent; moving objects in place is not supported yet.");
                 else
-                    created.Add(create(item));
+                {
+                    var added = create(item);
+                    if (added != null) created.Add(added);
+                }
             }
             // Objects can be placed along an alignment without being its children, so deleting it takes more than its subtree.
             var alignment = existing.Values.FirstOrDefault(e => e is global::Xbim.Ifc4x3.ProductExtension.IfcAlignment);

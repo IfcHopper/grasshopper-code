@@ -22,8 +22,8 @@ namespace IfcHopper.Components
 
         public LinearPlacementComponent()
           : base("Linear Placement", "LinPlace",
-              "Placement at a distance along an alignment (IfcLinearPlacement). Connect it to a Placement input: the object stays linked to the alignment when it is " +
-              "written to the IFC4X3 file that contains the alignment. The placement also converts to a plane, e.g. to orient geometry.",
+              "Placement at a distance along an alignment (IfcLinearPlacement). Connect it to a Placement input: the object stays linked to the alignment in IFC4X3 files. " +
+              "The alignment must be in the same project. The placement also converts to a plane, e.g. to orient geometry.",
               ComponentCategory.Tab, ComponentCategory.Alignment)
         {
         }

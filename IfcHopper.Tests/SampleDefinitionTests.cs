@@ -75,6 +75,29 @@ namespace IfcHopper.Tests
             Assert.Equal(Elements("01 First building").Select(e => e.GlobalId), edited.Select(e => e.GlobalId));
         }
 
+        [Fact]
+        public void AlignmentSample_PlacesObjectsAlongTheTrack()
+        {
+            var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;
+            Assert.Equal(new[] { "Access road", "Track 1" }, project.Alignments.Select(a => a.Name).OrderBy(n => n));
+            Assert.All(project.Alignments, a => Assert.Empty(a.PathWarnings));
+            var track = project.Alignments.Single(a => a.Name == "Track 1");
+            Assert.Equal(470, track.Horizontal.Length, 6);
+            Assert.Equal(1000, Assert.Single(track.Referents).Station.Value, 6);
+
+            var elements = TestModel.Descendants(project).OfType<Element>().ToList();
+            Assert.All(elements, e => Assert.Equal(track.GlobalId, e.Placement.Linear.AlignmentId));
+            var sleepers = elements.Where(e => e.IfcClass == "IfcTrackElement").OrderBy(e => e.Placement.Linear.DistanceAlong).ToList();
+            Assert.Equal(95, sleepers.Count);
+            for (int i = 0; i < sleepers.Count; i++) Assert.Equal(5.0 * i, sleepers[i].Placement.Linear.DistanceAlong, 6);
+            // 100 mm of cant over 1.5 m in the curve: the left end is lower, so up leans left. Signals stay upright.
+            var tilted = sleepers.Single(e => System.Math.Abs(e.Placement.Linear.DistanceAlong - 235) < 1e-6).Placement;
+            Assert.Equal(System.Math.Sqrt(1 - 1 / 225.0), tilted.ZAxis[2], 6);
+            Assert.True(tilted.ZAxis[1] > 0);
+            Assert.All(elements.Where(e => e.IfcClass == "IfcSignal"), e => Assert.Equal(1, e.Placement.ZAxis[2], 9));
+            Assert.Equal(3, elements.Count(e => e.IfcClass == "IfcSignal"));
+        }
+
         private static List<Element> Elements(string name) =>
             TestModel.Descendants(IfcBackend.Reader.Read(SampleIfc(name)).Project).OfType<Element>().ToList();
 

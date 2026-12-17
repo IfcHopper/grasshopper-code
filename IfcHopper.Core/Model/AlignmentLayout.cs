@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using IfcHopper.Core.Geometry;
 
 namespace IfcHopper.Core.Model
 {
@@ -18,6 +19,34 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Length covered along the horizontal curve.</summary>
         public double Length => AllSegments.Sum(s => s.Length);
+
+        /// <summary>The IFC name of a segment type that can be created, ignoring case.</summary>
+        private protected static string CheckType(string type, IReadOnlyList<string> creatable) =>
+            creatable.FirstOrDefault(t => t.Equals(type?.Trim(), StringComparison.OrdinalIgnoreCase)) ??
+            throw new ArgumentException($"'{type}' is not a segment type that can be created. Use one of: {string.Join(", ", creatable)}.");
+
+        private protected static void CheckFinite(params double[] values)
+        {
+            if (values.Any(v => double.IsNaN(v) || double.IsInfinity(v))) throw new ArgumentException("All values must be finite numbers.");
+        }
+
+        private protected static void CheckLength(double length)
+        {
+            CheckFinite(length);
+            if (!(length > 0)) throw new ArgumentException("The length must be larger than 0.");
+        }
+
+        /// <summary>Creates segments in order; errors name the segment by its position counted from 0, as in Grasshopper.</summary>
+        private protected static List<TSegment> Chain<TItem, TSegment>(IEnumerable<TItem> items, Func<TItem, TSegment> create)
+        {
+            var segments = new List<TSegment>();
+            foreach (var item in items ?? throw new ArgumentNullException(nameof(items)))
+            {
+                try { segments.Add(create(item)); }
+                catch (ArgumentException error) { throw new ArgumentException($"Segment {segments.Count}: {error.Message}", error); }
+            }
+            return segments.Count > 0 ? segments : throw new ArgumentException("A layout needs at least one segment.");
+        }
     }
 
     /// <summary>A segment of an alignment layout.</summary>
@@ -49,6 +78,46 @@ namespace IfcHopper.Core.Model
         public IReadOnlyList<HorizontalSegment> Segments { get; }
 
         public HorizontalLayout(IEnumerable<HorizontalSegment> segments) => Segments = segments.ToList().AsReadOnly();
+
+        /// <summary>Segment types that can be created. Helmert curves and Viennese bends can only be read.</summary>
+        public static IReadOnlyList<string> CreatableTypes { get; } =
+            Array.AsReadOnly(new[] { "LINE", "CIRCULARARC", "CLOTHOID", "CUBIC", "BLOSSCURVE", "COSINECURVE", "SINECURVE" });
+
+        /// <summary>Layout of segments that each start at the end point and in the end direction of the one before.</summary>
+        /// <param name="startDirection">Direction in radians, counter-clockwise from X.</param>
+        /// <param name="segments">
+        /// Type (<see cref="CreatableTypes"/>), length, and radius at the start and end: positive turning left, negative turning right, 0 when straight.
+        /// </param>
+        /// <exception cref="ArgumentException">A segment has values that do not fit its type; the message names it.</exception>
+        public static HorizontalLayout Create(double startX, double startY, double startDirection,
+            IEnumerable<(string Type, double Length, double StartRadius, double EndRadius)> segments)
+        {
+            CheckFinite(startX, startY, startDirection);
+            double x = startX, y = startY, direction = startDirection, distance = 0;
+            return new HorizontalLayout(Chain(segments, s =>
+            {
+                var type = CheckType(s.Type, CreatableTypes);
+                CheckLength(s.Length);
+                CheckFinite(s.StartRadius, s.EndRadius);
+                if (type == "LINE")
+                {
+                    if (s.StartRadius != 0 || s.EndRadius != 0) throw new ArgumentException("A line has radius 0 at the start and end.");
+                }
+                else if (type == "CIRCULARARC")
+                {
+                    if (s.StartRadius == 0 || s.EndRadius != s.StartRadius) throw new ArgumentException("A circular arc needs the same radius, other than 0, at the start and end.");
+                }
+                else if (s.StartRadius == s.EndRadius) throw new ArgumentException($"A transition ({type}) needs different radii at the start and end.");
+
+                var segment = new HorizontalSegment(type, distance, s.Length, x, y, direction, s.StartRadius, s.EndRadius);
+                var end = LayoutCurves.Horizontal(segment, null).At(s.Length);
+                x = end.Point[0];
+                y = end.Point[1];
+                direction = Math.IEEERemainder(end.Angle, 2 * Math.PI);
+                distance += s.Length;
+                return segment;
+            }));
+        }
     }
 
     /// <summary>IfcAlignmentHorizontalSegment.</summary>
@@ -90,6 +159,63 @@ namespace IfcHopper.Core.Model
         public IReadOnlyList<VerticalSegment> Segments { get; }
 
         public VerticalLayout(IEnumerable<VerticalSegment> segments) => Segments = segments.ToList().AsReadOnly();
+
+        /// <summary>Segment types that can be created. Vertical clothoids can only be read.</summary>
+        public static IReadOnlyList<string> CreatableTypes { get; } = Array.AsReadOnly(new[] { "CONSTANTGRADIENT", "CIRCULARARC", "PARABOLICARC" });
+
+        /// <summary>Layout of segments that each start at the end distance and height of the one before. Radii follow from the gradients.</summary>
+        /// <param name="startDistance">Distance along the horizontal curve at which the layout starts.</param>
+        /// <param name="segments">Type (<see cref="CreatableTypes"/>), length along the horizontal curve, and gradient at the start and end as ratios.</param>
+        /// <exception cref="ArgumentException">A segment has values that do not fit its type; the message names it.</exception>
+        public static VerticalLayout Create(double startDistance, double startHeight,
+            IEnumerable<(string Type, double Length, double StartGradient, double EndGradient)> segments)
+        {
+            CheckFinite(startDistance, startHeight);
+            double distance = startDistance, height = startHeight;
+            return new VerticalLayout(Chain(segments, s =>
+            {
+                var type = CheckType(s.Type, CreatableTypes);
+                CheckLength(s.Length);
+                CheckFinite(s.StartGradient, s.EndGradient);
+                double? radius = null;
+                if (type == "CONSTANTGRADIENT")
+                {
+                    if (s.StartGradient != s.EndGradient) throw new ArgumentException("A constant gradient has the same gradient at the start and end.");
+                }
+                else
+                {
+                    if (s.StartGradient == s.EndGradient) throw new ArgumentException($"A vertical curve ({type}) needs different gradients at the start and end.");
+                    radius = s.Length / (Measure(type, s.EndGradient) - Measure(type, s.StartGradient));
+                }
+
+                var segment = new VerticalSegment(type, distance, s.Length, height, s.StartGradient, s.EndGradient, radius);
+                // An arc rises by R·(cos θ0 - cos θ1); for the others the mean gradient is exact.
+                height += type == "CIRCULARARC"
+                    ? radius.Value * (Math.Cos(Math.Atan(s.StartGradient)) - Math.Cos(Math.Atan(s.EndGradient)))
+                    : s.Length * (s.StartGradient + s.EndGradient) / 2;
+                distance += s.Length;
+                return segment;
+            }));
+        }
+
+        /// <summary>Gradient at the end of a circular or parabolic arc.</summary>
+        /// <param name="length">Length along the horizontal curve.</param>
+        /// <param name="radius">Radius, of a parabola at its vertex: positive in sags, negative on crests.</param>
+        /// <exception cref="ArgumentException">There is no such arc, or the type has no radius.</exception>
+        public static double EndGradient(string type, double length, double startGradient, double radius)
+        {
+            type = CheckType(type, CreatableTypes);
+            CheckLength(length);
+            CheckFinite(startGradient, radius);
+            if (type == "CONSTANTGRADIENT") throw new ArgumentException("A constant gradient has no radius.");
+            if (radius == 0) throw new ArgumentException($"A vertical curve ({type}) needs a radius other than 0.");
+            var end = Measure(type, startGradient) + length / radius;
+            if (type == "PARABOLICARC") return end;
+            return Math.Abs(end) < 1 ? Math.Tan(Math.Asin(end)) : throw new ArgumentException("The radius of the arc is too small for its length.");
+        }
+
+        /// <summary>The measure of a gradient that changes by 1/R per length: its sine on an arc, the gradient itself on a parabola.</summary>
+        private static double Measure(string type, double gradient) => type == "CIRCULARARC" ? Math.Sin(Math.Atan(gradient)) : gradient;
     }
 
     /// <summary>IfcAlignmentVerticalSegment.</summary>
@@ -130,6 +256,39 @@ namespace IfcHopper.Core.Model
         {
             Segments = segments.ToList().AsReadOnly();
             RailHeadDistance = railHeadDistance;
+        }
+
+        /// <summary>Segment types that can be created. Helmert curves and Viennese bends can only be read.</summary>
+        public static IReadOnlyList<string> CreatableTypes { get; } =
+            Array.AsReadOnly(new[] { "CONSTANTCANT", "LINEARTRANSITION", "BLOSSCURVE", "COSINECURVE", "SINECURVE" });
+
+        /// <summary>Layout of segments that each start at the end distance of the one before.</summary>
+        /// <param name="startDistance">Distance along the horizontal curve at which the layout starts.</param>
+        /// <param name="railHeadDistance">Distance between the contact points of the two rails.</param>
+        /// <param name="segments">Type (<see cref="CreatableTypes"/>), length along the horizontal curve, and raising of the left and right rail at the start and end.</param>
+        /// <exception cref="ArgumentException">A segment has values that do not fit its type or the segment before; the message names it.</exception>
+        public static CantLayout Create(double startDistance, double railHeadDistance,
+            IEnumerable<(string Type, double Length, double StartLeft, double EndLeft, double StartRight, double EndRight)> segments)
+        {
+            const double jump = 1e-6;
+            CheckFinite(startDistance, railHeadDistance);
+            if (!(railHeadDistance > 0)) throw new ArgumentException("The rail head distance must be larger than 0.");
+            CantSegment previous = null;
+            return new CantLayout(Chain(segments, s =>
+            {
+                var type = CheckType(s.Type, CreatableTypes);
+                CheckLength(s.Length);
+                CheckFinite(s.StartLeft, s.EndLeft, s.StartRight, s.EndRight);
+                if (Math.Abs(s.StartRight - s.StartLeft) >= railHeadDistance || Math.Abs(s.EndRight - s.EndLeft) >= railHeadDistance)
+                    throw new ArgumentException("The cant must be smaller than the rail head distance.");
+                if (type == "CONSTANTCANT" && (s.StartLeft != s.EndLeft || s.StartRight != s.EndRight))
+                    throw new ArgumentException("Constant cant has the same values at the start and end.");
+                // The curve in the file gives the end of a segment by the start of the next, so a jump cannot be written.
+                if (previous != null && (Math.Abs(s.StartLeft - previous.EndLeft) > jump || Math.Abs(s.StartRight - previous.EndRight) > jump))
+                    throw new ArgumentException("The cant at the start differs from that at the end of the segment before.");
+                return previous = new CantSegment(type, previous == null ? startDistance : previous.StartDistance + previous.Length,
+                    s.Length, s.StartLeft, s.EndLeft, s.StartRight, s.EndRight);
+            }), railHeadDistance);
         }
     }
 

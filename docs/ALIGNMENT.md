@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft.** Steps 1 to 4 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Steps 1 to 5 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -39,7 +39,9 @@ Not tested yet: a definition saved with 1.0 and opened in the Grasshopper window
 - `Alignment`, `AlignmentLayout`, `Referent` and `AlignmentPath` read alignments as objects, see [step 2](#read-support-step-2).
 - The pinned fixture `linear-placement-of-signal.ifc` has an alignment with horizontal, vertical and cant layouts and 23 referents.
 
-Missing: `IfcIndexedPolyCurve` and writing alignments.
+- `XbimEntityBuilder.NewAlignments` writes alignments with their layouts, curves and start station, see [step 5](#writing-alignments-step-5).
+
+Missing: `IfcIndexedPolyCurve`, and changing or deleting alignments of a file.
 
 ## IFC rules that shape the design
 
@@ -81,7 +83,7 @@ Rules:
 | Horizontal Layout | From a start plane and lists of types, lengths and radii, or from a Rhino curve of lines and arcs |
 | Vertical Layout | From lists of types, lengths, gradients and radii, or from a distance/height curve |
 | Cant Layout | From lists of types, lengths and cant values, and the rail head distance |
-| Alignment | Name, description, type, layouts, referents, start station, property sets, classifications, GlobalId |
+| Alignment | Name, description, type, layouts, start station, property sets, classifications, GlobalId |
 | Referent | Type, name, distance along, station value |
 | Linear Placement | Alignment, distance along, offsets, axes, follow cant; gives a Placement for any Placement input |
 | Deconstruct Linear Placement | The same values of an existing placement |
@@ -117,9 +119,9 @@ Each step can be merged into this branch separately.
 2. (Done) Read alignments: model, layouts, referents, Deconstruct Alignment, Alignments output on Deconstruct Project.
 3. (Done) Remaining spirals and cant, see [below](#transition-curves-and-cant-step-3).
 4. (Done) Linear Placement component, output and writing for alignments already in a file, see [below](#linear-placement-step-4).
-5. Layout and Alignment components, writing new alignments, Alignments input on Project.
-6. Modify Alignment and in-place editing, including objects placed on it.
-7. Move Model support, samples, icons, documentation pages and release notes.
+5. (Done) Layout and Alignment components, writing new alignments, Alignments input on Project and Modify Project, see [below](#writing-alignments-step-5).
+6. Modify Alignment and in-place editing, including objects placed on it. Referent component, and a Referents input at the end of Alignment.
+7. Move Model support, documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
 
@@ -131,7 +133,7 @@ Steps 1 and 2 can ship in an early beta: they are useful on their own and do not
 - The sign of the radius of a vertical arc is ignored: some files leave it out on crests, so the gradients give the direction.
 - Alignments that are not aggregated to the project or to another alignment (contained in or aggregated to a spatial element, or without a parent) are read as alignments of the project, with a warning. IFC 4.3 does not allow this, but older files do it, including the buildingSMART rail test set. Editing keeps their relationships as they are. When the spatial element is deleted, the alignment is kept and aggregated to the project.
 - The station comes from `Pset_Stationing`. The restart distance of a referent is not available: xBIM Essentials 6.1.605 has no such attribute on `IfcReferent`.
-- Alignments cannot be added to or removed from a file. Writing a new file leaves them out with a warning, and Move Model refuses models that contain them.
+- Alignments cannot be changed in or removed from a file, and Move Model refuses models that contain them.
 - SampleBuilder checks the components with `--check-alignments`.
 
 ## Transition curves and cant (step 3)
@@ -152,8 +154,20 @@ Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.c
 - **Reading:** the alignment is found by its curve. For objects on the horizontal curve under a gradient curve, the missing height goes into the vertical offset. A longitudinal offset is added to the distance. A linear placement on another curve, or in another coordinate system than its alignment, gets no link.
 - **Writing:** `PlacementRelTo` is the placement of the alignment. `CartesianPosition` is always written, in the same coordinate system. `IfcRelPositions` is kept when it names the alignment or one of its referents, and otherwise changed to the alignment.
 - **In place:** objects can change between local and linear placements. Parts, openings and other placements relative to the object follow. An object whose alignment is not in the file is an error.
-- **Fixed position instead, with a warning:** new files, IFC4 and IFC2X3 files, and alignments without a usable curve in the file (layouts only). Step 5 removes this limit for IFC4X3.
+- **Fixed position instead, with a warning:** IFC4 and IFC2X3 files, alignments that are left out of a new file, and alignments without a usable curve in the file (layouts only).
 - **Moved parents:** an object on an alignment does not move with its site or facility, unless the alignment is placed relative to it.
+
+## Writing alignments (step 5)
+
+- **New files and existing IFC4X3 files.** In an existing file the new alignment comes next to those of the file. Giving it the GlobalId of one of them is an error, since replacing is not supported yet.
+- **Left out, with a warning:** all alignments in IFC4 and IFC2X3; alignments without a horizontal layout, with cant but no vertical layout, with Helmert, Viennese bend or vertical clothoid segments, and child alignments. Objects on them get a fixed position. An object on an alignment that is not in the model at all is an error.
+- **Gaps:** layouts made from lists are continuous: each segment starts at the end point and direction, or the end height, of the one before. Gradients and directions may jump; the components warn. The heights and cant should cover the length of the horizontal layout; Alignment warns when they do not.
+- **Start station:** a referent of type `STATION` at distance 0 with `Pset_Stationing`.
+- **Vertical arcs:** `SegmentStart` is measured on the parent circle from its own start, as in the reference files. Starting at 0 instead is also valid by the text of the specification, but IfcOpenShell 0.9 then gives the arc a wrong length.
+- **Cant transitions:** only the ratio of the parent curve's curvatures has a meaning in IfcHopper, and the specification does not define its scale. The writer makes the height equal to curvature × length², as IfcOpenShell reads it.
+- **Tilt:** the file stores the tilt at the ends of a segment and interpolates it, while the layout interpolates the cant. For 120 mm cant the rails differ by at most 0.025 mm within a transition.
+
+Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss, cosine and sine transitions with vertical arcs, parabolas and cant, in metres and millimetres) have no schema or WHERE rule errors, and its curves agree with those of IfcHopper within 0.001 mm. Its frames pitch with the gradient, those of IfcHopper do not. This was a manual check; the tests only validate attributes, cardinalities and inverses. Not opened in a graphical viewer yet.
 
 ## Tests
 

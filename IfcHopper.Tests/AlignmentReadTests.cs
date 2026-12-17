@@ -186,18 +186,13 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
-        public void RemovedOrNewAlignments_AreRefused()
+        public void RemovedAlignments_AreRefused()
         {
             var model = IfcBackend.Reader.Read(TestFiles.PublicFixture(Fixture));
             var removed = (Project)model.Project.Copy();
             removed.Alignments.Clear();
             Assert.Contains("cannot be deleted", Assert.Throws<NotSupportedException>(() =>
                 IfcBackend.Writer.Write(new IfcHopperModel(removed) { SourcePath = model.SourcePath }, TestFiles.NewPath())).Message);
-
-            var added = (Project)model.Project.Copy();
-            added.Alignments.Add(new Alignment("New"));
-            Assert.Contains("cannot be added", Assert.Throws<NotSupportedException>(() =>
-                IfcBackend.Writer.Write(new IfcHopperModel(added) { SourcePath = model.SourcePath }, TestFiles.NewPath())).Message);
         }
 
         [Fact]

@@ -39,6 +39,7 @@ namespace IfcHopper.Core.Backends.Xbim
             FinishMaterials();
             FinishClassifications();
             FinishOpenings();
+            FinishPositions(new int[0], _ => { });
         }
 
         internal IIfcGeometricRepresentationContext AddContext(RepresentationContext context)

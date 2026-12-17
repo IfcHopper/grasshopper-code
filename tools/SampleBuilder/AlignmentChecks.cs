@@ -9,7 +9,7 @@ using static SampleBuilder.HostCheck;
 
 namespace SampleBuilder
 {
-    /// <summary>Reads the public alignment fixtures and deconstructs their alignments, layouts, referents and linear placements in metres and millimetres.</summary>
+    /// <summary>Reads the public alignment fixtures, deconstructs their alignments, layouts, referents and linear placements, and creates alignments, in metres and millimetres.</summary>
     internal static class AlignmentChecks
     {
         private const double Length = 1029.3720713;
@@ -31,6 +31,10 @@ namespace SampleBuilder
                     Check(path, scale);
                     CheckCosineCant(cosine, scale);
                     CheckLinearPlacement(path, scale);
+                    CheckCreated(path, scale);
+                    CheckFromCurves(scale);
+                    CheckAddedToFile(path, scale);
+                    CheckUnusableInputs(scale);
                 }
             }
             Console.WriteLine("Alignment checks passed in metres and millimetres.");
@@ -239,6 +243,312 @@ namespace SampleBuilder
                 }
                 finally { Directory.Delete(directory, true); }
             }
+        }
+
+        /// <summary>
+        /// Makes the layouts of the fixture again from their deconstructed values, writes the alignment with an object along it to a new IFC4X3 file
+        /// and reads that back. All three curves must be the same.
+        /// </summary>
+        private static void CheckCreated(string path, double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-alignment-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var canvas = new Canvas();
+                Curve expected;
+                Point3d origin;
+                using (canvas.Document)
+                {
+                    GH_Component Place(string name) => (GH_Component)canvas.Ifc(name, 0, 0);
+                    GH_Component Copy(string kind, GH_Component alignment, params string[] lists)
+                    {
+                        var from = Place("Deconstruct Layout");
+                        canvas.Wire(alignment, from, "Layout", kind);
+                        var to = Place(kind + " Layout");
+                        foreach (var list in lists) canvas.Wire(from, to, list, list);
+                        if (kind == "Cant") canvas.Wire(from, to, "Rail Head Distance", "Rail Head Distance");
+                        else
+                        {
+                            // The start is one item: the first of the segments.
+                            var first = (GH_Component)canvas.Native("List Item", 0, 0);
+                            canvas.Wire(from, first, "List", kind == "Horizontal" ? "Start Planes" : "Start Heights");
+                            canvas.Wire(first, to, kind == "Horizontal" ? "Start" : "Start Height");
+                        }
+                        if (kind == "Vertical") canvas.Wire(from, to, "Radii", "Start Radii");
+                        return to;
+                    }
+
+                    var source = ReadAlignment(canvas, path, out _);
+                    var horizontal = Copy("Horizontal", source, "Types", "Lengths", "Start Radii", "End Radii");
+                    var vertical = Copy("Vertical", source, "Types", "Lengths", "Start Gradients", "End Gradients");
+                    var cant = Copy("Cant", source, "Types", "Lengths", "Start Cant Left", "End Cant Left", "Start Cant Right", "End Cant Right");
+                    var create = Place("Alignment");
+                    canvas.Wire(horizontal, create, "Horizontal");
+                    canvas.Wire(vertical, create, "Vertical");
+                    canvas.Wire(cant, create, "Cant");
+                    Canvas.Set(create, "Name", "Track");
+                    Canvas.Set(create, "Type", "Railway");
+                    Canvas.Set(create, "Start Station", -153.1 * scale);
+                    var created = Place("Deconstruct Alignment");
+                    canvas.Wire(create, created, "Alignment");
+
+                    var place = Place("Linear Placement");
+                    canvas.Wire(create, place, "Alignment");
+                    Canvas.Set(place, "Distance", 453.1 * scale);
+                    Canvas.Set(place, "Lateral", 3 * scale);
+                    var plane = (GH_Component)canvas.Native("Deconstruct Plane", 0, 0);
+                    canvas.Wire(place, plane, "Plane");
+                    var signal = Place("Object");
+                    Canvas.Set(signal, "Class", "IfcSignal");
+                    Canvas.Set(signal, "Name", "Signal");
+                    canvas.Wire(place, signal, "Placement");
+                    var site = Place("Site");
+                    canvas.Wire(signal, site, "Elements");
+                    var project = Place("Project");
+                    canvas.Wire(site, project, "Sites");
+                    canvas.Wire(create, project, "Alignments");
+                    var model = Place("Model");
+                    canvas.Wire(project, model, "Project");
+                    var write = Place("Write IFC");
+                    canvas.Wire(model, write, "Model");
+                    Canvas.Set(write, "Name", "created");
+                    Canvas.Set(write, "Directory", directory);
+                    Canvas.Set(write, "Schema", "IFC4X3");
+                    Canvas.Set(write, "Write", true);
+                    Solve(canvas, horizontal, vertical, cant, create, created, place, signal, project, write);
+
+                    expected = Goo(source, "Curve").OfType<GH_Curve>().Single().Value;
+                    Same(Goo(created, "Curve").OfType<GH_Curve>().Single().Value, expected, scale, "created");
+                    origin = Goo(plane, "Origin").OfType<GH_Point>().Single().Value;
+                }
+
+                canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignment = ReadAlignment(canvas, Path.Combine(directory, "created.ifc"), out var read);
+                    var referent = (GH_Component)canvas.Ifc("Deconstruct Referent", 0, 0);
+                    canvas.Wire(alignment, referent, "Referent", "Referents");
+                    var find = (GH_Component)canvas.Ifc("Find Objects", 0, 0);
+                    canvas.Wire(read, find, "Model");
+                    Canvas.Set(find, "Name", "^Signal$");
+                    var signal = (GH_Component)canvas.Ifc("Deconstruct Object", 0, 0);
+                    canvas.Wire(find, signal, "Object", "Elements");
+                    var linear = (GH_Component)canvas.Ifc("Deconstruct Linear Placement", 0, 0);
+                    canvas.Wire(signal, linear, "Placement", "Linear Placement");
+                    // Read IFC reports the large map coordinates of this fixture.
+                    Solve(canvas, alignment, referent, find, signal, linear);
+
+                    Same(Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value, expected, scale, "written");
+                    Require(Goo(alignment, "Type").Single().ToString() == "Railway", "The written alignment has another type.");
+                    Near(Numbers(referent, "Station").Single(), -153.1 * scale, 1e-6 * scale, "written start station");
+                    Near(Numbers(referent, "Distance").Single(), 0, 1e-9 * scale, "distance of the start station");
+                    Near(Numbers(linear, "Distance").Single(), 453.1 * scale, 1e-6 * scale, "distance of the signal in the new file");
+                    var position = Goo(signal, "Placement").OfType<GH_Plane>().Single().Value.Origin;
+                    Require(position.DistanceTo(origin) < 1e-6 * scale, $"The signal in the new file is at {position} instead of {origin}.");
+                }
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        /// <summary>Layouts from curves: line, arc to the right and line in plan; line, parabola, line, arc and line in height.</summary>
+        private static void CheckFromCurves(double scale)
+        {
+            var plan = new PolyCurve();
+            var start = new Point3d(500000 * scale, 4000000 * scale, 0);
+            var end = start + new Vector3d(100 * scale, 0, 0);
+            plan.Append(new Line(start, end));
+            var corner = end + new Vector3d(200 * scale, -200 * scale, 0);
+            plan.Append(new Arc(end, Vector3d.XAxis, corner));
+            plan.Append(new Line(corner, corner + new Vector3d(0, -100 * scale, 0)));
+
+            var angle = Math.Atan(0.02);
+            Point3d At(double x, double y) => new Point3d(x * scale, y * scale, 0);
+            var profile = new PolyCurve();
+            profile.Append(new Line(At(0, 10), At(100, 12)));
+            // Gradient 0.02 to -0.02 over 100 m: the middle control point is where the tangents meet.
+            profile.Append(NurbsCurve.Create(false, 2, new[] { At(100, 12), At(150, 13), At(200, 12) }));
+            profile.Append(new Line(At(200, 12), At(300, 10)));
+            profile.Append(new Arc(At(300, 10), new Vector3d(Math.Cos(angle), -Math.Sin(angle), 0), At(340, 10)));
+            profile.Append(new Line(At(340, 10), At(514.1592653589793, 10 + 174.1592653589793 * 0.02)));
+
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                GH_Component Place(string name, GH_Component from = null, string input = null)
+                {
+                    var component = (GH_Component)canvas.Ifc(name, 0, 0);
+                    if (from != null) canvas.Wire(from, component, input);
+                    return component;
+                }
+
+                var horizontal = Place("Horizontal Layout");
+                Canvas.Set(horizontal, "Curve", plan);
+                var vertical = Place("Vertical Layout");
+                Canvas.Set(vertical, "Curve", profile);
+                var create = Place("Alignment", horizontal, "Horizontal");
+                canvas.Wire(vertical, create, "Vertical");
+                GH_Component inPlan = Place("Deconstruct Layout", horizontal, "Layout"), inHeight = Place("Deconstruct Layout", vertical, "Layout"), alignment = Place("Deconstruct Alignment", create, "Alignment");
+                Solve(canvas, horizontal, vertical, create, inPlan, inHeight, alignment);
+
+                void Values(GH_Component component, string output, params double[] expected)
+                {
+                    var actual = Numbers(component, output);
+                    Require(actual.Length == expected.Length, $"{output} has {actual.Length} items instead of {expected.Length}.");
+                    for (int i = 0; i < expected.Length; i++) Near(actual[i], expected[i], 1e-6 * Math.Max(1, Math.Abs(expected[i])), $"{output} {i} from a curve");
+                }
+                void Types(GH_Component component, string expected)
+                {
+                    var actual = string.Join(", ", Goo(component, "Types").Select(t => t.ToString()));
+                    Require(actual == expected, $"The curve gives {actual} instead of {expected}.");
+                }
+
+                Types(inPlan, "LINE, CIRCULARARC, LINE");
+                Values(inPlan, "Lengths", 100 * scale, 100 * Math.PI * scale, 100 * scale);
+                Values(inPlan, "Start Radii", 0, -200 * scale, 0);
+                Types(inHeight, "CONSTANTGRADIENT, PARABOLICARC, CONSTANTGRADIENT, CIRCULARARC, CONSTANTGRADIENT");
+                Values(inHeight, "Start Gradients", 0.02, 0.02, -0.02, -0.02, 0.02);
+                Values(inHeight, "End Gradients", 0.02, -0.02, -0.02, 0.02, 0.02);
+                var radii = Goo(inHeight, "Start Radii").Select(Value).ToArray();
+                Near(radii[1] ?? 0, -2500 * scale, 0.01 * scale, "radius of the parabola");
+                Near(radii[3] ?? 0, 20 / Math.Sin(angle) * scale, 0.01 * scale, "radius of the sag");
+
+                var curve = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value;
+                Require(curve.PointAtStart.DistanceTo(start + new Vector3d(0, 0, 10 * scale)) < 1e-6 * scale, $"The alignment starts at {curve.PointAtStart}.");
+                var last = new Point3d(plan.PointAtEnd.X, plan.PointAtEnd.Y, profile.PointAtEnd.Y);
+                Require(curve.PointAtEnd.DistanceTo(last) < 1e-6 * scale, $"The alignment ends at {curve.PointAtEnd} instead of {last}.");
+            }
+        }
+
+        /// <summary>Adds an alignment to a file with Modify Project, next to the one it has.</summary>
+        private static void CheckAddedToFile(string path, double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-added-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    GH_Component Place(string name) => (GH_Component)canvas.Ifc(name, 0, 0);
+                    var existing = ReadAlignment(canvas, path, out var read);
+                    var project = (GH_Component)Canvas.Input(existing, "Alignment").Sources.Single().Attributes.GetTopLevel.DocObject;
+                    var layout = Place("Horizontal Layout");
+                    Canvas.Set(layout, "Types", "LINE");
+                    Canvas.Set(layout, "Lengths", 100 * scale);
+                    var create = Place("Alignment");
+                    canvas.Wire(layout, create, "Horizontal");
+                    Canvas.Set(create, "Name", "Added");
+                    var modify = Place("Modify Project");
+                    Canvas.Input(modify, "Project").AddSource(Canvas.Input(project, "Project").Sources.Single());
+                    canvas.Wire(project, modify, "Alignments", "Alignments");
+                    canvas.Wire(create, modify, "Alignments");
+                    // The two sources are in different branches, which would run Modify Project once for each.
+                    Canvas.Input(modify, "Alignments").DataMapping = GH_DataMapping.Flatten;
+                    var apply = Place("Apply Edits");
+                    canvas.Wire(read, apply, "Model");
+                    canvas.Wire(modify, apply, "Edits");
+                    var write = Place("Write IFC");
+                    canvas.Wire(apply, write, "Model");
+                    Canvas.Set(write, "Name", "added");
+                    Canvas.Set(write, "Directory", directory);
+                    Canvas.Set(write, "Write", true);
+                    Solve(canvas, layout, create, modify, apply, write);
+                }
+
+                canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignments = ReadAlignment(canvas, Path.Combine(directory, "added.ifc"), out _);
+                    Solve(canvas, alignments);
+                    var lengths = Numbers(alignments, "Length");
+                    Require(lengths.Length == 2, $"The file has {lengths.Length} alignments instead of 2.");
+                    Near(lengths.Min(), 100 * scale, 1e-6 * scale, "length of the added alignment");
+                    Near(lengths.Max(), Length * scale, 0.001 * scale, "length of the alignment of the file");
+                }
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        /// <summary>Inputs that cannot give a layout or an alignment are errors that name the problem.</summary>
+        private static void CheckUnusableInputs(double scale)
+        {
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                GH_Component Layout(string name, string type, params (string Input, object Value)[] values)
+                {
+                    var component = (GH_Component)canvas.Ifc(name, 0, 0);
+                    if (type != null) Canvas.Set(component, "Types", type);
+                    foreach (var (input, value) in values) Canvas.Set(component, input, value);
+                    return component;
+                }
+                GH_Component Alignment(GH_Component horizontal, string input, GH_Component other)
+                {
+                    var component = (GH_Component)canvas.Ifc("Alignment", 0, 0);
+                    canvas.Wire(horizontal, component, "Horizontal");
+                    if (other != null) canvas.Wire(other, component, input);
+                    return component;
+                }
+
+                var spline = NurbsCurve.Create(false, 3, new[] { new Point3d(0, 0, 0), new Point3d(10 * scale, 0, 0), new Point3d(20 * scale, 5 * scale, 0), new Point3d(30 * scale, 20 * scale, 0) });
+                var line = Layout("Horizontal Layout", "line", ("Lengths", 100 * scale));
+                var height = Layout("Vertical Layout", "CONSTANTGRADIENT", ("Lengths", 50 * scale), ("Start Gradients", 0.01));
+                var cant = Layout("Cant Layout", "CONSTANTCANT", ("Lengths", 100 * scale), ("Rail Head Distance", 1.5 * scale));
+                var errors = new (GH_Component Component, string Text)[]
+                {
+                    (Layout("Horizontal Layout", null, ("Curve", spline)), "Span 0"),
+                    (Layout("Horizontal Layout", "LINE", ("Curve", spline), ("Lengths", scale)), "not both"),
+                    (Layout("Horizontal Layout", "SPIRAL", ("Lengths", scale)), "Segment 0"),
+                    (Layout("Vertical Layout", "PARABOLICARC", ("Lengths", scale), ("Start Gradients", 0.01)), "end gradient or a radius"),
+                    (Layout("Vertical Layout", null, ("Curve", new LineCurve(new Point3d(10 * scale, 0, 0), Point3d.Origin))), "larger distances"),
+                    (Alignment(height, null, null), "needs a horizontal layout"),
+                    (Alignment(line, "Cant", cant), "vertical"),
+                };
+                var tooShort = Alignment(line, "Vertical", height);
+                canvas.Document.Enabled = true;
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                foreach (var (component, text) in errors)
+                {
+                    var messages = string.Join("; ", component.RuntimeMessages(GH_RuntimeMessageLevel.Error));
+                    Require(messages.Contains(text), $"{component.Name} must give an error with '{text}', but gives '{messages}'.");
+                    Require(Goo(component, component.Params.Output[0].Name).All(g => g == null), component.Name + " must give no output after an error.");
+                }
+                Require(tooShort.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Count == 1 && Goo(tooShort, "Alignment").Length == 1, "A vertical layout that is too short must give one warning.");
+            }
+        }
+
+        /// <summary>Places the components that read a file and deconstruct its alignment.</summary>
+        private static GH_Component ReadAlignment(Canvas canvas, string path, out GH_Component read)
+        {
+            read = (GH_Component)canvas.Ifc("Read IFC", 0, 0);
+            Canvas.Set(read, "Path", path);
+            var model = (GH_Component)canvas.Ifc("Deconstruct Model", 0, 0);
+            canvas.Wire(read, model, "Model");
+            var project = (GH_Component)canvas.Ifc("Deconstruct Project", 0, 0);
+            canvas.Wire(model, project, "Project", "Project");
+            var alignment = (GH_Component)canvas.Ifc("Deconstruct Alignment", 0, 0);
+            canvas.Wire(project, alignment, "Alignment", "Alignments");
+            return alignment;
+        }
+
+        /// <summary>Solves the document and requires that the components give no errors or warnings.</summary>
+        private static void Solve(Canvas canvas, params GH_Component[] components)
+        {
+            canvas.Document.Enabled = true;
+            canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+            foreach (var component in components)
+            {
+                var messages = component.RuntimeMessages(GH_RuntimeMessageLevel.Error).Concat(component.RuntimeMessages(GH_RuntimeMessageLevel.Warning)).ToList();
+                Require(messages.Count == 0, component.Name + ": " + string.Join("; ", messages));
+            }
+        }
+
+        /// <summary>Compares points at the same distances along: the parameters of alignment curves.</summary>
+        private static void Same(Curve actual, Curve expected, double scale, string what)
+        {
+            var largest = Enumerable.Range(0, 1001).Select(i => i / 1000.0)
+                .Max(t => actual.PointAt(actual.Domain.ParameterAt(t)).DistanceTo(expected.PointAt(expected.Domain.ParameterAt(t))));
+            Console.WriteLine($"The {what} alignment deviates at most {largest / scale * 1000:0.#####} mm.");
+            Require(largest < 0.001 * scale, $"The {what} alignment deviates {largest} from the original.");
         }
 
         private static IGH_Goo[] Goo(GH_Component component, string output) => Canvas.Output(component, output).VolatileData.AllData(false).ToArray();
