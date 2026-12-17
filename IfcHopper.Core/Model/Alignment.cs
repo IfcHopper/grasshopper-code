@@ -9,7 +9,7 @@ namespace IfcHopper.Core.Model
 {
     /// <summary>
     /// IfcAlignment: a reference line for linear positioning, given by its layouts, its curve, or both. Aggregated to the project or
-    /// to a parent alignment, never contained in a spatial object. Alignments in a file cannot be edited or removed yet.
+    /// to a parent alignment, never contained in a spatial object. Objects placed along an alignment of a file move with it when its layouts are edited.
     /// </summary>
     public class Alignment : TypedModelObject
     {
@@ -26,8 +26,8 @@ namespace IfcHopper.Core.Model
         private Lazy<AlignmentEvaluation> _evaluation = new Lazy<AlignmentEvaluation>(() => new AlignmentEvaluation(null, new[] { AlignmentEvaluation.NothingToEvaluate }));
         private LazyList<Referent> _referents = new LazyList<Referent>();
 
-        /// <summary>Evaluates the line of an alignment made from layouts in a placement; null when the alignment was read.</summary>
-        private readonly Func<Placement, AlignmentEvaluation> _evaluate;
+        /// <summary>Evaluates the line of an alignment made from layouts in a placement; null when the line is that of the file.</summary>
+        private Func<Placement, AlignmentEvaluation> _evaluate;
         private Placement _evaluatedIn;
 
         /// <summary>Layout in plan, the parent alignment's when it has none of its own; null when the file gives only a curve.</summary>
@@ -76,8 +76,46 @@ namespace IfcHopper.Core.Model
             if (horizontal == null) throw new ArgumentNullException(nameof(horizontal));
             if (cant != null && vertical == null) throw new ArgumentException("An alignment with cant needs a vertical layout.");
             GlobalId = GlobalIds.New();
+            UseLayouts(horizontal, vertical, cant);
+        }
+
+        /// <summary>True when the layouts were given, not read: writing to the source file compares them with those of the file.</summary>
+        internal bool LayoutsEdited { get; private set; }
+
+        internal bool ReferentsLoaded => _referents.IsLoaded;
+
+        private void UseLayouts(HorizontalLayout horizontal, VerticalLayout vertical, CantLayout cant)
+        {
             LoadLayouts(() => horizontal, () => vertical, () => cant);
             _evaluate = world => AlignmentEvaluation.OfLayouts(horizontal, vertical, cant, world);
+            _evaluatedIn = null;
+            LayoutsEdited = true;
+        }
+
+        /// <summary>
+        /// Gives the alignment other layouts. The line is then that of the layouts, also when it was read from a curve, and the
+        /// <see cref="Referents"/> keep their distance along it.
+        /// </summary>
+        /// <param name="vertical">Heights; null removes them.</param>
+        /// <param name="cant">Cant; null removes it. Needs a vertical layout.</param>
+        /// <exception cref="ArgumentException">There is no horizontal layout, or cant without a vertical layout.</exception>
+        public void SetLayouts(HorizontalLayout horizontal, VerticalLayout vertical, CantLayout cant)
+        {
+            if (horizontal == null || horizontal.Segments.Count == 0) throw new ArgumentException($"Alignment '{Name}' has no horizontal layout. Give it one to change its line.");
+            if (cant?.Segments.Count > 0 && !(vertical?.Segments.Count > 0)) throw new ArgumentException("An alignment with cant needs a vertical layout.");
+            UseLayouts(horizontal, vertical, cant);
+            if (Path == null) return;
+            for (int i = 0; i < Referents.Count; i++)
+                if (Referents[i].Placement?.Linear != null) Referents[i] = Along(Referents[i]);
+        }
+
+        /// <summary>A copy of a referent at its distance and offsets along this alignment.</summary>
+        private Referent Along(Referent source)
+        {
+            var referent = (Referent)source.Copy();
+            var linear = source.Placement?.Linear;
+            referent.Placement = LinearPlacement.Place(this, linear?.DistanceAlong ?? source.DistanceAlong.Value, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, linear?.Axes, linear?.FollowsCant ?? false);
+            return referent;
         }
 
         /// <summary>
@@ -89,8 +127,24 @@ namespace IfcHopper.Core.Model
             var referent = new Referent("Start", 0) { Placement = LinearPlacement.Place(this, 0) };
             referent.SetType(Referent.StationType);
             referent.SetStation(station);
+            referent.GlobalId = GlobalIds.FromSeed($"{GlobalId}/referent/start");
             Referents.Insert(0, referent);
             return referent;
+        }
+
+        /// <summary>Changes the station value of the station at the start in metres, or adds one when there is none.</summary>
+        public void SetStartStation(double station)
+        {
+            const double tolerance = 1e-6;
+            var index = Referents.FindIndex(r => r.DistanceAlong.HasValue && Math.Abs(r.DistanceAlong.Value) <= tolerance && (r.Station.HasValue || r.PredefinedType == Referent.StationType));
+            if (index < 0)
+            {
+                AddStartStation(station);
+                return;
+            }
+            var referent = (Referent)Referents[index].Copy();
+            referent.SetStation(station);
+            Referents[index] = referent;
         }
 
         /// <summary>
@@ -99,24 +153,31 @@ namespace IfcHopper.Core.Model
         /// </summary>
         /// <remarks>Set the GlobalId and placement of the alignment first. Add the start station last, so that it comes first.</remarks>
         /// <exception cref="ArgumentException">A referent has no distance along, or the same GlobalId as another one.</exception>
-        public void AddReferents(IEnumerable<Referent> referents)
+        public void AddReferents(IEnumerable<Referent> referents) => AddReferents(Referents, referents);
+
+        /// <summary>
+        /// Replaces the referents, in the order of their distance. Those with the GlobalId of a present one keep it, so the referents that are in a
+        /// file are edited and not replaced; others are added as by <see cref="AddReferents"/>. Referents left out are deleted on write.
+        /// </summary>
+        public void SetReferents(IEnumerable<Referent> referents) => AddReferents(new List<Referent>(), referents);
+
+        private void AddReferents(List<Referent> present, IEnumerable<Referent> referents)
         {
-            var ids = new HashSet<string>(Referents.Select(r => r.GlobalId).Where(id => id != null), StringComparer.Ordinal);
+            var own = new HashSet<string>(Referents.Select(r => r.GlobalId).Where(id => id != null), StringComparer.Ordinal);
+            var ids = new HashSet<string>(present.Select(r => r.GlobalId).Where(id => id != null), StringComparer.Ordinal);
             var added = new List<Referent>();
             foreach (var source in referents)
             {
-                if (!source.DistanceAlong.HasValue) throw new ArgumentException($"Referent '{source.Name}' has no distance along an alignment.");
-                var referent = (Referent)source.Copy();
-                var linear = source.Placement?.Linear;
-                referent.Placement = LinearPlacement.Place(this, source.DistanceAlong.Value, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, linear?.Axes, linear?.FollowsCant ?? false);
-                var seed = source.Source != null ? source.GlobalId : source.IdSeed;
+                var kept = source.GlobalId != null && own.Contains(source.GlobalId);
+                if (!source.DistanceAlong.HasValue && !kept) throw new ArgumentException($"Referent '{source.Name}' has no distance along an alignment.");
+                var referent = source.DistanceAlong.HasValue ? Along(source) : source;
+                var seed = kept ? null : source.Source != null ? source.GlobalId : source.IdSeed;
                 if (seed != null) referent.GlobalId = GlobalIds.FromSeed($"{GlobalId}/referent/{seed}");
                 if (referent.GlobalId != null && !ids.Add(referent.GlobalId))
                     throw new ArgumentException($"Referent '{source.Name}' is used twice, or has the GlobalId of another referent ({referent.GlobalId}).");
                 added.Add(referent);
             }
-            Referents.AddRange(added);
-            var sorted = Referents.OrderBy(r => r.DistanceAlong ?? double.PositiveInfinity).ToList();
+            var sorted = present.Concat(added).OrderBy(r => r.DistanceAlong ?? double.PositiveInfinity).ToList();
             Referents.Clear();
             Referents.AddRange(sorted);
         }

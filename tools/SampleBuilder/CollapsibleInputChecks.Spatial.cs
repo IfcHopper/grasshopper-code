@@ -31,6 +31,7 @@ namespace SampleBuilder
                 ("bed987ea-1580-4872-bdad-0804c381959f", "Start Height|Types|Lengths|Start Gradients|End Gradients|Radii|Curve", "Layout", 0),
                 ("a97433a9-86da-40d3-9feb-2fbfb37891cb", "Types|Lengths|Start Cant Left|End Cant Left|Start Cant Right|End Cant Right|Rail Head Distance", "Layout", -1),
                 ("8cc28d3c-9137-4103-bc05-1d9c37bfcc95", "Name|Description|Type|Horizontal|Vertical|Cant|Start Station|Property Sets|Classifications|GlobalId|Referents", "Alignment", -1),
+                ("5f0e2b7a-c814-4d69-a3f5-96b1d7e8402c", "Alignment|Name|Description|Type|Horizontal|Vertical|Cant|Start Station|Referents|Property Sets|Classifications", "Alignment", 1),
                 ("c4b07d1e-58f3-4a92-9e6d-2f71a80b3c65", "Name|Description|Type|Distance|Station|Property Sets|Classifications|GlobalId", "Referent", -1),
                 ("a2f7d5c8-1e93-4b6a-8d4f-07b3e9c1a586", "Project", "Name|Description|GlobalId|Sites|Facilities|Contexts|Units|Georeference|Property Sets|Classifications|Alignments", 1),
                 ("3c9e1f6b-a4d8-4275-9b3e-e6a0c2d7f491", "Site", "Name|Description|GlobalId|Sites|Facilities|Spaces|Elements|Property Sets|Classifications|Placement|Linear Placement", 1),

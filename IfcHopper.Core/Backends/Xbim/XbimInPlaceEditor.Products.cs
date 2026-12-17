@@ -10,6 +10,8 @@ using Xbim.Ifc4.Interfaces;
 using Xbim.Ifc4.MeasureResource;
 using Xbim.IO.Memory;
 using Builder = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder;
+using Ifc4x3Curve = Xbim.Ifc4x3.GeometryResource.IfcCurve;
+using Ifc4x3Segment = Xbim.Ifc4x3.GeometryResource.IfcSegment;
 using Frame = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder.Frame;
 
 namespace IfcHopper.Core.Backends.Xbim
@@ -183,13 +185,18 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// Deletes a representation with its items, their styled items and the point lists and faces of face sets (deeper data is left).
-        /// The styles are released: deleted at the end of the edit if nothing else uses them.
+        /// The styles, and the curves and segments of IFC4X3 files, are released: deleted at the end of the edit if nothing else uses them.
         /// </summary>
         private void DeleteRepresentation(IIfcRepresentation representation)
         {
             foreach (var item in representation.Items.ToList())
             {
                 foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
+                if (item is Ifc4x3Curve || item is Ifc4x3Segment)
+                {
+                    Release(item);
+                    continue;
+                }
                 if (item is IIfcTessellatedFaceSet faceSet) Delete(faceSet.Coordinates);
                 if (item is IIfcPolygonalFaceSet polygonal) foreach (var face in polygonal.Faces.ToList()) Delete(face);
                 Delete(item);

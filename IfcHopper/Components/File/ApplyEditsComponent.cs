@@ -23,7 +23,7 @@ namespace IfcHopper.Components
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             pManager.AddParameter(new ModelParam(), "Model", "M", "IfcHopper model read from a file.", GH_ParamAccess.item);
-            pManager.AddGenericParameter("Edits", "E", "Edited projects, sites, facilities, parts, storeys, objects, element types or materials (types and materials are written onto the file's, for everything using them).", GH_ParamAccess.list);
+            pManager.AddGenericParameter("Edits", "E", "Edited projects, alignments, sites, facilities, parts, storeys, objects, element types or materials (types and materials are written onto the file's, for everything using them).", GH_ParamAccess.list);
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)

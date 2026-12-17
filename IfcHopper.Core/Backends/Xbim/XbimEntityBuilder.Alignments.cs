@@ -20,7 +20,13 @@ namespace IfcHopper.Core.Backends.Xbim
         private const double LinearTolerance = 0.001;
 
         /// <summary>Curves of the file, evaluated once. Placements are resolved anew each time, since edits can move them.</summary>
-        private readonly XbimAlignments _curves = new XbimAlignments();
+        private XbimAlignments _curves = new XbimAlignments();
+
+        /// <summary>Call after changing a curve of the file.</summary>
+        internal void CurvesChanged() => _curves = new XbimAlignments();
+
+        /// <summary>Makes the GlobalId of a deleted entity available again, so that the one replacing it can get the same derived id.</summary>
+        internal void Free(string globalId) => _globalIds.Remove(globalId);
 
         /// <summary>Alignments of the linear placements written here, by the label of the placement.</summary>
         private readonly Dictionary<int, IfcAlignment> _linearPlacements = new Dictionary<int, IfcAlignment>();
@@ -96,6 +102,19 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>World placement that a linear placement has now, in metres.</summary>
         internal Placement WorldOf(IfcLinearPlacement placement) =>
             InMetres(new XbimAlignments().Resolve(placement.PlacementRelTo)).Compose(InMetres(_curves.Frame(placement.RelativePlacement)));
+
+        /// <summary>World placement of a placement of the file, in metres.</summary>
+        internal Placement WorldOf(IIfcObjectPlacement placement) => InMetres(new XbimAlignments().Resolve(placement));
+
+        /// <summary>Position of a linear placement relative to its PlacementRelTo, in metres.</summary>
+        internal Placement PositionOnCurve(IfcLinearPlacement placement) => InMetres(_curves.Frame(placement.RelativePlacement));
+
+        /// <summary>Distance in metres by which a linear placement lies beyond the ends of its curve; 0 when it does not.</summary>
+        internal double BeyondEnds(IfcLinearPlacement placement)
+        {
+            var (curve, distance, _, _) = _curves.Expression(placement.RelativePlacement);
+            return Math.Max(0, Math.Max(-distance, distance - curve.Length)) / _fromMetres;
+        }
 
         private Placement InMetres(Geometry.Affine frame) => new Placement(frame.Origin.Select(v => v / _fromMetres).ToArray(), frame.X, frame.Z);
 

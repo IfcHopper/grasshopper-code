@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft.** Steps 1 to 5, and the Referent component of step 6, are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Steps 1 to 6 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -40,8 +40,9 @@ Not tested yet: a definition saved with 1.0 and opened in the Grasshopper window
 - The pinned fixture `linear-placement-of-signal.ifc` has an alignment with horizontal, vertical and cant layouts and 23 referents.
 
 - `XbimEntityBuilder.NewAlignments` writes alignments with their layouts, curves and start station, see [step 5](#writing-alignments-step-5).
+- `XbimInPlaceEditor.Alignments` edits and deletes alignments of a file, see [step 6](#editing-alignments-step-6).
 
-Missing: `IfcIndexedPolyCurve`, and changing or deleting alignments of a file.
+Missing: `IfcIndexedPolyCurve`.
 
 ## IFC rules that shape the design
 
@@ -120,7 +121,7 @@ Each step can be merged into this branch separately.
 3. (Done) Remaining spirals and cant, see [below](#transition-curves-and-cant-step-3).
 4. (Done) Linear Placement component, output and writing for alignments already in a file, see [below](#linear-placement-step-4).
 5. (Done) Layout and Alignment components, writing new alignments, Alignments input on Project and Modify Project, see [below](#writing-alignments-step-5).
-6. Modify Alignment and in-place editing, including objects placed on it. Done: the Referent component and the Referents input at the end of Alignment, see [below](#referents-step-6).
+6. (Done) Referent component, and Modify Alignment with in-place editing, including the objects placed on it, see [referents](#referents-step-6) and [editing](#editing-alignments-step-6).
 7. Move Model support, documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
@@ -133,7 +134,7 @@ Steps 1 and 2 can ship in an early beta: they are useful on their own and do not
 - The sign of the radius of a vertical arc is ignored: some files leave it out on crests, so the gradients give the direction.
 - Alignments that are not aggregated to the project or to another alignment (contained in or aggregated to a spatial element, or without a parent) are read as alignments of the project, with a warning. IFC 4.3 does not allow this, but older files do it, including the buildingSMART rail test set. Editing keeps their relationships as they are. When the spatial element is deleted, the alignment is kept and aggregated to the project.
 - The station comes from `Pset_Stationing`. The restart distance of a referent is not available: xBIM Essentials 6.1.605 has no such attribute on `IfcReferent`.
-- Alignments cannot be changed in or removed from a file, and Move Model refuses models that contain them.
+- Move Model refuses models that contain alignments.
 - SampleBuilder checks the components with `--check-alignments`.
 
 ## Transition curves and cant (step 3)
@@ -159,7 +160,7 @@ Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.c
 
 ## Writing alignments (step 5)
 
-- **New files and existing IFC4X3 files.** In an existing file the new alignment comes next to those of the file. Giving it the GlobalId of one of them is an error, since replacing is not supported yet.
+- **New files and existing IFC4X3 files.** In an existing file the new alignment comes next to those of the file. With the GlobalId of one of them it [replaces that one](#editing-alignments-step-6).
 - **Left out, with a warning:** all alignments in IFC4 and IFC2X3; alignments without a horizontal layout, with cant but no vertical layout, with Helmert, Viennese bend or vertical clothoid segments, and child alignments. Objects on them get a fixed position. An object on an alignment that is not in the model at all is an error.
 - **Gaps:** layouts made from lists are continuous: each segment starts at the end point and direction, or the end height, of the one before. Gradients and directions may jump; the components warn. The heights and cant should cover the length of the horizontal layout; Alignment warns when they do not.
 - **Start station:** a referent of type `STATION` at distance 0 with `Pset_Stationing`.
@@ -175,7 +176,22 @@ Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss
 - **Order:** IFC takes the first referent nested in an alignment as its starting station, so they are written in the order of their distance, with Start Station first. Alignment warns when the first station is not at the start, and when two give the station there.
 - **GlobalId:** derived from the component, the iteration and the alignment, so one referent can be used in several alignments. Referents read from a file keep their offsets and get a new id in another alignment.
 - **Jumps in the stationing:** give the new value as Station. The value before the jump is `IncomingStation`, which can be given with a Pset component for `Pset_Stationing`; Station is added to that set.
-- Referents of an alignment in a file cannot be added, changed or removed yet: that comes with Modify Alignment.
+- **In a file:** the Referents input of Modify Alignment replaces the list. Referents with the GlobalId of one in the file are edited, others are added, and missing ones are deleted. Objects that a deleted referent positioned (`IfcRelPositions`) are then positioned by the alignment.
+
+## Editing alignments (step 6)
+
+- **Entities are kept.** The alignment, its layouts and its curves keep their entities and GlobalIds. Only the segments of the layouts that changed are written anew, so everything that refers to the curves follows: objects along the alignment with their parts and openings, sectioned solids, and child alignments. Geometry is stored relative to the placement of the object, so it needs no change. The result has the same entities as a file written with the new layouts at once.
+- **Cartesian positions** of all linear placements along the changed curves are computed again. Write IFC tells how many objects moved, and warns about objects that are now beyond the ends.
+- **In Grasshopper** the objects of the model keep the position they were read with until the file is written and read again. Objects placed along the output of Modify Alignment are on the new line at once.
+- **Added heights:** objects that were on the horizontal curve follow the new heights. **Removed heights or cant:** the objects go to the curve that is left. After adding cant, objects stay upright until they are placed with Follow Cant. A sectioned solid needs a line with heights, so removing them gives a warning.
+- **Other curves:** a line that the file gives as a polyline, or only as a curve without layouts, is replaced by curves of the layouts. The horizontal layout is needed then.
+- **Segments that can only be read** (Helmert, Viennese bend, vertical clothoid) may stay in a layout that does not change. Changing the cant on Viennese bends is an error, since their shape depends on it.
+- **Child alignments** have the horizontal layout of their parent, so it can only be changed there. Creating them is not supported.
+- **Coordinate system:** layouts are in that of the alignment. A new alignment that replaces one of the file by its GlobalId is in world coordinates, like any new alignment.
+- **Deleting:** an alignment left out of the Alignments input of Modify Project is deleted with its layouts, referents, child alignments and curves. The objects along it get a local placement at the same position, with a warning. Curves that something else uses, such as a sectioned solid, stay.
+- **Other schemas:** converting an edited model to IFC4 or IFC2X3 writes the objects at their position before the edit, with a warning. Write an IFC4X3 file first, then read and convert that.
+
+Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 with other heights, another horizontal layout and the alignment deleted: no schema or WHERE rule errors, and the positions of the 102 objects and referents on its own evaluation of the curves agree with the written Cartesian positions within 0.001 mm. This was a manual check.
 
 ## Tests
 

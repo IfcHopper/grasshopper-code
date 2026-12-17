@@ -30,19 +30,19 @@ namespace IfcHopper.Tests
         /// </summary>
         private const double TiltTolerance = 4e-5;
 
-        private static HorizontalLayout Curves(double x = 0, double y = 0) => HorizontalLayout.Create(x, y, 0.4, new[]
+        internal static HorizontalLayout Curves(double x = 0, double y = 0) => HorizontalLayout.Create(x, y, 0.4, new[]
         {
             ("LINE", 120.0, 0.0, 0.0), ("CLOTHOID", 60, 0, 400), ("CIRCULARARC", 150, 400, 400), ("BLOSSCURVE", 60, 400, 0),
             ("LINE", 50, 0, 0), ("COSINECURVE", 70, 0, -300), ("CIRCULARARC", 90, -300, -300), ("SINECURVE", 80, -300, 0), ("LINE", 40, 0, 0),
         });
 
-        private static VerticalLayout Profile() => VerticalLayout.Create(0, 250, new[]
+        internal static VerticalLayout Profile() => VerticalLayout.Create(0, 250, new[]
         {
             ("CONSTANTGRADIENT", 200.0, 0.01, 0.01), ("PARABOLICARC", 100, 0.01, -0.02), ("CONSTANTGRADIENT", 120, -0.02, -0.02),
             ("CIRCULARARC", 80, -0.02, 0.015), ("CONSTANTGRADIENT", 220, 0.015, 0.015),
         });
 
-        private static CantLayout Cant() => CantLayout.Create(0, 1.5, new[]
+        internal static CantLayout Cant() => CantLayout.Create(0, 1.5, new[]
         {
             ("CONSTANTCANT", 120.0, 0.0, 0.0, 0.0, 0.0), ("LINEARTRANSITION", 60, 0, 0, 0, 0.12), ("CONSTANTCANT", 150, 0, 0, 0.12, 0.12),
             ("BLOSSCURVE", 60, 0, 0, 0.12, 0), ("CONSTANTCANT", 50, 0, 0, 0, 0), ("COSINECURVE", 70, 0, 0.05, 0, -0.05),
@@ -480,18 +480,6 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
-        public void NewAlignmentWithTheIdOfAnExistingOne_IsRefused()
-        {
-            var model = IfcBackend.Reader.Read(Fixture);
-            var project = (Project)model.Project.Copy();
-            var id = project.Alignments[0].GlobalId;
-            project.Alignments.Clear();
-            project.Alignments.Add(new Alignment("Replacement", Curves()) { GlobalId = id });
-            Assert.Contains("replacing alignments", Assert.Throws<NotSupportedException>(() =>
-                IfcBackend.Writer.Write(new IfcHopperModel(project) { SourcePath = model.SourcePath }, TestFiles.NewPath())).Message);
-        }
-
-        [Fact]
         public void WritingTwice_GivesTheSameIds()
         {
             var alignment = new Alignment("Track", Curves(), Profile(), Cant());
@@ -559,7 +547,7 @@ namespace IfcHopper.Tests
             return (project, target);
         }
 
-        private static Project NewProject(string length, string angle = "rad") =>
+        internal static Project NewProject(string length, string angle = "rad") =>
             new Project("P") { Units = new Units { Length = Units.Find(UnitKind.Length, length), Angle = Units.Find(UnitKind.Angle, angle) } };
 
         private static string Write(Alignment alignment, string length = "m", string angle = "rad")
@@ -569,7 +557,7 @@ namespace IfcHopper.Tests
             return Write(project);
         }
 
-        private static string Write(Project project)
+        internal static string Write(Project project)
         {
             var path = TestFiles.NewPath();
             Assert.Empty(IfcBackend.Writer.Write(new IfcHopperModel(project), path));
@@ -591,7 +579,7 @@ namespace IfcHopper.Tests
         }
 
         /// <summary>Same length, points and axes, with and without cant.</summary>
-        private static void AssertSameLine(AlignmentPath expected, AlignmentPath actual, double tolerance)
+        internal static void AssertSameLine(AlignmentPath expected, AlignmentPath actual, double tolerance)
         {
             Assert.Equal(expected.Length, actual.Length, tolerance);
             Assert.Equal(expected.HasCant, actual.HasCant);
@@ -605,14 +593,14 @@ namespace IfcHopper.Tests
                 }
         }
 
-        private static void AssertSame(Placement expected, Placement actual, double tolerance)
+        internal static void AssertSame(Placement expected, Placement actual, double tolerance)
         {
             AssertClose(expected.Origin, actual.Origin, tolerance);
             AssertClose(expected.XAxis, actual.XAxis, tolerance);
             AssertClose(expected.ZAxis, actual.ZAxis, tolerance);
         }
 
-        private static void AssertClose(double[] expected, double[] actual, double tolerance)
+        internal static void AssertClose(double[] expected, double[] actual, double tolerance)
         {
             Assert.Equal(expected.Length, actual.Length);
             for (int i = 0; i < expected.Length; i++) Assert.Equal(expected[i], actual[i], tolerance);

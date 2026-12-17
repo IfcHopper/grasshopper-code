@@ -186,16 +186,6 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
-        public void RemovedAlignments_AreRefused()
-        {
-            var model = IfcBackend.Reader.Read(TestFiles.PublicFixture(Fixture));
-            var removed = (Project)model.Project.Copy();
-            removed.Alignments.Clear();
-            Assert.Contains("cannot be deleted", Assert.Throws<NotSupportedException>(() =>
-                IfcBackend.Writer.Write(new IfcHopperModel(removed) { SourcePath = model.SourcePath }, TestFiles.NewPath())).Message);
-        }
-
-        [Fact]
         public void SchemaConversion_LeavesAlignmentsOutWithAWarning()
         {
             var model = IfcBackend.Reader.Read(TestFiles.PublicFixture(Fixture));

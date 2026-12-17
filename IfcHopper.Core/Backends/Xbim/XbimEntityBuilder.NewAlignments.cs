@@ -34,6 +34,8 @@ namespace IfcHopper.Core.Backends.Xbim
             if (_schema != IfcSchema.Ifc4x3)
             {
                 Warn($"Alignments are not written: {SchemaName} has none. Write an IFC4X3 file to keep them.");
+                if (source.Source != null && source.LayoutsEdited)
+                    Warn($"Objects placed along the edited alignment '{source.Name}' are written at their position before the edit. Write an IFC4X3 file first, then read and convert that.");
                 return Omit();
             }
             var problem = parent is Alignment ? "child alignments cannot be written yet." : Unwritable(source);
@@ -76,7 +78,7 @@ namespace IfcHopper.Core.Backends.Xbim
             return evaluation.Path == null ? string.Join(" ", evaluation.Warnings) : null;
         }
 
-        private static IEnumerable<string> Unsupported(AlignmentLayout layout, IReadOnlyList<string> creatable) =>
+        internal static IEnumerable<string> Unsupported(AlignmentLayout layout, IReadOnlyList<string> creatable) =>
             layout == null ? Enumerable.Empty<string>() : layout.AllSegments.Select(s => s.Type).Except(creatable).Select(t => $"{t} ({layout.Kind.ToLowerInvariant()})");
 
         /// <summary>Writes the layouts and the representation of the alignment; returns its line.</summary>
@@ -89,38 +91,26 @@ namespace IfcHopper.Core.Backends.Xbim
                 p.RelativePlacement = (IfcAxis2Placement3D)NewAxis(Placement.World);
             });
 
-            var horizontal = _ifc.Instances.New<IfcAlignmentHorizontal>();
+            var horizontal = NewLayout<IfcAlignmentHorizontal>(entity, placement);
             var layouts = new List<IfcObjectDefinition> { horizontal };
-            var plan = _ifc.Instances.New<IfcCompositeCurve>(c => c.SelfIntersect = Unknown);
-            var courses = source.Horizontal.Segments;
-            AddSegments(entity, horizontal, "horizontal", placement, NewParameters(source.Horizontal),
-                NewSegments(courses.Select(s => LayoutCurves.Horizontal(s, null)).ToList(), i => Parent(courses[i])), plan);
+            var plan = NewCurve<IfcCompositeCurve>();
+            WriteSegments(horizontal, plan, source.Horizontal);
             IfcCurve line = plan;
 
             if (source.Vertical?.Segments.Count > 0)
             {
-                var vertical = _ifc.Instances.New<IfcAlignmentVertical>();
+                var vertical = NewLayout<IfcAlignmentVertical>(entity, placement);
                 layouts.Add(vertical);
-                var gradient = _ifc.Instances.New<IfcGradientCurve>(c =>
-                {
-                    c.SelfIntersect = Unknown;
-                    c.BaseCurve = plan;
-                });
-                var profile = source.Vertical.Segments.Select(LayoutCurves.Vertical).ToList();
-                AddSegments(entity, vertical, "vertical", placement, NewParameters(source.Vertical),
-                    NewSegments(profile, i => Parent(source.Vertical.Segments[i], profile[i])), gradient);
+                var gradient = NewCurve<IfcGradientCurve>(c => c.BaseCurve = plan);
+                WriteSegments(vertical, gradient, source.Vertical);
                 line = gradient;
 
                 if (source.Cant?.Segments.Count > 0)
                 {
-                    var cant = _ifc.Instances.New<IfcAlignmentCant>(c => c.RailHeadDistance = source.Cant.RailHeadDistance * _fromMetres);
+                    var cant = NewLayout<IfcAlignmentCant>(entity, placement);
                     layouts.Add(cant);
-                    var reference = _ifc.Instances.New<IfcSegmentedReferenceCurve>(c =>
-                    {
-                        c.SelfIntersect = Unknown;
-                        c.BaseCurve = gradient;
-                    });
-                    AddSegments(entity, cant, "cant", placement, NewParameters(source.Cant), NewSegments(source.Cant), reference);
+                    var reference = NewCurve<IfcSegmentedReferenceCurve>(c => c.BaseCurve = gradient);
+                    WriteSegments(cant, reference, source.Cant);
                     line = reference;
                 }
             }
@@ -136,12 +126,45 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private static readonly IfcLogical Unknown = new IfcLogical((bool?)null);
 
-        /// <summary>Nests a segment for each design parameter and curve in the layout, and adds the curves to the curve of the layout.</summary>
-        private void AddSegments(IfcAlignment alignment, IfcLinearElement layout, string kind, IfcObjectPlacement placement,
-            IReadOnlyList<IfcAlignmentParameterSegment> parameters, IReadOnlyList<IfcCurveSegment> curves, IfcCompositeCurve curve)
+        /// <summary>A layout without segments; the caller nests it in the alignment. Its id is derived from its kind, e.g. "horizontal".</summary>
+        internal T NewLayout<T>(IfcAlignment alignment, IfcObjectPlacement placement) where T : IfcLinearElement =>
+            _ifc.Instances.New<T>(l =>
+            {
+                SetRelation(l, alignment, typeof(T).Name.Substring(Alignment.IfcClass.Length).ToLowerInvariant());
+                l.ObjectPlacement = placement;
+            });
+
+        internal T NewCurve<T>(Action<T> init = null) where T : IfcCompositeCurve =>
+            _ifc.Instances.New<T>(c =>
+            {
+                c.SelfIntersect = Unknown;
+                init?.Invoke(c);
+            });
+
+        /// <summary>Writes the segments of a layout and of its curve; both must have none.</summary>
+        internal void WriteSegments(IfcLinearElement layout, IfcCompositeCurve curve, AlignmentLayout source)
         {
-            SetRelation(layout, alignment, kind);
-            layout.ObjectPlacement = placement;
+            switch (source)
+            {
+                case HorizontalLayout horizontal:
+                    AddSegments(layout, NewParameters(horizontal),
+                        NewSegments(horizontal.Segments.Select(s => LayoutCurves.Horizontal(s, null)).ToList(), i => Parent(horizontal.Segments[i])), curve);
+                    break;
+                case VerticalLayout vertical:
+                    var profile = vertical.Segments.Select(LayoutCurves.Vertical).ToList();
+                    AddSegments(layout, NewParameters(vertical), NewSegments(profile, i => Parent(vertical.Segments[i], profile[i])), curve);
+                    break;
+                case CantLayout cant:
+                    ((IfcAlignmentCant)layout).RailHeadDistance = cant.RailHeadDistance * _fromMetres;
+                    AddSegments(layout, NewParameters(cant), NewSegments(cant), curve);
+                    break;
+            }
+        }
+
+        /// <summary>Nests a segment for each design parameter and curve in the layout, and adds the curves to the curve of the layout.</summary>
+        private void AddSegments(IfcLinearElement layout, IReadOnlyList<IfcAlignmentParameterSegment> parameters, IReadOnlyList<IfcCurveSegment> curves, IfcCompositeCurve curve)
+        {
+            var placement = layout.ObjectPlacement;
             Nest(layout, parameters.Select((p, i) => (IfcObjectDefinition)_ifc.Instances.New<IfcAlignmentSegment>(s =>
             {
                 SetRelation(s, layout, "segment/" + i);
@@ -152,7 +175,7 @@ namespace IfcHopper.Core.Backends.Xbim
             curve.Segments.AddRange(curves);
         }
 
-        private IfcShapeRepresentation NewCurveRepresentation(string identifier, string type, IfcRepresentationItem item) =>
+        internal IfcShapeRepresentation NewCurveRepresentation(string identifier, string type, IfcRepresentationItem item) =>
             _ifc.Instances.New<IfcShapeRepresentation>(r =>
             {
                 r.ContextOfItems = (IfcRepresentationContext)SubContext("Axis");
@@ -161,7 +184,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 r.Items.Add(item);
             });
 
-        private void Nest(IfcObjectDefinition parent, IReadOnlyCollection<IfcObjectDefinition> children, string kind) =>
+        internal void Nest(IfcObjectDefinition parent, IReadOnlyCollection<IfcObjectDefinition> children, string kind) =>
             _ifc.Instances.New<IfcRelNests>(r =>
             {
                 SetRelation(r, parent, kind);
@@ -428,7 +451,7 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Warns when the written curve differs from the layouts, e.g. because layouts read from another file have gaps or jumps.</summary>
-        private void CheckCurve(IfcAlignment entity, Alignment source, IfcCurve curve)
+        internal void CheckCurve(IfcAlignment entity, Alignment source, IfcCurve curve)
         {
             var written = new AlignmentPath(_curves.Curve(curve), 1 / _fromMetres, Placement.World);
             var layouts = new AlignmentPath(LayoutCurves.Build(source.Horizontal, source.Vertical, source.Cant), 1, Placement.World);
@@ -440,33 +463,40 @@ namespace IfcHopper.Core.Backends.Xbim
         private void AddReferents(IfcAlignment alignment, IReadOnlyCollection<Referent> referents)
         {
             if (referents.Count == 0) return;
-            Nest(alignment, referents.Select((source, i) =>
+            Nest(alignment, referents.Select((source, i) => (IfcObjectDefinition)NewReferent(alignment, source, i)).ToList(), "referents");
+        }
+
+        /// <param name="index">Position among the new referents of the alignment, for the id of a referent without one.</param>
+        internal IfcReferent NewReferent(IfcAlignment alignment, Referent source, int index)
+        {
+            var entity = _ifc.Instances.New<IfcReferent>(r =>
             {
-                var entity = _ifc.Instances.New<IfcReferent>(r =>
+                if (source.GlobalId != null)
                 {
-                    if (source.GlobalId != null)
-                    {
-                        SetRoot(r, source);
-                        return;
-                    }
-                    // An id derived from the alignment, like those of the layouts.
-                    SetRelation(r, alignment, "referent/" + i);
-                    r.Name = source.Name;
-                    if (source.Description != null) r.Description = source.Description;
-                });
-                SetPredefinedType(entity, source, Referent.IfcClass);
-                var linear = source.Placement?.Linear;
-                if (linear != null)
-                    entity.ObjectPlacement = NewPlacementAlong(alignment, XbimAlignmentReader.BasisCurve(alignment, linear.FollowsCant),
-                        linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes);
-                else if (source.DistanceAlong.HasValue)
-                    entity.ObjectPlacement = NewPlacementAlong(alignment, XbimAlignmentReader.BasisCurve(alignment, false), source.DistanceAlong.Value);
-                else if (source.Placement != null)
-                    entity.ObjectPlacement = (IfcObjectPlacement)NewLocalPlacement(Frame.Root, source.Placement);
-                AddPropertySets(source, entity);
-                Classify(entity, source.Classifications);
-                return (IfcObjectDefinition)entity;
-            }).ToList(), "referents");
+                    SetRoot(r, source);
+                    return;
+                }
+                // An id derived from the alignment, like those of the layouts.
+                SetRelation(r, alignment, "referent/" + index);
+                r.Name = source.Name;
+                if (source.Description != null) r.Description = source.Description;
+            });
+            SetPredefinedType(entity, source, Referent.IfcClass);
+            entity.ObjectPlacement = NewReferentPlacement(alignment, source);
+            AddPropertySets(source, entity);
+            Classify(entity, source.Classifications);
+            return entity;
+        }
+
+        internal IfcObjectPlacement NewReferentPlacement(IfcAlignment alignment, Referent source)
+        {
+            var linear = source.Placement?.Linear;
+            if (linear != null)
+                return NewPlacementAlong(alignment, XbimAlignmentReader.BasisCurve(alignment, linear.FollowsCant),
+                    linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes);
+            if (source.DistanceAlong.HasValue)
+                return NewPlacementAlong(alignment, XbimAlignmentReader.BasisCurve(alignment, false), source.DistanceAlong.Value);
+            return source.Placement == null ? null : (IfcObjectPlacement)NewLocalPlacement(Frame.Root, source.Placement);
         }
     }
 }

@@ -19,7 +19,7 @@ namespace IfcHopper.Core.Backends.Xbim
 {
     internal sealed partial class XbimInPlaceEditor
     {
-        /// <summary>Styles and axis placements whose user this edit deleted or replaced; deleted at the end of the edit if nothing else uses them.</summary>
+        /// <summary>Styles, axis placements and alignment curves whose user this edit deleted or replaced; deleted at the end of the edit if nothing else uses them.</summary>
         /// <remarks>Keyed by entity label: all are entities of this file, and xBIM's entity equality can throw for some entities.</remarks>
         private readonly Dictionary<int, IPersistEntity> _released = new Dictionary<int, IPersistEntity>();
 
@@ -36,19 +36,21 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         private void DeleteReleased()
         {
-            while (_released.Count > 0)
+            var candidates = new Dictionary<int, IPersistEntity>();
+            var pending = new Stack<IPersistEntity>(_released.Values);
+            _released.Clear();
+            while (pending.Count > 0)
             {
+                var entity = pending.Pop();
                 // Entities deleted meanwhile (e.g. with their item) are no longer in the file.
-                var candidates = _released.Where(r => ReferenceEquals(_ifc.Instances[r.Key], r.Value)).ToDictionary(r => r.Key, r => r.Value);
-                _released.Clear();
-                if (candidates.Count == 0) return;
-                var used = Referenced(candidates);
-                foreach (var entity in candidates.Where(c => !used.Contains(c.Key)).Select(c => c.Value))
-                {
-                    foreach (var part in Parts(entity)) Release(part);
-                    Delete(entity);
-                }
+                if (candidates.ContainsKey(entity.EntityLabel) || !ReferenceEquals(_ifc.Instances[entity.EntityLabel], entity)) continue;
+                candidates.Add(entity.EntityLabel, entity);
+                foreach (var part in Parts(entity)) pending.Push(part);
             }
+            if (candidates.Count == 0) return;
+            var unused = candidates.Keys.Except(Referenced(candidates)).Select(label => candidates[label]).ToArray();
+            if (unused.Length == 0) return;
+            lock (DeleteLock) _ifc.Delete(unused, noTransaction: false);
         }
 
         /// <summary>The parts of a released entity that may be released in turn.</summary>
@@ -61,31 +63,42 @@ namespace IfcHopper.Core.Backends.Xbim
                 foreach (var part in values.OfType<IPersistEntity>())
                     if (part is IIfcPresentationStyle || part is IIfcPresentationStyleAssignment || part is IIfcSurfaceStyleShading ||
                         part is IIfcColourRgb || part is IIfcAxis2Placement || part is IIfcCartesianPoint || part is IIfcDirection ||
-                        part is IfcAxis2PlacementLinear || part is IfcPointByDistanceExpression)
+                        part is IfcAxis2PlacementLinear || part is IfcPointByDistanceExpression || part is IfcSegment || part is IfcVector ||
+                        // Objects placed along an alignment do not own its curve.
+                        part is IfcCurve && !(entity is IfcPointByDistanceExpression))
                         yield return part;
             }
         }
 
         /// <summary>
-        /// The labels of the <paramref name="candidates"/> (by label) another entity of the file refers to, in one pass over the file that
-        /// reads only the attributes able to hold one of them.
+        /// The labels of the <paramref name="candidates"/> (by label) that other entities of the file refer to, directly or through candidates
+        /// that are in use themselves. One pass over the file that reads only the attributes able to hold one of them.
         /// </summary>
         private HashSet<int> Referenced(Dictionary<int, IPersistEntity> candidates)
         {
             var kinds = candidates.Values.Select(c => c.GetType()).Distinct().ToList();
             var attributes = new Dictionary<ExpressType, List<ExpressMetaProperty>>();
             var used = new HashSet<int>();
-            void Visit(object value)
+            var byCandidate = new Dictionary<int, HashSet<int>>();
+            void Visit(object value, HashSet<int> found)
             {
-                if (value is IPersistEntity entity) { if (candidates.ContainsKey(entity.EntityLabel)) used.Add(entity.EntityLabel); }
-                else if (value is System.Collections.IEnumerable list && !(value is string)) foreach (var item in list) Visit(item);
+                if (value is IPersistEntity entity) { if (candidates.ContainsKey(entity.EntityLabel)) found.Add(entity.EntityLabel); }
+                else if (value is System.Collections.IEnumerable list && !(value is string)) foreach (var item in list) Visit(item, found);
             }
             foreach (var entity in _ifc.Instances)
             {
                 if (!attributes.TryGetValue(entity.ExpressType, out var holding))
                     attributes[entity.ExpressType] = holding = ReferenceAttributes(entity.ExpressType, kinds);
-                foreach (var attribute in holding) Visit(attribute.PropertyInfo.GetValue(entity));
+                if (holding.Count == 0) continue;
+                var found = used;
+                if (candidates.ContainsKey(entity.EntityLabel)) byCandidate[entity.EntityLabel] = found = new HashSet<int>();
+                foreach (var attribute in holding) Visit(attribute.PropertyInfo.GetValue(entity), found);
             }
+            var pending = new Stack<int>(used);
+            while (pending.Count > 0)
+                if (byCandidate.TryGetValue(pending.Pop(), out var references))
+                    foreach (var label in references)
+                        if (used.Add(label)) pending.Push(label);
             return used;
         }
 
@@ -111,14 +124,22 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         /// <remarks>
         /// Styles and the axis placements of deleted placements are released (see <see cref="DeleteReleased"/>). Geometry below the
-        /// representation items (e.g. profiles and positions of swept solids) is left in the file, as when geometry is replaced.
+        /// representation items (e.g. profiles and positions of swept solids) is left in the file, as when geometry is replaced. Curves in
+        /// IFC4X3 files are released as well, since placements, solids and other alignments can refer to the curve of an alignment.
         /// </remarks>
-        private void DeleteSubtrees(IReadOnlyCollection<IIfcObjectDefinition> roots)
+        /// <param name="rewritten">
+        /// True for parts of an alignment that are written anew: gives no remark, and makes their GlobalIds and those of their relationships available.
+        /// </param>
+        private void DeleteSubtrees(IReadOnlyCollection<IIfcObjectDefinition> roots, bool rewritten = false)
         {
             if (roots.Count == 0) return;
             var doomed = new HashSet<IIfcObjectDefinition>();
             var alignments = new List<IfcAlignment>();
-            foreach (var root in roots) Collect(root, doomed, alignments);
+            foreach (var root in roots)
+            {
+                if (root is IfcAlignment) CollectAlignment(root, doomed);
+                else Collect(root, doomed, alignments);
+            }
 
             // Found before deleting, while the relationships still refer to the doomed objects.
             var kinds = doomed.Select(entity => entity.GetType()).Distinct().ToList();
@@ -157,7 +178,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 Release(linear.CartesianPosition);
             }
 
-            foreach (var entity in doomed) _byGlobalId.Remove(entity.GlobalId);
+            foreach (var segment in doomed.OfType<IfcAlignmentSegment>()) Release(segment.DesignParameters);
+
+            foreach (var entity in doomed) Forget(entity);
             // xBIM can remove references to all products and placements in a single transaction-aware pass.
             lock (DeleteLock)
                 _ifc.Delete(doomed.Cast<IPersistEntity>().Concat(deletedPlacements).ToArray(), noTransaction: false);
@@ -166,7 +189,11 @@ namespace IfcHopper.Core.Backends.Xbim
             foreach (var (rel, attributes) in touched.Where(t => !boundaries.Contains(t.rel)))
             {
                 if (rel is IIfcRelAssociatesMaterial material && !material.RelatedObjects.Any()) DeleteMaterialRelation(material);
-                else if (IsBroken(rel, attributes)) Delete(rel);
+                else if (IsBroken(rel, attributes))
+                {
+                    if (rewritten) Forget(rel);
+                    Delete(rel);
+                }
             }
             foreach (var set in sets.Where(s => !s.DefinesOccurrence.Any() && !s.DefinesType.Any()))
             {
@@ -183,11 +210,17 @@ namespace IfcHopper.Core.Backends.Xbim
                 _remarks.Add($"{alignments.Count} alignment(s) stored in deleted spatial objects are kept, now directly under the project.");
             }
 
-            _remarks.Add($"Deleted {string.Join(", ", summary)}, with what only they used.");
+            if (!rewritten) _remarks.Add($"Deleted {string.Join(", ", summary)}, with what only they used.");
             if (keptFills.Count > 0)
                 _warnings.Add($"{keptFills.Count} element(s) filled openings of deleted elements and are kept, now filling no opening: " +
                     string.Join(", ", keptFills.Take(5).Select(e => $"{e.ExpressType.Name} '{e.Name}'")) + (keptFills.Count > 5 ? ", …" : "") +
                     ". Delete them from their spatial object too if they should go.");
+
+            void Forget(IIfcRoot entity)
+            {
+                _byGlobalId.Remove(entity.GlobalId);
+                if (rewritten) Builder.Free(entity.GlobalId);
+            }
         }
 
         /// <summary>The explicit attributes of <paramref name="rel"/> holding one of <paramref name="doomed"/>, directly or in a list.</summary>
@@ -238,6 +271,13 @@ namespace IfcHopper.Core.Backends.Xbim
         private void Delete(IPersistEntity entity)
         {
             lock (DeleteLock) _ifc.Delete(entity);
+        }
+
+        /// <summary>An alignment to delete, with its layouts, referents and child alignments. Elements nested in them are not part of it.</summary>
+        private static void CollectAlignment(IIfcObjectDefinition entity, HashSet<IIfcObjectDefinition> doomed)
+        {
+            if (entity is IIfcElement || !doomed.Add(entity)) return;
+            foreach (var child in XbimModelLoader.Children(entity).Concat(entity.IsNestedBy.SelectMany(r => r.RelatedObjects)).ToList()) CollectAlignment(child, doomed);
         }
 
         /// <summary>

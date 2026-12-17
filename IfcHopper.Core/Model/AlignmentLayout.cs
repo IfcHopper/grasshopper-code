@@ -20,6 +20,19 @@ namespace IfcHopper.Core.Model
         /// <summary>Length covered along the horizontal curve.</summary>
         public double Length => AllSegments.Sum(s => s.Length);
 
+        /// <summary>True when both have the same segments within a micrometre (or the same angle and gradient at that distance); null is a layout without segments.</summary>
+        internal static bool Same(AlignmentLayout a, AlignmentLayout b)
+        {
+            const double tolerance = 1e-6;
+            var first = a?.AllSegments ?? Array.Empty<AlignmentLayoutSegment>();
+            var second = b?.AllSegments ?? Array.Empty<AlignmentLayoutSegment>();
+            if (first.Count != second.Count) return false;
+            if (first.Count == 0) return true;
+            if (a is CantLayout cant && b is CantLayout other && Math.Abs(cant.RailHeadDistance - other.RailHeadDistance) > tolerance) return false;
+            return first.Zip(second, (s, t) => s.Type == t.Type && Math.Abs(s.StartDistance - t.StartDistance) <= tolerance && Math.Abs(s.Length - t.Length) <= tolerance &&
+                s.Values.Zip(t.Values, (u, v) => Math.Abs(u.Value - v.Value) * u.Arm(s) <= tolerance).All(same => same)).All(same => same);
+        }
+
         /// <summary>The IFC name of a segment type that can be created, ignoring case.</summary>
         private protected static string CheckType(string type, IReadOnlyList<string> creatable) =>
             creatable.FirstOrDefault(t => t.Equals(type?.Trim(), StringComparison.OrdinalIgnoreCase)) ??
@@ -60,6 +73,23 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Length along the horizontal curve.</summary>
         public double Length { get; }
+
+        /// <summary>Values besides the type and distances, to compare segments. Angles and gradients act at the length of the segment.</summary>
+        internal abstract IEnumerable<SegmentValue> Values { get; }
+
+        internal readonly struct SegmentValue
+        {
+            private readonly bool _isAngle;
+            public double Value { get; }
+
+            public SegmentValue(double value, bool isAngle = false)
+            {
+                Value = value;
+                _isAngle = isAngle;
+            }
+
+            public double Arm(AlignmentLayoutSegment segment) => _isAngle ? segment.Length : 1;
+        }
 
         private protected AlignmentLayoutSegment(string type, double startDistance, double length)
         {
@@ -123,6 +153,12 @@ namespace IfcHopper.Core.Model
     /// <summary>IfcAlignmentHorizontalSegment.</summary>
     public sealed class HorizontalSegment : AlignmentLayoutSegment
     {
+        internal override IEnumerable<SegmentValue> Values => new[]
+        {
+            new SegmentValue(StartX), new SegmentValue(StartY), new SegmentValue(Math.IEEERemainder(StartDirection, 2 * Math.PI), true),
+            new SegmentValue(StartRadius), new SegmentValue(EndRadius), new SegmentValue(GravityCenterLineHeight ?? 0),
+        };
+
         public double StartX { get; }
         public double StartY { get; }
 
@@ -221,6 +257,9 @@ namespace IfcHopper.Core.Model
     /// <summary>IfcAlignmentVerticalSegment.</summary>
     public sealed class VerticalSegment : AlignmentLayoutSegment
     {
+        /// <remarks>Without the radius, which follows from the gradients and which files give in different ways.</remarks>
+        internal override IEnumerable<SegmentValue> Values => new[] { new SegmentValue(StartHeight), new SegmentValue(StartGradient, true), new SegmentValue(EndGradient, true) };
+
         public double StartHeight { get; }
 
         /// <summary>Gradient at the start as a ratio: 0.01 rises 1 m in 100 m.</summary>
@@ -295,6 +334,8 @@ namespace IfcHopper.Core.Model
     /// <summary>IfcAlignmentCantSegment: heights of each rail above the vertical layout.</summary>
     public sealed class CantSegment : AlignmentLayoutSegment
     {
+        internal override IEnumerable<SegmentValue> Values => new[] { new SegmentValue(StartLeft), new SegmentValue(EndLeft), new SegmentValue(StartRight), new SegmentValue(EndRight) };
+
         public double StartLeft { get; }
         public double EndLeft { get; }
         public double StartRight { get; }

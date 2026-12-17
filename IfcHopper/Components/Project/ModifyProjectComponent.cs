@@ -28,7 +28,7 @@ namespace IfcHopper.Components
             pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion. Unconnected: unchanged. Connected but empty: removes georeferencing.", GH_ParamAccess.item);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);
-            pManager.AddParameter(new AlignmentParam(), "Alignments", "Al", "Alignments. Connected: replaces the list. Include the alignments of the file, and flatten the input so that all are in one list: deleting or replacing them is not supported yet and is an error on write. Unconnected: unchanged.", GH_ParamAccess.list);
+            pManager.AddParameter(new AlignmentParam(), "Alignments", "Al", "Alignments." + ChildListNote + " Include the alignments of the file that stay, and flatten the input so that all are in one list. Objects along a deleted alignment keep their position.", GH_ParamAccess.list);
             for (int i = 1; i <= 10; i++) pManager[i].Optional = true;
         }
 

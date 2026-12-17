@@ -198,7 +198,7 @@ namespace IfcHopper.Core.Backends.Xbim
             return !cant && curve is IfcSegmentedReferenceCurve reference ? reference.BaseCurve : curve;
         }
 
-        private static IEnumerable<T> Nested<T>(IfcObjectDefinition entity) => entity.IsNestedBy.SelectMany(r => r.RelatedObjects).OfType<T>();
+        internal static IEnumerable<T> Nested<T>(IfcObjectDefinition entity) => entity.IsNestedBy.SelectMany(r => r.RelatedObjects).OfType<T>();
 
         private static IEnumerable<T> Parameters<T>(IfcObjectDefinition layout) => Nested<IfcAlignmentSegment>(layout).Select(s => s.DesignParameters).OfType<T>();
 

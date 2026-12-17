@@ -108,6 +108,7 @@ namespace IfcHopper.Core.Backends.Xbim
             ApplyTypes(editedTypes);
             var usedMaterials = elements.Where(e => e.MaterialLoaded).Select(e => e.OwnMaterial).Concat(editedTypes.Where(t => t.MaterialLoaded).Select(t => t.Material));
             ApplyMaterialEdits((materials ?? Enumerable.Empty<MaterialDefinition>()).Concat(usedMaterials).Where(m => m != null && m.Edited));
+            DeleteMissingAlignments(project, entity);
             ApplyChildren(project, entity, new Scope(null, Placement.World, Placement.World, null));
             DeleteSubtrees(_deletionRoots);
             _deletionRoots.Clear();

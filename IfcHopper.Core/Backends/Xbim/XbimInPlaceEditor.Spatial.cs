@@ -35,6 +35,12 @@ namespace IfcHopper.Core.Backends.Xbim
             Scope scope;
             switch (obj)
             {
+                case Alignment _:
+                    // A new alignment that replaces one of the file is in world coordinates unless it has a placement.
+                    var target = obj.Source == null && obj.Placement == null && Moved(Placement.World, baseline.Placement) ? Placement.World : null;
+                    scope = ApplyPlacement(obj, product, baseline, parent, target);
+                    _alignmentsEdited |= !SamePlacement(scope.OldWorld, scope.NewWorld);
+                    break;
                 case Storey storey:
                     scope = ApplyStorey(storey, (IIfcBuildingStorey)entity, (Storey)baseline, parent);
                     break;
@@ -55,6 +61,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (element.OpeningsLoaded) ApplyOpenings(element, (IIfcElement)entity, scope);
                 if (element is Opening opening && opening.FillsLoaded && entity is IIfcOpeningElement ifcOpening) ApplyFills(opening, ifcOpening);
             }
+            if (obj is Alignment alignment) ApplyAlignment(alignment, (IfcAlignment)entity, (Alignment)baseline);
             ApplyChildren(obj, entity, scope);
         }
 
@@ -106,8 +113,6 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 if (item.GlobalId != null && existing.TryGetValue(item.GlobalId, out var entity))
                 {
-                    if (item is Alignment && item.Source == null)
-                        throw new NotSupportedException($"Alignment '{item.Name}' has the GlobalId of an alignment in the file ({item.GlobalId}): replacing alignments is not supported yet. Use another GlobalId to add it as a new alignment.");
                     existing.Remove(item.GlobalId);
                     applyExisting(item, entity);
                 }
@@ -119,10 +124,6 @@ namespace IfcHopper.Core.Backends.Xbim
                     if (added != null) created.Add(added);
                 }
             }
-            // Objects can be placed along an alignment without being its children, so deleting it takes more than its subtree.
-            var alignment = existing.Values.FirstOrDefault(e => e is global::Xbim.Ifc4x3.ProductExtension.IfcAlignment);
-            if (alignment != null)
-                throw new NotSupportedException($"Alignment '{alignment.Name}' cannot be deleted: editing alignments is not supported yet.");
             _deletionRoots.AddRange(existing.Values);
             if (created.Count > 0) attach(created);
         }
@@ -178,8 +179,8 @@ namespace IfcHopper.Core.Backends.Xbim
             target = target ?? (Moved(obj.Placement, baseline.Placement) ? obj.Placement : null);
             if (target == null)
             {
-                // An object on an alignment does not move with its parent, unless the alignment does.
-                var world = entity.ObjectPlacement is IfcLinearPlacement unmoved && baseline.Placement != null && !SamePlacement(parent.OldWorld, parent.NewWorld)
+                // An object on an alignment moves with the alignment, not with its parent.
+                var world = entity.ObjectPlacement is IfcLinearPlacement unmoved && baseline.Placement != null && (_alignmentsEdited || !SamePlacement(parent.OldWorld, parent.NewWorld))
                     ? Builder.WorldOf(unmoved) : Unmoved(baseline, parent);
                 return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, world, parent);
             }

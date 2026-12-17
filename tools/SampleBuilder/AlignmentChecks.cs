@@ -9,7 +9,7 @@ using static SampleBuilder.HostCheck;
 
 namespace SampleBuilder
 {
-    /// <summary>Reads the public alignment fixtures, deconstructs their alignments, layouts, referents and linear placements, and creates alignments, in metres and millimetres.</summary>
+    /// <summary>Reads the public alignment fixtures, deconstructs their alignments, layouts, referents and linear placements, and creates, modifies and deletes alignments, in metres and millimetres.</summary>
     internal static class AlignmentChecks
     {
         private const double Length = 1029.3720713;
@@ -34,6 +34,8 @@ namespace SampleBuilder
                     CheckCreated(path, scale);
                     CheckFromCurves(scale);
                     CheckAddedToFile(path, scale);
+                    CheckModified(path, scale);
+                    CheckDeleted(path, scale);
                     CheckUnusableInputs(scale);
                 }
             }
@@ -474,6 +476,156 @@ namespace SampleBuilder
                     Require(lengths.Length == 2, $"The file has {lengths.Length} alignments instead of 2.");
                     Near(lengths.Min(), 100 * scale, 1e-6 * scale, "length of the added alignment");
                     Near(lengths.Max(), Length * scale, 0.001 * scale, "length of the alignment of the file");
+                }
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        /// <summary>Places the components that give the position and geometry of a signal of the fixture, 353.1 m along the alignment and 3 m to the left.</summary>
+        private static GH_Component Signal(Canvas canvas, GH_Component read)
+        {
+            var find = (GH_Component)canvas.Ifc("Find Objects", 0, 0);
+            canvas.Wire(read, find, "Model");
+            Canvas.Set(find, "Name", "^Route Indicator_01$");
+            var signal = (GH_Component)canvas.Ifc("Deconstruct Object", 0, 0);
+            canvas.Wire(find, signal, "Object", "Elements");
+            return signal;
+        }
+
+        private static Plane PlaneOf(GH_Component component) => Goo(component, "Placement").OfType<GH_Plane>().Single().Value;
+
+        /// <summary>The centre of the geometry of an object in its own coordinate system.</summary>
+        private static Point3d LocalCentre(GH_Component component)
+        {
+            var mesh = new Mesh();
+            foreach (var goo in Goo(component, "Geometry").OfType<GH_Mesh>()) mesh.Append(goo.Value);
+            Require(mesh.Vertices.Count > 0, "The signal has no geometry.");
+            mesh.Transform(Transform.PlaneToPlane(PlaneOf(component), Plane.WorldXY));
+            return mesh.GetBoundingBox(true).Center;
+        }
+
+        private static GH_Component WriteFile(Canvas canvas, GH_Component read, GH_Component edit, string directory, string name)
+        {
+            var apply = (GH_Component)canvas.Ifc("Apply Edits", 0, 0);
+            canvas.Wire(read, apply, "Model");
+            canvas.Wire(edit, apply, "Edits");
+            var write = (GH_Component)canvas.Ifc("Write IFC", 0, 0);
+            canvas.Wire(apply, write, "Model");
+            Canvas.Set(write, "Name", name);
+            Canvas.Set(write, "Directory", directory);
+            Canvas.Set(write, "Write", true);
+            return write;
+        }
+
+        /// <summary>Gives the alignment of a file other heights and no cant. The written signal must be on the new line, with its geometry.</summary>
+        private static void CheckModified(string path, double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-modified-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Curve line;
+                Plane target;
+                Point3d centre;
+                var canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    GH_Component Place(string name) => (GH_Component)canvas.Ifc(name, 0, 0);
+                    var existing = ReadAlignment(canvas, path, out var read);
+                    var signal = Signal(canvas, read);
+                    var heights = Place("Vertical Layout");
+                    Canvas.Set(heights, "Start Height", 50 * scale);
+                    Canvas.Set(heights, "Types", "CONSTANTGRADIENT", "PARABOLICARC", "CONSTANTGRADIENT");
+                    Canvas.Set(heights, "Lengths", 300 * scale, 200 * scale, (Length - 500) * scale);
+                    Canvas.Set(heights, "Start Gradients", 0.01, 0.01, -0.02);
+                    Canvas.Set(heights, "End Gradients", 0.01, -0.02, -0.02);
+                    GH_Component Modify(string input, GH_Component from)
+                    {
+                        var component = Place("Modify Alignment");
+                        Canvas.Input(component, "Alignment").AddSource(Canvas.Input(existing, "Alignment").Sources.Single());
+                        canvas.Wire(from, component, input, "Layout");
+                        return component;
+                    }
+                    var modify = Modify("Vertical", heights);
+                    Canvas.Set(modify, "Name", "Modified");
+                    Canvas.Set(modify, "Start Station", 500 * scale);
+                    // Connected without data: no cant.
+                    var nothing = canvas.Ifc("Alignment Layout", 0, 0, parameter: true);
+                    Canvas.Input(modify, "Cant").AddSource((IGH_Param)nothing);
+                    var wrong = Modify("Horizontal", heights);
+                    var result = Place("Deconstruct Alignment");
+                    canvas.Wire(modify, result, "Alignment");
+                    var along = Place("Linear Placement");
+                    canvas.Wire(modify, along, "Alignment");
+                    Canvas.Set(along, "Distance", 353.1 * scale);
+                    Canvas.Set(along, "Lateral", 3 * scale);
+                    var position = Place("Deconstruct Linear Placement");
+                    canvas.Wire(signal, position, "Placement", "Linear Placement");
+                    canvas.Wire(position, along, "Vertical", "Vertical");
+                    canvas.Wire(position, along, "Axes", "Axes");
+                    var write = WriteFile(canvas, read, modify, directory, "modified");
+                    Solve(canvas, heights, modify, result, along, write);
+                    Require(string.Join("; ", wrong.RuntimeMessages(GH_RuntimeMessageLevel.Error)).Contains("needs a horizontal layout") && Goo(wrong, "Alignment").All(g => g == null),
+                        "A vertical layout in the Horizontal input of Modify Alignment must be an error.");
+                    Require(string.Join("; ", write.RuntimeMessages(GH_RuntimeMessageLevel.Remark)).Contains("2 object(s) placed along alignment 'Modified' moved"),
+                        "Write IFC must tell that the signals moved: " + string.Join("; ", write.RuntimeMessages(GH_RuntimeMessageLevel.Remark)));
+                    Require(Goo(result, "Cant").All(g => g == null) && Goo(result, "Referents").Length == 23, $"The modified alignment must have no cant and all its referents: {Goo(result, "Cant").Length}, {Goo(result, "Referents").Length}.");
+                    line = Goo(result, "Curve").OfType<GH_Curve>().Single().Value;
+                    target = Goo(along, "Placement").Single().CastTo(out GH_Plane plane) ? plane.Value : Plane.Unset;
+                    centre = LocalCentre(signal);
+                    Require(Math.Abs(target.OriginZ - PlaneOf(signal).OriginZ) > 1 * scale, "The heights of the modified alignment must differ from those of the file.");
+                }
+
+                canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignment = ReadAlignment(canvas, Path.Combine(directory, "modified.ifc"), out var read);
+                    var signal = Signal(canvas, read);
+                    var referent = (GH_Component)canvas.Ifc("Deconstruct Referent", 0, 0);
+                    canvas.Wire(alignment, referent, "Referent", "Referents");
+                    Solve(canvas, alignment, referent, signal);
+                    Require(Goo(alignment, "Name").Single().ToString() == "Modified", "The name of the alignment is not written.");
+                    Same(Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value, line, scale, "modified");
+                    Near(Numbers(referent, "Station").First(), 500 * scale, 1e-6 * scale, "start station");
+                    var plane = PlaneOf(signal);
+                    Require(plane.Origin.DistanceTo(target.Origin) < 1e-5 * scale && plane.ZAxis.IsParallelTo(target.ZAxis, 1e-6) == 1, $"The signal is at {plane} instead of {target}.");
+                    Require(LocalCentre(signal).DistanceTo(centre) < 1e-4 * scale, "The geometry of the signal did not move with it.");
+                }
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        /// <summary>Deletes the alignment of a file: the signals stay where they are, with a warning.</summary>
+        private static void CheckDeleted(string path, double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-deleted-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Plane expected;
+                var canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var existing = ReadAlignment(canvas, path, out var read);
+                    var project = (GH_Component)Canvas.Input(existing, "Alignment").Sources.Single().Attributes.GetTopLevel.DocObject;
+                    var signal = Signal(canvas, read);
+                    var modify = (GH_Component)canvas.Ifc("Modify Project", 0, 0);
+                    Canvas.Input(modify, "Project").AddSource(Canvas.Input(project, "Project").Sources.Single());
+                    Canvas.Input(modify, "Alignments").AddSource((IGH_Param)canvas.Ifc("Alignment", 0, 0, parameter: true));
+                    var write = WriteFile(canvas, read, modify, directory, "deleted");
+                    Solve(canvas, modify, signal);
+                    var warnings = write.RuntimeMessages(GH_RuntimeMessageLevel.Warning);
+                    Require(write.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0 && warnings.Count == 1 && warnings[0].Contains("2 object(s)"),
+                        "Deleting the alignment must give one warning about the signals: " + string.Join("; ", warnings.Concat(write.RuntimeMessages(GH_RuntimeMessageLevel.Error))));
+                    expected = PlaneOf(signal);
+                }
+
+                canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignment = ReadAlignment(canvas, Path.Combine(directory, "deleted.ifc"), out var read);
+                    var signal = Signal(canvas, read);
+                    Solve(canvas, signal);
+                    Require(Goo(alignment, "Name").Length == 0, "The alignment is still in the file.");
+                    Require(PlaneOf(signal).Origin.DistanceTo(expected.Origin) < 1e-6 * scale && Goo(signal, "Linear Placement").All(g => g == null), "The signal must stay in place without an alignment.");
                 }
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
