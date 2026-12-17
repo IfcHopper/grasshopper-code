@@ -12,8 +12,15 @@ namespace IfcHopper.Core.Model
 
         public List<T> Value => _items.Value;
 
-        /// <summary>True once the list has been accessed; unloaded lists are unchanged by definition.</summary>
-        public bool IsLoaded => _items.IsValueCreated;
+        private bool _copiedLoaded;
+
+        /// <summary>
+        /// True once the list, or the list it was copied from before that, has been accessed; unloaded lists are unchanged by definition.
+        /// </summary>
+        public bool IsLoaded => _items.IsValueCreated || _copiedLoaded;
+
+        /// <summary>True once this list itself has been accessed.</summary>
+        public bool IsAccessed => _items.IsValueCreated;
 
         public void SetLoader(Func<IEnumerable<T>> loader) => SetListLoader(() => loader().ToList());
 
@@ -25,7 +32,7 @@ namespace IfcHopper.Core.Model
         /// <summary>A list holding the same items as <paramref name="original"/>, copied (and loaded) on first access.</summary>
         public static LazyList<T> CopyOf(LazyList<T> original)
         {
-            var copy = new LazyList<T>();
+            var copy = new LazyList<T> { _copiedLoaded = original.IsLoaded };
             copy.SetLoader(() => original.Value);
             return copy;
         }
