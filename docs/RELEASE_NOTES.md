@@ -27,7 +27,8 @@ No component, input or output was added, removed, renamed or reordered, and comp
 ### Validation
 
 - Release (2026-12-17), Windows x64, SDK 10.0.401: the Release build had no warnings; all 330 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate and class-colour checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.0.26300.09401 (.NET 10). The saved-sample, input and runtime-message checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
-- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, interactive use of this build, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
+- The same day, the packaged build was also tried in the Rhino 8.38.26343.13001 window (.NET 10), driven by a script: all 17 samples opened and solved without errors, and preview, bake, undo of a deleted component, save and reopen, and two chained edits written to a file worked.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.0.0-rc.1
 
