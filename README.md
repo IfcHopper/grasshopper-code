@@ -2,7 +2,7 @@
 
 **IfcHopper** (formerly **IfcHopperShell**) is a Grasshopper 1 plugin for Rhino 8 and 9 for openBIM: it creates, reads, updates and deletes (CRUD) data directly in native IFC files, without converting them to another format.
 
-> **Status: 1.0.0-rc.1.** IfcHopper 1.0 is a release candidate in public testing. Feedback is welcome (see [Contributing](#contributing)); component inputs and outputs may still change until 1.0.
+> **Status: 1.0.0.** Definitions saved with IfcHopper 1.0 keep working in later versions, see [Compatibility after 1.0](docs/DEVELOPMENT.md#compatibility-after-10). Feedback is welcome (see [Contributing](#contributing)).
 
 ## Features
 
@@ -40,7 +40,7 @@ Targets: GH1 in Rhino 8.20+ (.NET 8 or .NET 10, depending on the host runtime) a
 
 - User documentation: https://ifchopper.github.io/grasshopper-documentation/
 - [Samples](samples/README.md): one Grasshopper definition per workflow, with the IFC files they write.
-- [Release notes](docs/RELEASE_NOTES.md): rc.1 changes and testing limits.
+- [Release notes](docs/RELEASE_NOTES.md): changes per version and testing limits.
 - [Compact parameters](docs/ADVANCED_INPUTS.md): use the bottom arrow to show advanced inputs and Deconstruct outputs.
 - [Large coordinates](docs/LARGE_COORDINATES.md): precision protection, coordinate warnings and synthetic test files.
 - [Explicit colour preview](docs/PREVIEW.md): standard shading by default; use native Custom Preview with geometry and materials for colour.
@@ -55,7 +55,7 @@ Targets: GH1 in Rhino 8.20+ (.NET 8 or .NET 10, depending on the host runtime) a
 
 ## Contributing
 
-During the beta, the best way to help is to use IfcHopper on real models and tell us what happens:
+The best way to help is to use IfcHopper on real models and tell us what happens:
 
 - **Bugs:** open an [issue](https://github.com/IfcHopper/grasshopper-code/issues) with your Rhino version, the steps to reproduce, the message on the component and, if you can share it, the IFC file or a small definition.
 - **Ideas and missing IFC features:** use [IfcHopper Discussions](https://github.com/orgs/IfcHopper/discussions), so others can join.
