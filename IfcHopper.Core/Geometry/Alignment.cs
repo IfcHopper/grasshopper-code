@@ -376,6 +376,9 @@ namespace IfcHopper.Core.Geometry
         /// <summary>The same line with the given cant.</summary>
         public AlignmentCurve WithCant(CantCurve cant) => new AlignmentCurve(_horizontal, _vertical, cant);
 
+        /// <summary>The horizontal curve only, at height 0.</summary>
+        public AlignmentCurve Plan => _vertical == null && _cant == null ? this : new AlignmentCurve(_horizontal);
+
         public bool HasCant => _cant != null;
 
         /// <summary>Length of the horizontal curve.</summary>

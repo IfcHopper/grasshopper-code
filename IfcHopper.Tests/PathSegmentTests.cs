@@ -141,6 +141,40 @@ namespace IfcHopper.Tests
             Assert.All(segments, s => Assert.True(s.EndDistance - s.StartDistance > 0.5));
         }
 
+        /// <summary>Without its gradient, vertical curve and cant, a curve is an arc again.</summary>
+        [Fact]
+        public void Plan_HasArcsForCurvesWithAGradient()
+        {
+            var path = Path(new[] { Curve(200, 300) }, new[] { Grade(0, 80, 5, 0.02), new VerticalSegment("PARABOLICARC", 80, 120, 6.6, 0.02, -0.01, null) },
+                new[] { new CantSegment("LINEARTRANSITION", 0, 200, 0, 0, 0, 0.1) });
+            Assert.All(path.Segments(0.001), s => Assert.Equal(PathSegmentKind.Spline, s.Kind));
+            var arc = Assert.Single(path.Plan.Segments(0.001));
+            Assert.Equal(PathSegmentKind.Arc, arc.Kind);
+            Assert.Equal(300, Radius(arc), 1e-4);
+            Assert.All(arc.Points, p => Assert.Equal(300, p[2], 1e-9));
+        }
+
+        /// <summary>One curve per horizontal segment, straight above or below the 3D line.</summary>
+        [Fact]
+        public void PublicAlignment_PlanFollowsTheHorizontalLayout()
+        {
+            var alignment = Assert.Single(IfcBackend.Reader.Read(TestFiles.PublicFixture("linear-placement-of-signal.ifc")).Project.Alignments);
+            var plan = alignment.Path.Plan;
+            var segments = plan.Segments(0.001);
+            Assert.Equal(alignment.Horizontal.Segments.Select(s => s.Type == "LINE" ? PathSegmentKind.Line : s.Type == "CIRCULARARC" ? PathSegmentKind.Arc : PathSegmentKind.Spline),
+                Kinds(segments));
+            AssertFollows(plan, segments, 0.001, 0.002);
+            Assert.Equal(alignment.Path.Length, plan.Length);
+            Assert.False(plan.HasCant);
+            for (var distance = 0.0; distance < plan.Length; distance += 50)
+            {
+                double[] expected = alignment.Path.PlacementAt(distance).Origin, actual = plan.PlacementAt(distance).Origin;
+                Assert.Equal(expected[0], actual[0], 1e-9);
+                Assert.Equal(expected[1], actual[1], 1e-9);
+                Assert.Equal(alignment.Placement.Origin[2], actual[2], 1e-9);
+            }
+        }
+
         [Fact]
         public void BoundariesWithinTheTolerance_AreOne()
         {

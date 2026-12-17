@@ -68,6 +68,11 @@ namespace SampleBuilder
                 Near(Numbers(alignment, "Length").Single(), Length * scale, 0.001 * scale, "alignment length");
                 var curve = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value;
                 CheckPolycurve(curve, scale);
+                var plan = Goo(alignment, "Plan Curve").OfType<GH_Curve>().Single().Value;
+                CheckPolycurve(plan, scale);
+                var arcs = Enumerable.Range(0, ((PolyCurve)plan).SegmentCount).Select(((PolyCurve)plan).SegmentCurve).OfType<ArcCurve>().ToArray();
+                Require(arcs.Length == 2 && arcs.All(a => Math.Abs(a.Radius - 1000 * scale) < 0.01 * scale), "The plan curve must have two arcs with a radius of 1000 m.");
+                Require(plan.IsPlanar(1e-6 * scale), "The plan curve must be planar.");
 
                 var types = Goo(horizontal, "Types").Select(t => t.ToString()).ToList();
                 Require(types.Count > 0 && types.Contains("CLOTHOID"), "The horizontal layout has no clothoids.");

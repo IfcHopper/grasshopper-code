@@ -19,6 +19,9 @@ namespace IfcHopper.Core.Geometry
         /// <summary>True when the line includes cant: the height of the track centre, and the tilt of the frames.</summary>
         public bool HasCant => _curve.HasCant;
 
+        /// <summary>The horizontal curve only, in the XY plane of the alignment's placement. Distances along are the same.</summary>
+        public AlignmentPath Plan => new AlignmentPath(_curve.Plan, _toMetres, _world);
+
         /// <param name="curve">Curve in the coordinate system of the alignment.</param>
         /// <param name="toMetres">Length of the curve's unit in metres.</param>
         /// <param name="world">World placement of the alignment, in metres.</param>
