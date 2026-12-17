@@ -1,12 +1,34 @@
 # Release notes
 
-## Unreleased
+## 1.0.0
+
+The first stable release of IfcHopper: create, read, edit and delete objects in IFC2X3, IFC4 and IFC4X3 files in Grasshopper. Definitions saved with 1.0 keep working in later versions, see [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10). Alignments are planned for 1.1, see the [release plan](DEVELOPMENT.md#release-plan).
+
+Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from rc.1
+
+No component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with rc.1 open with their wires and values. When upgrading from a beta, read the upgrade notes of the versions in between as well.
+
+### Fixes and changes
 
 - Files with objects placed on a grid (`IfcGridPlacement`) can be read, with a warning that these objects have no placement. Before, **Read IFC** failed.
 - Edits of property sets, classifications, attributes and child lists are no longer lost when another Modify component edits the same object after it without touching them. Before, the file was written without the first edit and without a message.
 - The IfcHopper tab in Grasshopper's toolbar shows the plugin icon when tab icons are enabled in Grasshopper's display settings. Before, the tab had no icon. [#142](https://github.com/IfcHopper/grasshopper-code/issues/142)
 - The samples ZIP stores its folder paths with forward slashes. Up to 1.0.0-rc.1 it used backslashes, which some macOS and Linux tools extract as flat file names such as `IfcHopper samples\01 First building.gh`; the files themselves are unchanged.
 - The release packages can be reproduced: building them again from the release tag gives the same SHA-256 hashes, see [Check the hashes by rebuilding](RELEASING.md#check-the-hashes-by-rebuilding). The plugin's assemblies no longer contain the path of the folder they were built in. [#141](https://github.com/IfcHopper/grasshopper-code/issues/141)
+
+### Known issues
+
+- Objects placed along a curve with transitions other than clothoids and polynomial curves (e.g. Bloss, cosine or sine), or on a grid, have no placement in the model. **Read IFC** warns about them, and a file with them cannot be moved or converted to another IFC version. Cant is ignored.
+- The net8.0 build ships System.Drawing.Common and System.Resources.Extensions 10.x; their effect on Rhino 8 for Mac is unverified. [#51](https://github.com/IfcHopper/grasshopper-code/issues/51)
+- Previews are not prepared again after undoing a preview change, and in hosts that raise no unit-change event; they are then computed on the first redraw.
+
+### Validation
+
+- Release (2026-12-17), Windows x64, SDK 10.0.401: the Release build had no warnings; all 330 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate and class-colour checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.0.26300.09401 (.NET 10). The saved-sample, input and runtime-message checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
+- The same day, the packaged build was also tried in the Rhino 8.38.26343.13001 window (.NET 10), driven by a script: all 17 samples opened and solved without errors, and preview, bake, undo of a deleted component, save and reopen, and two chained edits written to a file worked.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.0.0-rc.1
 
