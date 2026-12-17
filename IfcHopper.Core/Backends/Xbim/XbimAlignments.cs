@@ -41,6 +41,8 @@ namespace IfcHopper.Core.Backends.Xbim
                     case IfcLinearPlacement _:
                     case IIfcLocalPlacement _:
                         throw new InvalidDataException("Missing or invalid relative placement.");
+                    case IIfcGridPlacement _:
+                        throw new NotSupportedException("Grid placements are not supported.");
                     default:
                         return _placements[placement] = FromMatrix(placement.ToMatrix3D());
                 }
