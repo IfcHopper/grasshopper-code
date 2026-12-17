@@ -35,14 +35,16 @@ namespace IfcHopper.Core.Model
         /// <summary>Class-specific attributes. Numeric lengths, areas and volumes use SI units.</summary>
         /// <remarks>Loads attributes on first access for values read from a file.</remarks>
         public Dictionary<string, object> Attributes => _attributes.Value;
-        internal bool AttributesLoaded => _attributes.IsValueCreated;
+        internal bool AttributesLoaded => _attributes.IsValueCreated || _copiedAttributesLoaded;
+        private bool _copiedAttributesLoaded;
         internal void LoadAttributes(Func<Dictionary<string, object>> loader) =>
             _attributes = new Lazy<Dictionary<string, object>>(loader, LazyThreadSafetyMode.ExecutionAndPublication);
 
         /// <summary>Body meshes in metres. Occurrence meshes are in world coordinates and type meshes in type-local coordinates.</summary>
         /// <remarks>Loads and facets the body on first access for values read from a file.</remarks>
         public List<MeshGeometry> Geometry => _geometry.Value;
-        internal bool GeometryLoaded => _geometry.IsLoaded || _geometryEdited;
+        /// <remarks>Copies of geometry that was only looked at do not count: comparing geometry with the file is slow, and edits set the flag.</remarks>
+        internal bool GeometryLoaded => _geometry.IsAccessed || _geometryEdited;
 
         /// <summary>Items skipped during faceting. Access can load and facet the body.</summary>
         /// <remarks>First access loads and facets the body geometry when it has not already been evaluated.</remarks>
@@ -121,6 +123,7 @@ namespace IfcHopper.Core.Model
             base.CopyChildren();
             _geometry = LazyList<MeshGeometry>.CopyOf(_geometry);
             var attributes = _attributes;
+            _copiedAttributesLoaded = AttributesLoaded;
             _attributes = new Lazy<Dictionary<string, object>>(() => new Dictionary<string, object>(attributes.Value));
         }
     }
