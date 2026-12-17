@@ -85,6 +85,79 @@ namespace IfcHopper.Tests
             AssertClose(LinearPlacement.Place(alignment, 0).Origin, station.Placement.Origin, tolerance);
         }
 
+        /// <summary>Referents are written in the order of their distance, the start station first, with their station, offsets and properties.</summary>
+        [Theory]
+        [InlineData("m")]
+        [InlineData("mm")]
+        public void Referents_AreWrittenInOrder(string length)
+        {
+            var alignment = new Alignment("Track", Curves(), Profile(), Cant());
+            var jump = new Referent("Jump", 300.5) { IdSeed = "b" };
+            Assert.True(jump.SetType("station"));
+            var stationing = new PropertySet("Pset_Stationing");
+            stationing.Add("IncomingStation", 1300.5);
+            jump.PropertySets.Add(stationing);
+            jump.SetStation(2000);
+            var bridge = new Referent("Bridge", 100) { IdSeed = "a", Description = "East abutment" };
+            Assert.False(bridge.SetType("Abutment"));
+            alignment.AddReferents(new[] { jump, bridge });
+            alignment.AddStartStation(1000);
+            Assert.Null(jump.GlobalId);
+            Assert.Null(stationing["Station"]);
+
+            var read = Assert.Single(IfcBackend.Reader.Read(Write(alignment, length)).Project.Alignments);
+            Assert.Equal(new[] { ("Start", "STATION", null), ("Bridge", "USERDEFINED", "Abutment"), ("Jump", "STATION", null) }, read.Referents.Select(r => (r.Name, r.PredefinedType, r.ObjectType)));
+            AssertClose(new[] { 0, 100, 300.5 }, read.Referents.Select(r => r.DistanceAlong.Value).ToArray(), 1e-9);
+            Assert.Equal(new double?[] { 1000, null, 2000 }, read.Referents.Select(r => r.Station.HasValue ? Math.Round(r.Station.Value, 6) : (double?)null));
+            Assert.Equal(1300.5, (double)read.Referents[2].PropertySets.OfType<PropertySet>().Single()["IncomingStation"].Value, 1e-9);
+            Assert.Equal("East abutment", read.Referents[1].Description);
+            Assert.Equal(alignment.Referents.Skip(1).Select(r => r.GlobalId), read.Referents.Skip(1).Select(r => r.GlobalId));
+            foreach (var referent in read.Referents) AssertSame(LinearPlacement.Place(alignment, referent.DistanceAlong.Value), referent.Placement, 1e-6);
+        }
+
+        /// <summary>One referent can be used in several alignments: each gets its own with a stable id. Referents of a file keep their values.</summary>
+        [Fact]
+        public void Referents_CanBeUsedInSeveralAlignments()
+        {
+            Alignment Create(string id, params Referent[] referents)
+            {
+                var alignment = new Alignment("A", Curves()) { GlobalId = GlobalIds.FromSeed(id) };
+                alignment.AddReferents(referents);
+                return alignment;
+            }
+            var shared = new Referent("km 1", 100) { IdSeed = "x" };
+            Alignment first = Create("1", shared), second = Create("2", shared);
+            Assert.NotEqual(first.Referents[0].GlobalId, second.Referents[0].GlobalId);
+            Assert.Equal(first.Referents[0].GlobalId, Create("1", shared).Referents[0].GlobalId);
+            Assert.Equal(first.GlobalId, first.Referents[0].Placement.Linear.AlignmentId);
+            Assert.Null(shared.Placement);
+
+            var given = new Referent("km 2", 200) { GlobalId = GlobalIds.New() };
+            Assert.Equal(given.GlobalId, Create("1", given).Referents[0].GlobalId);
+
+            var source = IfcBackend.Reader.Read(Fixture).Project.Alignments[0];
+            var copy = new Alignment("Copy", source.Horizontal, source.Vertical, source.Cant);
+            copy.AddReferents(source.Referents);
+            // The file lists its end station second.
+            var sorted = source.Referents.OrderBy(r => r.DistanceAlong).ToList();
+            Assert.Equal(sorted.Select(r => (r.Name, r.Station)), copy.Referents.Select(r => (r.Name, r.Station)));
+            Assert.Empty(source.Referents.Select(r => r.GlobalId).Intersect(copy.Referents.Select(r => r.GlobalId)));
+            var read = IfcBackend.Reader.Read(Write(copy)).Project.Alignments[0];
+            for (int i = 0; i < sorted.Count; i++) AssertClose(sorted[i].Placement.Origin, read.Referents[i].Placement.Origin, 0.001);
+        }
+
+        [Fact]
+        public void UnusableReferents_AreRefused()
+        {
+            var alignment = new Alignment("A", Curves());
+            var referent = new Referent("km 1", 100) { IdSeed = "x" };
+            Assert.Contains("used twice", Assert.Throws<ArgumentException>(() => alignment.AddReferents(new[] { referent, referent })).Message);
+            Assert.Contains("no distance", Assert.Throws<ArgumentException>(() => alignment.AddReferents(new[] { new Referent("Free") })).Message);
+            Assert.Empty(alignment.Referents);
+            Assert.Throws<ArgumentException>(() => new Referent("A", double.NaN));
+            Assert.Throws<ArgumentException>(() => referent.SetStation(double.PositiveInfinity));
+        }
+
         /// <summary>The rules of IFC for nesting, closing segments, representations and transition codes.</summary>
         [Fact]
         public void File_FollowsTheStructureOfTheSpecification()

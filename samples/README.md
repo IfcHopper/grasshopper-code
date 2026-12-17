@@ -21,7 +21,7 @@ Grasshopper definitions, one per workflow. Open them in Grasshopper 1 in Rhino 8
 | 15 Find and summarise | Model Info (classes, counts, tree) and Find Objects by class, name regex (including exclusion), openings and property filters. |
 | 16 Move model near origin | Translate a synthetic survey model by X/Y while adjusting its georeference to preserve projected map positions; inspect and write the result. |
 | 17 Class colours | Native Custom Preview with stable colours by class, a partial wall override and `*` for all other classes. Writes no IFC. |
-| 18 Alignment | A railway alignment from lists (clothoids, parabola, cant, start station) with sleepers and signals placed along it, and a road alignment from Rhino curves. |
+| 18 Alignment | A railway alignment from lists (clothoids, parabola, cant, stations every 100 m) with sleepers and signals placed along it, and a road alignment from Rhino curves. |
 
 Samples that write a file write it to `ifc/` next to the definition. The Write toggle is saved off, so set it to true to write. The files in `ifc/` are the samples' own output, committed so that samples 02, 13 and 15 have a file to read. Relative paths in Read IFC, Read IFC Header and the Directory of Write IFC are taken from the folder of the saved definition.
 

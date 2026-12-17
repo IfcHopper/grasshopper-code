@@ -86,14 +86,39 @@ namespace IfcHopper.Core.Model
         /// <remarks>Set the GlobalId and placement of the alignment first: the referent is placed along it.</remarks>
         public Referent AddStartStation(double station)
         {
-            if (double.IsNaN(station) || double.IsInfinity(station)) throw new ArgumentException("The station must be a finite number.");
-            var referent = new Referent("Start") { DistanceAlong = 0, Placement = LinearPlacement.Place(this, 0) };
-            referent.SetType("STATION");
-            var set = new PropertySet(Referent.StationingSet);
-            set.Add("Station", station, "IfcLengthMeasure");
-            referent.PropertySets.Add(set);
+            var referent = new Referent("Start", 0) { Placement = LinearPlacement.Place(this, 0) };
+            referent.SetType(Referent.StationType);
+            referent.SetStation(station);
             Referents.Insert(0, referent);
             return referent;
+        }
+
+        /// <summary>
+        /// Places copies of referents along this alignment and adds them in the order of their distance: IFC takes the first referent of an
+        /// alignment as its starting station. Referents of another alignment keep their offsets and get another GlobalId.
+        /// </summary>
+        /// <remarks>Set the GlobalId and placement of the alignment first. Add the start station last, so that it comes first.</remarks>
+        /// <exception cref="ArgumentException">A referent has no distance along, or the same GlobalId as another one.</exception>
+        public void AddReferents(IEnumerable<Referent> referents)
+        {
+            var ids = new HashSet<string>(Referents.Select(r => r.GlobalId).Where(id => id != null), StringComparer.Ordinal);
+            var added = new List<Referent>();
+            foreach (var source in referents)
+            {
+                if (!source.DistanceAlong.HasValue) throw new ArgumentException($"Referent '{source.Name}' has no distance along an alignment.");
+                var referent = (Referent)source.Copy();
+                var linear = source.Placement?.Linear;
+                referent.Placement = LinearPlacement.Place(this, source.DistanceAlong.Value, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, linear?.Axes, linear?.FollowsCant ?? false);
+                var seed = source.Source != null ? source.GlobalId : source.IdSeed;
+                if (seed != null) referent.GlobalId = GlobalIds.FromSeed($"{GlobalId}/referent/{seed}");
+                if (referent.GlobalId != null && !ids.Add(referent.GlobalId))
+                    throw new ArgumentException($"Referent '{source.Name}' is used twice, or has the GlobalId of another referent ({referent.GlobalId}).");
+                added.Add(referent);
+            }
+            Referents.AddRange(added);
+            var sorted = Referents.OrderBy(r => r.DistanceAlong ?? double.PositiveInfinity).ToList();
+            Referents.Clear();
+            Referents.AddRange(sorted);
         }
 
         internal void LoadLayouts(Func<HorizontalLayout> horizontal, Func<VerticalLayout> vertical, Func<CantLayout> cant)
@@ -158,6 +183,9 @@ namespace IfcHopper.Core.Model
         /// <summary>Property set with the station value.</summary>
         internal const string StationingSet = "Pset_Stationing";
 
+        /// <summary>Predefined type of a station.</summary>
+        public const string StationType = "STATION";
+
         public override IReadOnlyList<string> PredefinedTypes => IfcBackend.Schema.GetPredefinedTypes(IfcClass);
 
         /// <summary>Distance along the horizontal curve in metres; null when the referent is not placed by distance.</summary>
@@ -171,6 +199,28 @@ namespace IfcHopper.Core.Model
         public double? Station =>
             PropertySets.OfType<PropertySet>().FirstOrDefault(s => s.Name == StationingSet)?["Station"]?.Value is double value ? value : (double?)null;
 
+        /// <summary>
+        /// Text that tells a new referent without a GlobalId from others. With the alignment it is added to
+        /// (<see cref="Alignment.AddReferents"/>) it gives a stable GlobalId, so one referent can be used in several alignments.
+        /// </summary>
+        public string IdSeed { get; set; }
+
         public Referent(string name = null) : base(name) { }
+
+        /// <summary>A new referent at a distance along an alignment in metres. <see cref="Alignment.AddReferents"/> places it.</summary>
+        public Referent(string name, double distanceAlong) : base(name)
+        {
+            if (double.IsNaN(distanceAlong) || double.IsInfinity(distanceAlong)) throw new ArgumentException("The distance must be a finite number.");
+            DistanceAlong = distanceAlong;
+        }
+
+        /// <summary>Sets the station value in metres. Other properties of Pset_Stationing are kept.</summary>
+        public void SetStation(double station)
+        {
+            if (double.IsNaN(station) || double.IsInfinity(station)) throw new ArgumentException("The station must be a finite number.");
+            var set = (PropertySet)PropertySets.OfType<PropertySet>().FirstOrDefault(s => s.Name == StationingSet)?.Copy() ?? new PropertySet(StationingSet);
+            set.Add("Station", station, "IfcLengthMeasure");
+            MergePropertySets(new[] { set });
+        }
     }
 }

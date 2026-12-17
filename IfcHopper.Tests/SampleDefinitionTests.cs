@@ -83,7 +83,8 @@ namespace IfcHopper.Tests
             Assert.All(project.Alignments, a => Assert.Empty(a.PathWarnings));
             var track = project.Alignments.Single(a => a.Name == "Track 1");
             Assert.Equal(470, track.Horizontal.Length, 6);
-            Assert.Equal(1000, Assert.Single(track.Referents).Station.Value, 6);
+            Assert.Equal(new[] { "Start", "km 1+100", "km 1+200", "km 1+300", "km 1+400" }, track.Referents.Select(r => r.Name));
+            Assert.All(track.Referents, r => Assert.Equal(1000 + r.DistanceAlong.Value, r.Station.Value, 6));
 
             var elements = TestModel.Descendants(project).OfType<Element>().ToList();
             Assert.All(elements, e => Assert.Equal(track.GlobalId, e.Placement.Linear.AlignmentId));

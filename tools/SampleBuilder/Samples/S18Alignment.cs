@@ -31,13 +31,23 @@ namespace SampleBuilder.Samples
                 ("End Cant Right", "0\n0.1\n0.1\n0\n0"));
             Canvas.Set(cant, "Rail Head Distance", 1.5);
 
-            var track = c.Ifc("Alignment", 680, Top);
+            var track = c.Ifc("Alignment", 1080, Top);
             Canvas.Set(track, "Name", "Track 1");
             Canvas.Set(track, "Type", "Railway");
             Canvas.Set(track, "Start Station", 1000.0);
             c.Wire(horizontal, track, "Horizontal");
             c.Wire(vertical, track, "Vertical");
             c.Wire(cant, track, "Cant");
+            // Stations every 100 m: one Referent component with lists.
+            const float stationY = Top + 480;
+            GH_Panel names = List(c, 600, stationY, "km 1+100\nkm 1+200\nkm 1+300\nkm 1+400"), at = List(c, 720, stationY, "100\n200\n300\n400"),
+                values = List(c, 720, stationY + 190, "1100\n1200\n1300\n1400");
+            var stations = c.Ifc("Referent", 880, stationY);
+            c.Wire(names, stations, "Name");
+            c.Wire(at, stations, "Distance");
+            c.Wire(values, stations, "Station");
+            c.Wire(stations, track, "Referents");
+            c.Group("Stations every 100 m, written with the track", Canvas.Colours.Ifc, names, at, values, stations);
             var line = c.Ifc("Deconstruct Alignment", Canvas.RightOf(track), Top);
             c.Wire(track, line, "Alignment");
             c.Group("4. Track alignment, starting at station 1000; Curve shows the line", Canvas.Colours.Ifc, track, line);

@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft.** Steps 1 to 5 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Steps 1 to 5, and the Referent component of step 6, are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -83,8 +83,8 @@ Rules:
 | Horizontal Layout | From a start plane and lists of types, lengths and radii, or from a Rhino curve of lines and arcs |
 | Vertical Layout | From lists of types, lengths, gradients and radii, or from a distance/height curve |
 | Cant Layout | From lists of types, lengths and cant values, and the rail head distance |
-| Alignment | Name, description, type, layouts, start station, property sets, classifications, GlobalId |
-| Referent | Type, name, distance along, station value |
+| Alignment | Name, description, type, layouts, start station, property sets, classifications, GlobalId, referents |
+| Referent | Name, description, type, distance along, station value, property sets, classifications, GlobalId |
 | Linear Placement | Alignment, distance along, offsets, axes, follow cant; gives a Placement for any Placement input |
 | Deconstruct Linear Placement | The same values of an existing placement |
 | Deconstruct Alignment | Layouts, curve, length, referents, child alignments |
@@ -120,7 +120,7 @@ Each step can be merged into this branch separately.
 3. (Done) Remaining spirals and cant, see [below](#transition-curves-and-cant-step-3).
 4. (Done) Linear Placement component, output and writing for alignments already in a file, see [below](#linear-placement-step-4).
 5. (Done) Layout and Alignment components, writing new alignments, Alignments input on Project and Modify Project, see [below](#writing-alignments-step-5).
-6. Modify Alignment and in-place editing, including objects placed on it. Referent component, and a Referents input at the end of Alignment.
+6. Modify Alignment and in-place editing, including objects placed on it. Done: the Referent component and the Referents input at the end of Alignment, see [below](#referents-step-6).
 7. Move Model support, documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
@@ -168,6 +168,14 @@ Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.c
 - **Tilt:** the file stores the tilt at the ends of a segment and interpolates it, while the layout interpolates the cant. For 120 mm cant the rails differ by at most 0.025 mm within a transition.
 
 Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss, cosine and sine transitions with vertical arcs, parabolas and cant, in metres and millimetres) have no schema or WHERE rule errors, and its curves agree with those of IfcHopper within 0.001 mm. Its frames pitch with the gradient, those of IfcHopper do not. This was a manual check; the tests only validate attributes, cardinalities and inverses. Not opened in a graphical viewer yet.
+
+## Referents (step 6)
+
+- **Placing:** a Referent has a distance, and gets its placement when it is connected to an alignment. It stands on the line without cant.
+- **Order:** IFC takes the first referent nested in an alignment as its starting station, so they are written in the order of their distance, with Start Station first. Alignment warns when the first station is not at the start, and when two give the station there.
+- **GlobalId:** derived from the component, the iteration and the alignment, so one referent can be used in several alignments. Referents read from a file keep their offsets and get a new id in another alignment.
+- **Jumps in the stationing:** give the new value as Station. The value before the jump is `IncomingStation`, which can be given with a Pset component for `Pset_Stationing`; Station is added to that set.
+- Referents of an alignment in a file cannot be added, changed or removed yet: that comes with Modify Alignment.
 
 ## Tests
 

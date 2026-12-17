@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 using Grasshopper.Kernel;
 using IfcHopper.Core.Model;
 using IfcHopper.Types;
@@ -19,6 +20,7 @@ namespace IfcHopper.Components
             public const int StartStation = 6;
             public const int PropertySets = 7;
             public const int GlobalId = 9;
+            public const int Referents = 10;
         }
 
         /// <summary>Difference in metres between the lengths of the layouts that is not reported.</summary>
@@ -43,6 +45,7 @@ namespace IfcHopper.Components
             pManager[pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.Description, GH_ParamAccess.list)].Optional = true;
             ComponentClassifications.RegisterInput(this, ComponentClassifications.Description);
             pManager[pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddParameter(new ReferentParam(), "Referents", "Re", "Stations and other points along the alignment, written in the order of their distance. Empty: none.", GH_ParamAccess.list)].Optional = true;
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -78,15 +81,17 @@ namespace IfcHopper.Components
             CheckExtent(vertical, horizontal, units, "The heights continue along the end gradients.");
             CheckExtent(cant, horizontal, units, "The cant keeps its end values.");
 
-            double station = 0;
-            if (DA.GetData(Input.StartStation, ref station))
+            try
             {
-                try { alignment.AddStartStation(units.ToMetres(station)); }
-                catch (ArgumentException error)
-                {
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Error, error.Message);
-                    return;
-                }
+                alignment.AddReferents(ComponentInputs.ValidItems<Referent>(DA, Input.Referents));
+                CheckReferents(alignment, horizontal, ComponentInputs.IsSupplied(Params.Input[Input.StartStation]), units);
+                double station = 0;
+                if (DA.GetData(Input.StartStation, ref station)) alignment.AddStartStation(units.ToMetres(station));
+            }
+            catch (ArgumentException error)
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, error.Message);
+                return;
             }
             DA.SetData(0, new AlignmentGoo(alignment));
         }
@@ -104,6 +109,22 @@ namespace IfcHopper.Components
             else if ((layout = goo.Value as T) == null)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"{input.Name} needs a {input.Name.ToLowerInvariant()} layout, but gets a {goo.Value.Kind.ToLowerInvariant()} one.");
             return layout != null;
+        }
+
+        private void CheckReferents(Alignment alignment, HorizontalLayout horizontal, bool hasStart, DocumentUnits units)
+        {
+            var outside = alignment.Referents.Where(r => r.DistanceAlong < -LengthTolerance || r.DistanceAlong > horizontal.Length + LengthTolerance).ToList();
+            if (outside.Count > 0)
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{string.Join(", ", outside.Take(10).Select(r => $"'{r.Name}'"))}{(outside.Count > 10 ? ", …" : "")} " +
+                    $"{(outside.Count == 1 ? "is" : "are")} beyond the ends of the alignment, which runs from 0 to {units.FromMetres(horizontal.Length):0.###}. The line continues along its end tangents.");
+
+            var first = alignment.Referents.FirstOrDefault(r => r.Station.HasValue);
+            if (first == null) return;
+            var atStart = Math.Abs(first.DistanceAlong.Value) <= LengthTolerance;
+            if (hasStart && atStart)
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Start Station and referent '{first.Name}' both give a station at the start. Use one of them.");
+            else if (!hasStart && !atStart)
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"The first station, '{first.Name}', is at {units.FromMetres(first.DistanceAlong.Value):0.###}. IFC takes the first referent as the start of the stationing: connect Start Station too.");
         }
 
         private void CheckExtent(AlignmentLayout layout, HorizontalLayout horizontal, DocumentUnits units, string consequence)

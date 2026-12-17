@@ -8,12 +8,13 @@
 - All IFC transition curves are evaluated: clothoid, cubic, Helmert, Bloss, cosine, sine and Viennese bend. Objects and sectioned solids placed along such curves were skipped or had no placement before.
 - **Changed:** objects and sectioned solids placed on a curve with cant (`IfcSegmentedReferenceCurve`) are now tilted by the cant and raised with the track centre. Before, cant was ignored.
 - Alignments can be created and written to new and existing IFC4X3 files. **Horizontal Layout** and **Vertical Layout** take lists of segment types, lengths and radii or gradients, or a Rhino curve; **Cant Layout** takes lists. **Alignment** combines them, with an optional start station. Connect it to the new last input Alignments of **Project** or **Modify Project**. Transitions can be clothoid, cubic, Bloss, cosine or sine, and come from the lists: a Rhino curve with spans other than lines and arcs (and parabolas in height) is an error.
+- **Referent** makes named points at a distance along an alignment, such as stations and landmarks, with an optional station value. Connect it to the Referents input of **Alignment**.
 - **Linear Placement** places objects at a distance along an alignment, with offsets, an orientation and the choice to follow the cant. Connect it to a Placement input: in IFC4X3 files the object stays linked to the alignment (`IfcLinearPlacement` with a Cartesian fallback, and `IfcRelPositions`). The alignment must be in the same project. In IFC4 and IFC2X3 files the object is written at a fixed position, with a warning.
 - **Deconstruct Object**, **Site**, **Facility**, **Facility Part** and **Space** have a new last output, Linear Placement, shown with the advanced parameters. **Deconstruct Linear Placement** gives its alignment, distance and offsets.
 - Objects with a linear placement can be moved with **Modify Object**. Before, writing the file failed.
 - Alignments that a file stores in a site or facility instead of directly under the project are read too, with a warning.
 - Alignments of a file stay unchanged when it is edited; changing or deleting them is not supported yet. IFC4 and IFC2X3 files have no alignments, so they are left out with a warning. The same goes for child alignments and for layouts with Helmert or Viennese bends or vertical clothoids in new files.
-- New sample **18 Alignment**: a railway alignment with sleepers and signals along it, and a road alignment from Rhino curves.
+- New sample **18 Alignment**: a railway alignment with stations, sleepers and signals along it, and a road alignment from Rhino curves.
 - The new components are in their own panel, **6 - Alignment**. Utilities is now panel 7 and Params panel 8.
 - Definitions saved with an earlier version open without "Archive is corrupt" errors when a component has gained parameters.
 

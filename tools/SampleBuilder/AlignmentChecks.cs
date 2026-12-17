@@ -289,6 +289,12 @@ namespace SampleBuilder
                     Canvas.Set(create, "Name", "Track");
                     Canvas.Set(create, "Type", "Railway");
                     Canvas.Set(create, "Start Station", -153.1 * scale);
+                    // Not in order, and given as lists: one component makes both.
+                    var stations = Place("Referent");
+                    Canvas.Set(stations, "Name", "Far", "Near");
+                    Canvas.Set(stations, "Distance", 600 * scale, 200 * scale);
+                    Canvas.Set(stations, "Station", 5000 * scale, 46.9 * scale);
+                    canvas.Wire(stations, create, "Referents");
                     var created = Place("Deconstruct Alignment");
                     canvas.Wire(create, created, "Alignment");
 
@@ -315,7 +321,7 @@ namespace SampleBuilder
                     Canvas.Set(write, "Directory", directory);
                     Canvas.Set(write, "Schema", "IFC4X3");
                     Canvas.Set(write, "Write", true);
-                    Solve(canvas, horizontal, vertical, cant, create, created, place, signal, project, write);
+                    Solve(canvas, horizontal, vertical, cant, stations, create, created, place, signal, project, write);
 
                     expected = Goo(source, "Curve").OfType<GH_Curve>().Single().Value;
                     Same(Goo(created, "Curve").OfType<GH_Curve>().Single().Value, expected, scale, "created");
@@ -340,8 +346,13 @@ namespace SampleBuilder
 
                     Same(Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value, expected, scale, "written");
                     Require(Goo(alignment, "Type").Single().ToString() == "Railway", "The written alignment has another type.");
-                    Near(Numbers(referent, "Station").Single(), -153.1 * scale, 1e-6 * scale, "written start station");
-                    Near(Numbers(referent, "Distance").Single(), 0, 1e-9 * scale, "distance of the start station");
+                    double[] written = Numbers(referent, "Station"), distances = Numbers(referent, "Distance");
+                    Require(string.Join("|", Goo(referent, "Name").Select(n => n.ToString())) == "Start|Near|Far", "The written referents are not in the order of their distance.");
+                    for (int i = 0; i < 3; i++)
+                    {
+                        Near(written[i], new[] { -153.1, 46.9, 5000 }[i] * scale, 1e-6 * scale, $"written station {i}");
+                        Near(distances[i], new[] { 0.0, 200, 600 }[i] * scale, 1e-6 * scale, $"distance of station {i}");
+                    }
                     Near(Numbers(linear, "Distance").Single(), 453.1 * scale, 1e-6 * scale, "distance of the signal in the new file");
                     var position = Goo(signal, "Placement").OfType<GH_Plane>().Single().Value.Origin;
                     Require(position.DistanceTo(origin) < 1e-6 * scale, $"The signal in the new file is at {position} instead of {origin}.");
@@ -503,6 +514,11 @@ namespace SampleBuilder
                     (Alignment(height, null, null), "needs a horizontal layout"),
                     (Alignment(line, "Cant", cant), "vertical"),
                 };
+                // Warnings: a station list that does not begin at the start, and a point beyond the end.
+                var late = (GH_Component)canvas.Ifc("Referent", 0, 0);
+                Canvas.Set(late, "Distance", 150 * scale);
+                Canvas.Set(late, "Station", 1150 * scale);
+                var warned = Alignment(line, "Referents", late);
                 var tooShort = Alignment(line, "Vertical", height);
                 canvas.Document.Enabled = true;
                 canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
@@ -512,6 +528,8 @@ namespace SampleBuilder
                     Require(messages.Contains(text), $"{component.Name} must give an error with '{text}', but gives '{messages}'.");
                     Require(Goo(component, component.Params.Output[0].Name).All(g => g == null), component.Name + " must give no output after an error.");
                 }
+                var warnings = string.Join("; ", warned.RuntimeMessages(GH_RuntimeMessageLevel.Warning));
+                Require(warnings.Contains("beyond the ends") && warnings.Contains("connect Start Station") && Goo(warned, "Alignment").Length == 1, $"Wrong warnings about referents: '{warnings}'.");
                 Require(tooShort.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Count == 1 && Goo(tooShort, "Alignment").Length == 1, "A vertical layout that is too short must give one warning.");
             }
         }
