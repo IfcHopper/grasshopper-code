@@ -119,6 +119,41 @@ namespace IfcHopper.Tests
             File.WriteAllText(path, text.Insert(end, entities + "\n"));
         }
 
+        /// <summary>xBIM throws NotImplementedException for grid placements, which made the whole file unreadable.</summary>
+        [Theory]
+        [InlineData(IfcSchema.Ifc2x3)]
+        [InlineData(IfcSchema.Ifc4)]
+        [InlineData(IfcSchema.Ifc4x3)]
+        public void GridPlacement_IsReportedAndTheRestIsRead(IfcSchema schema)
+        {
+            var path = TestFiles.NewPath();
+            var model = IfcHopperModel.CreateDefault();
+            foreach (var name in new[] { "Grid wall", "Other wall" })
+                TestModel.FirstStorey(model).Elements.Add(new Element(name, "IfcWall") { Placement = Placement.Translation(1, 2, 3) });
+            IfcBackend.Writer.Write(model, path, schema);
+            int placement;
+            using (var source = MemoryModel.OpenRead(path))
+                placement = source.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcWall>().Single(w => w.Name == "Grid wall").ObjectPlacement.EntityLabel;
+            var line = File.ReadAllLines(path).Single(l => l.StartsWith("#" + placement + "="));
+            File.WriteAllText(path, File.ReadAllText(path).Replace(line, "#" + placement + "=IFCGRIDPLACEMENT(" + (schema == IfcSchema.Ifc4x3 ? "$," : "") + "#900009,$);"));
+            Insert(path, "#900001=IFCCARTESIANPOINT((0.,0.));\n#900002=IFCCARTESIANPOINT((5.,0.));\n#900003=IFCCARTESIANPOINT((0.,5.));\n" +
+                "#900004=IFCPOLYLINE((#900001,#900002));\n#900005=IFCPOLYLINE((#900001,#900003));\n" +
+                "#900006=IFCGRIDAXIS('A',#900004,.T.);\n#900007=IFCGRIDAXIS('1',#900005,.T.);\n" +
+                "#900009=IFCVIRTUALGRIDINTERSECTION((#900006,#900007),(0.,0.));");
+
+            var read = IfcBackend.Reader.Read(path);
+            var warning = Assert.Single(read.ReadWarnings);
+            Assert.Contains("IfcWall 'Grid wall'", warning);
+            Assert.Contains("Grid placements are not supported", warning);
+            Assert.Equal(new[] { 1.0, 2, 3 }, TestModel.FirstStorey(read).Elements.Single(e => e.Name == "Other wall").Placement.Origin);
+
+            // Saving to the source format keeps the placement.
+            var written = TestFiles.NewPath();
+            IfcBackend.Writer.Write(read, written);
+            using (var ifc = MemoryModel.OpenRead(written))
+                Assert.IsAssignableFrom<Xbim.Ifc4.Interfaces.IIfcGridPlacement>(ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcWall>().Single(w => w.Name == "Grid wall").ObjectPlacement);
+        }
+
         [Fact]
         public void UnresolvablePlacement_IsReportedAndBlocksSchemaRebuild()
         {
