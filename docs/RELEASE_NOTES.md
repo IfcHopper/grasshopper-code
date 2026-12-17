@@ -13,6 +13,7 @@
 - **Linear Placement** places objects at a distance along an alignment, with offsets, an orientation and the choice to follow the cant. Connect it to a Placement input: in IFC4X3 files the object stays linked to the alignment (`IfcLinearPlacement` with a Cartesian fallback, and `IfcRelPositions`). The alignment must be in the same project. In IFC4 and IFC2X3 files the object is written at a fixed position, with a warning.
 - **Deconstruct Object**, **Site**, **Facility**, **Facility Part** and **Space** have a new last output, Linear Placement, shown with the advanced parameters. **Deconstruct Linear Placement** gives its alignment, distance and offsets.
 - Objects with a linear placement can be moved with **Modify Object**. Before, writing the file failed.
+- **Move Model** moves models with alignments: objects placed along an alignment stay linked to it. Before, files with objects placed along an alignment were refused.
 - Alignments that a file stores in a site or facility instead of directly under the project are read too, with a warning.
 - IFC4 and IFC2X3 files have no alignments, so they are left out with a warning. The same goes for child alignments and for layouts with Helmert or Viennese bends or vertical clothoids in new files.
 - New sample **18 Alignment**: a railway alignment with stations, sleepers and signals along it, and a road alignment from Rhino curves.

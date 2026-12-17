@@ -36,6 +36,7 @@ namespace SampleBuilder
                     CheckAddedToFile(path, scale);
                     CheckModified(path, scale);
                     CheckDeleted(path, scale);
+                    CheckMoved(path, scale);
                     CheckUnusableInputs(scale);
                 }
             }
@@ -631,6 +632,67 @@ namespace SampleBuilder
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
 
+        /// <summary>Moves a file with Move Model: its line and a signal move once, stay linked, and are written like that.</summary>
+        private static void CheckMoved(string path, double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-moved-" + Guid.NewGuid().ToString("N"));
+            var offset = new Vector3d(-1500 * scale, 700 * scale, 0);
+            try
+            {
+                Curve line;
+                Plane plane;
+                Point3d centre;
+                void Compare(GH_Component alignment, GH_Component signal, string what)
+                {
+                    Same(Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value, line, scale, what);
+                    var actual = PlaneOf(signal);
+                    Require(actual.Origin.DistanceTo(plane.Origin) < 1e-5 * scale && actual.ZAxis.IsParallelTo(plane.ZAxis, 1e-6) == 1, $"The {what} signal is at {actual} instead of {plane}.");
+                    Require(LocalCentre(signal).DistanceTo(centre) < 1e-4 * scale, $"The geometry of the {what} signal did not move with it.");
+                    Require(Goo(signal, "Linear Placement").Count(g => g != null) == 1, $"The {what} signal is no longer placed along the alignment.");
+                }
+                var canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignment = ReadAlignment(canvas, path, out var read);
+                    var signal = Signal(canvas, read);
+                    var move = (GH_Component)canvas.Ifc("Move Model", 0, 0);
+                    canvas.Wire(read, move, "Model");
+                    Canvas.Set(move, "X", offset.X);
+                    Canvas.Set(move, "Y", offset.Y);
+                    var movedAlignment = Deconstruct(canvas, move);
+                    var movedSignal = Signal(canvas, move);
+                    // Placing on the alignment of the moved signal again gives its position.
+                    var position = (GH_Component)canvas.Ifc("Deconstruct Linear Placement", 0, 0);
+                    canvas.Wire(movedSignal, position, "Placement", "Linear Placement");
+                    var along = (GH_Component)canvas.Ifc("Linear Placement", 0, 0);
+                    foreach (var name in new[] { "Alignment", "Distance", "Lateral", "Vertical", "Axes" }) canvas.Wire(position, along, name, name);
+                    var write = (GH_Component)canvas.Ifc("Write IFC", 0, 0);
+                    canvas.Wire(move, write, "Model");
+                    Canvas.Set(write, "Name", "moved");
+                    Canvas.Set(write, "Directory", directory);
+                    Canvas.Set(write, "Write", true);
+                    Solve(canvas, alignment, signal, move, movedAlignment, movedSignal, position, along, write);
+                    line = Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value.DuplicateCurve();
+                    line.Translate(offset);
+                    plane = PlaneOf(signal);
+                    plane.Translate(offset);
+                    centre = LocalCentre(signal);
+                    Compare(movedAlignment, movedSignal, "moved");
+                    Require(Goo(along, "Placement").Single().CastTo(out GH_Plane again) && again.Value.Origin.DistanceTo(plane.Origin) < 1e-5 * scale, "The moved signal is not linked to the moved alignment.");
+                }
+
+                canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignment = ReadAlignment(canvas, Path.Combine(directory, "moved.ifc"), out var read);
+                    var signal = Signal(canvas, read);
+                    Solve(canvas, alignment, signal);
+                    Compare(alignment, signal, "moved and written");
+                }
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
         /// <summary>Inputs that cannot give a layout or an alignment are errors that name the problem.</summary>
         private static void CheckUnusableInputs(double scale)
         {
@@ -691,8 +753,14 @@ namespace SampleBuilder
         {
             read = (GH_Component)canvas.Ifc("Read IFC", 0, 0);
             Canvas.Set(read, "Path", path);
+            return Deconstruct(canvas, read);
+        }
+
+        /// <summary>Places the components that deconstruct the alignment of a model.</summary>
+        private static GH_Component Deconstruct(Canvas canvas, GH_Component source)
+        {
             var model = (GH_Component)canvas.Ifc("Deconstruct Model", 0, 0);
-            canvas.Wire(read, model, "Model");
+            canvas.Wire(source, model, "Model");
             var project = (GH_Component)canvas.Ifc("Deconstruct Project", 0, 0);
             canvas.Wire(model, project, "Project", "Project");
             var alignment = (GH_Component)canvas.Ifc("Deconstruct Alignment", 0, 0);

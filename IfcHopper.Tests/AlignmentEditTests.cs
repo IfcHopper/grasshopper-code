@@ -24,9 +24,9 @@ namespace IfcHopper.Tests
     {
         private static readonly string Fixture = TestFiles.PublicFixture("linear-placement-of-signal.ifc");
 
-        private static HorizontalLayout OtherCurves() => HorizontalLayout.Create(5, -3, 0.1, new[] { ("LINE", 40.0, 0.0, 0.0), ("CLOTHOID", 50, 0, -250), ("CIRCULARARC", 400, -250, -250) });
+        internal static HorizontalLayout OtherCurves() => HorizontalLayout.Create(5, -3, 0.1, new[] { ("LINE", 40.0, 0.0, 0.0), ("CLOTHOID", 50, 0, -250), ("CIRCULARARC", 400, -250, -250) });
 
-        private static VerticalLayout OtherProfile() => VerticalLayout.Create(0, 100, new[] { ("CONSTANTGRADIENT", 60.0, -0.01, -0.01), ("CIRCULARARC", 90, -0.01, 0.02), ("CONSTANTGRADIENT", 300, 0.02, 0.02) });
+        internal static VerticalLayout OtherProfile() => VerticalLayout.Create(0, 100, new[] { ("CONSTANTGRADIENT", 60.0, -0.01, -0.01), ("CIRCULARARC", 90, -0.01, 0.02), ("CONSTANTGRADIENT", 300, 0.02, 0.02) });
 
         private static CantLayout OtherCant() => CantLayout.Create(0, 1.435, new[] { ("CONSTANTCANT", 40.0, 0.0, 0.0, 0.0, 0.0), ("LINEARTRANSITION", 50, 0, 0.08, 0, 0), ("CONSTANTCANT", 400, 0.08, 0.08, 0, 0) });
 
@@ -85,7 +85,7 @@ namespace IfcHopper.Tests
             }
         }
 
-        private static Alignment NewAlignment(string layouts, string id = null)
+        internal static Alignment NewAlignment(string layouts, string id = null)
         {
             var alignment = new Alignment("Track", layouts.Contains("H") ? Curves() : OtherCurves(), layouts.Contains("V") ? Profile() : layouts.Contains("v") ? OtherProfile() : null,
                 layouts.Contains("C") ? Cant() : layouts.Contains("c") ? OtherCant() : null);
@@ -99,7 +99,7 @@ namespace IfcHopper.Tests
         /// A site with a post upright at 50 m that has a part, a plate following the cant at 160 m, a lamp on the post placed along the alignment
         /// itself, and a fixed bench. All but the bench are placed along the alignment.
         /// </summary>
-        private static string WriteObjects(Alignment alignment, string length, bool followsCant = true)
+        internal static string WriteObjects(Alignment alignment, string length, bool followsCant = true)
         {
             var project = NewProject(length);
             var site = new Site("Site") { Placement = Placement.Translation(10, 20, 30) };
@@ -124,7 +124,7 @@ namespace IfcHopper.Tests
         }
 
         /// <summary>The objects are where they would be when placed along the alignment, with their geometry.</summary>
-        private static void AssertObjects(Alignment expected, Project read, bool followsCant = true)
+        internal static void AssertObjects(Alignment expected, Project read, bool followsCant = true)
         {
             var elements = TestModel.Descendants(read).OfType<Element>().ToDictionary(e => e.Name);
             var post = LinearPlacement.Place(expected, 50, 2, 0.5);
@@ -143,14 +143,14 @@ namespace IfcHopper.Tests
             AssertClose(expected.PointToWorld(new[] { 0, 0, 2.0 }), Assert.Single(element.Geometry).Vertices[3], 2e-4);
         }
 
-        private static void AssertValid(MemoryModel ifc)
+        internal static void AssertValid(MemoryModel ifc)
         {
             var results = new Validator { ValidateLevel = ValidationFlags.All, CreateEntityHierarchy = true }.Validate(ifc).ToList();
             Assert.True(results.Count == 0, string.Join(Environment.NewLine, results.Select(r => r.Report()).Take(20)));
         }
 
         /// <summary>The Cartesian fallback of every linear placement is that of the curve.</summary>
-        private static void AssertCartesianPositions(MemoryModel ifc)
+        internal static void AssertCartesianPositions(MemoryModel ifc)
         {
             var curves = new Core.Backends.Xbim.XbimAlignments();
             var scale = ifc.ModelFactors.OneMetre;
@@ -164,7 +164,7 @@ namespace IfcHopper.Tests
             }
         }
 
-        private static Dictionary<string, int> Counts(MemoryModel ifc) =>
+        internal static Dictionary<string, int> Counts(MemoryModel ifc) =>
             ifc.Instances.GroupBy(e => e.ExpressType.Name).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count());
 
         private static (Project Project, string Path) ReadCopy(string path) => ((Project)IfcBackend.Reader.Read(path).Project.Copy(), path);
@@ -459,7 +459,7 @@ namespace IfcHopper.Tests
         }
 
         /// <summary>Two profiles on one horizontal layout: the child alignment has only a vertical layout, and its curve is based on that of the parent.</summary>
-        private static string WriteChildAlignment()
+        internal static string WriteChildAlignment()
         {
             var parent = NewAlignment("HV");
             var child = new Alignment("Child", Curves(), OtherProfile());

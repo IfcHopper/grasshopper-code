@@ -73,6 +73,9 @@ namespace IfcHopper.Core.Model
             return (linear.Axes == null ? frame : frame.Compose(new Placement(new double[3], axes.XAxis, axes.ZAxis))).WithLinear(linear);
         }
 
+        /// <summary>The same position along another object of the alignment, e.g. a moved copy.</summary>
+        internal LinearPlacement On(Func<Alignment> alignment) => new LinearPlacement(AlignmentId, alignment, DistanceAlong, OffsetLateral, OffsetVertical, Axes, FollowsCant);
+
         /// <summary>True when both give the same position along the same alignment, within a micrometre.</summary>
         internal bool Matches(LinearPlacement other) =>
             other != null && AlignmentId == other.AlignmentId && FollowsCant == other.FollowsCant &&

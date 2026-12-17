@@ -27,6 +27,56 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>True once the line of an alignment was changed or moved: objects placed along one can then have another position than when read.</summary>
         private bool _alignmentsEdited;
 
+        /// <summary>True once layouts were changed: objects that follow then have another position than in the edited model.</summary>
+        private bool _layoutsEdited;
+
+        /// <summary>
+        /// True when a linear placement that keeps its distance and offsets needs no change, because it already gives the wanted position or is
+        /// relative to the alignment, which was edited before.
+        /// </summary>
+        private bool Follows(IfcLinearPlacement placement, Placement wanted, out Placement world)
+        {
+            world = null;
+            if (Position(placement) == null) return false;
+            world = Builder.WorldOf(placement);
+            if (SamePlacement(world, wanted)) return true;
+            return _layoutsEdited && placement.PlacementRelTo != null && _byGlobalId.TryGetValue(wanted.Linear.AlignmentId, out var alignment) &&
+                (alignment as IfcAlignment)?.ObjectPlacement?.EntityLabel == placement.PlacementRelTo.EntityLabel;
+        }
+
+        private static IEnumerable<IfcProduct> Parts(IfcAlignment alignment) =>
+            alignment.IsNestedBy.SelectMany(r => r.RelatedObjects).Where(IsLayout)
+                .SelectMany(layout => new[] { layout }.Concat(XbimAlignmentReader.Nested<IfcAlignmentSegment>(layout))).OfType<IfcProduct>();
+
+        /// <summary>World placements of the layouts and segments of an alignment, by label. They need not refer to the placement of the alignment.</summary>
+        private Dictionary<int, Placement> PartPlacements(IfcAlignment alignment)
+        {
+            var byPlacement = new Dictionary<int, Placement>();
+            var result = new Dictionary<int, Placement>();
+            foreach (var part in Parts(alignment))
+            {
+                var key = part.ObjectPlacement?.EntityLabel ?? 0;
+                if (!byPlacement.TryGetValue(key, out var world)) byPlacement[key] = world = part.ObjectPlacement == null ? Placement.World : Builder.WorldOf(part.ObjectPlacement);
+                result[part.EntityLabel] = world;
+            }
+            return result;
+        }
+
+        /// <summary>Moves the layouts and segments of a moved alignment that did not follow it.</summary>
+        private void MoveParts(IfcAlignment alignment, Dictionary<int, Placement> before, Scope scope)
+        {
+            var now = PartPlacements(alignment);
+            foreach (var part in Parts(alignment).ToList())
+            {
+                if (part.ObjectPlacement == null && part.Representation == null) continue;
+                var relative = before[part.EntityLabel].RelativeTo(scope.OldWorld);
+                if (SamePlacement(now[part.EntityLabel], scope.NewWorld.Compose(relative))) continue;
+                var placement = relative.IsWorld ? alignment.ObjectPlacement : (IfcObjectPlacement)Builder.NewPlacement(scope.Frame, scope.NewWorld.Compose(relative));
+                if (part.ObjectPlacement == null) part.ObjectPlacement = placement;
+                else ReplacePlacement(part, placement);
+            }
+        }
+
         private void ApplyAlignment(Alignment alignment, IfcAlignment entity, Alignment baseline)
         {
             // Read before the curves change: an alignment without a source is compared with this file.
@@ -143,7 +193,7 @@ namespace IfcHopper.Core.Backends.Xbim
             IfcCurve result = upright;
             if (segmented != null) result = segmented;
             ApplyRepresentation(entity, result, plan);
-            _alignmentsEdited = true;
+            _alignmentsEdited = _layoutsEdited = true;
             Builder.CurvesChanged();
             if (AlignmentEvaluation.OfLayouts(alignment.Horizontal, alignment.Vertical, alignment.Cant, Placement.World).Path != null) Builder.CheckCurve(entity, alignment, result);
             UpdatePositions(alignment, before, edited);
@@ -356,8 +406,12 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (referent.PropertySetsLoaded) ApplyPropertySets(referent, current, old);
                 if (referent.ClassificationsLoaded) ApplyClassifications(referent, current, old);
                 var linear = referent.Placement?.Linear;
-                if (linear == null ? referent.DistanceAlong == old.DistanceAlong : linear.Matches(old.Placement?.Linear)) continue;
-                moved = true;
+                if (linear == null ? referent.DistanceAlong == old.DistanceAlong : linear.Matches(old.Placement?.Linear))
+                {
+                    // It usually followed the alignment.
+                    if (!Moved(referent.Placement, old.Placement) || SamePlacement(Builder.WorldOf(current.ObjectPlacement), referent.Placement)) continue;
+                }
+                else moved = true;
                 var placement = Builder.NewReferentPlacement(entity, referent);
                 if (current.ObjectPlacement == null) current.ObjectPlacement = placement;
                 else ReplacePlacement(current, placement);

@@ -56,9 +56,11 @@ namespace IfcHopper.Core.Model
             {
                 // The placement can change after the line was evaluated, also in a copy.
                 var world = Placement ?? Placement.World;
-                if (_evaluate != null && world != _evaluatedIn)
+                if ((_evaluate != null || _evaluatedIn != null) && world != _evaluatedIn)
                 {
-                    var result = _evaluate(world);
+                    // The line of the file moves with the placement; its warnings stay the same.
+                    var read = _evaluation;
+                    var result = _evaluate != null ? _evaluate(world) : new AlignmentEvaluation(read.Value.Path?.In(world), read.Value.Warnings);
                     _evaluation = new Lazy<AlignmentEvaluation>(() => result);
                     _evaluatedIn = world;
                 }
@@ -189,7 +191,12 @@ namespace IfcHopper.Core.Model
             _cant = new Lazy<CantLayout>(cant);
         }
 
-        internal void LoadPath(Func<AlignmentEvaluation> loader) => _evaluation = new Lazy<AlignmentEvaluation>(loader);
+        /// <remarks>Set the placement first: the loader evaluates the line in it.</remarks>
+        internal void LoadPath(Func<AlignmentEvaluation> loader)
+        {
+            _evaluation = new Lazy<AlignmentEvaluation>(loader);
+            _evaluatedIn = Placement ?? Placement.World;
+        }
 
         internal void LoadReferents(Func<IEnumerable<Referent>> loader) => _referents.SetLoader(loader);
 

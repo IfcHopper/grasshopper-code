@@ -22,6 +22,9 @@ namespace IfcHopper.Core.Geometry
         /// <summary>The horizontal curve only, in the XY plane of the alignment's placement. Distances along are the same.</summary>
         public AlignmentPath Plan => new AlignmentPath(_curve.Plan, _toMetres, _world);
 
+        /// <summary>The same line for another world placement of the alignment.</summary>
+        internal AlignmentPath In(Placement world) => new AlignmentPath(_curve, _toMetres, world);
+
         /// <param name="curve">Curve in the coordinate system of the alignment.</param>
         /// <param name="toMetres">Length of the curve's unit in metres.</param>
         /// <param name="world">World placement of the alignment, in metres.</param>

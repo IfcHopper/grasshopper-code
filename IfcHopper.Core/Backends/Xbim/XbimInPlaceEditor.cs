@@ -140,15 +140,19 @@ namespace IfcHopper.Core.Backends.Xbim
             public Placement OldWorld { get; }
             public Placement NewWorld { get; }
 
+            /// <summary>World placement in the edited model. The new one differs from it when the object follows an alignment that was edited too.</summary>
+            public Placement Wanted { get; }
+
             /// <summary>World placement of the enclosing building after the edits; null outside buildings.</summary>
             public Placement ElevationBase { get; }
 
-            public Scope(IIfcProduct entity, Placement oldWorld, Placement newWorld, Placement elevationBase)
+            public Scope(IIfcProduct entity, Placement oldWorld, Placement newWorld, Placement elevationBase, Placement wanted = null)
             {
                 _entity = entity;
                 OldWorld = oldWorld;
                 NewWorld = newWorld;
                 ElevationBase = elevationBase;
+                Wanted = wanted ?? newWorld;
             }
 
             /// <summary>Frame for new children (IFC4X3 files only).</summary>

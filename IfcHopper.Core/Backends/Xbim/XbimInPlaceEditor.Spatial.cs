@@ -38,8 +38,11 @@ namespace IfcHopper.Core.Backends.Xbim
                 case Alignment _:
                     // A new alignment that replaces one of the file is in world coordinates unless it has a placement.
                     var target = obj.Source == null && obj.Placement == null && Moved(Placement.World, baseline.Placement) ? Placement.World : null;
+                    var parts = PartPlacements((IfcAlignment)entity);
                     scope = ApplyPlacement(obj, product, baseline, parent, target);
-                    _alignmentsEdited |= !SamePlacement(scope.OldWorld, scope.NewWorld);
+                    if (SamePlacement(scope.OldWorld, scope.NewWorld)) break;
+                    _alignmentsEdited = true;
+                    MoveParts((IfcAlignment)entity, parts, scope);
                     break;
                 case Storey storey:
                     scope = ApplyStorey(storey, (IIfcBuildingStorey)entity, (Storey)baseline, parent);
@@ -186,6 +189,24 @@ namespace IfcHopper.Core.Backends.Xbim
             }
 
             var linear = entity.ObjectPlacement as IfcLinearPlacement;
+            if (linear != null && baseline.Placement != null && target.Linear?.Matches(baseline.Placement.Linear) == true && Follows(linear, target, out var followed))
+                return ChildScope(obj, entity, baseline.Placement, followed, parent, target);
+            // Moved together with a parent that follows an edited alignment, e.g. by Move Model: it keeps its place in the parent.
+            if (target.Linear == null && baseline.Placement != null && !SamePlacement(parent.Wanted, parent.NewWorld))
+            {
+                var relative = baseline.Placement.RelativeTo(parent.OldWorld);
+                if (SamePlacement(target.RelativeTo(parent.Wanted), relative)) target = parent.NewWorld.Compose(relative);
+            }
+            if (obj is Alignment)
+            {
+                if (entity.ObjectPlacement == null)
+                {
+                    entity.ObjectPlacement = Builder.NewPlacement(parent.Frame, target);
+                    return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+                }
+                // A child alignment usually moved with its parent already.
+                if (SamePlacement(Builder.WorldOf(entity.ObjectPlacement), target)) return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+            }
             if (!(entity.ObjectPlacement is IIfcLocalPlacement) && (linear == null || baseline.Placement == null))
                 throw new NotSupportedException($"'{obj.Name}' has no local placement or readable linear placement and cannot be moved in place.");
             if (linear != null || target.Linear != null)
@@ -239,8 +260,8 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Scope of an object's children; buildings start a new base for storey elevations.</summary>
-        private static Scope ChildScope(ModelObject obj, IIfcProduct entity, Placement oldWorld, Placement newWorld, Scope parent) =>
-            new Scope(entity, oldWorld, newWorld, obj is Facility facility && facility.Type == FacilityType.Building ? newWorld : parent.ElevationBase);
+        private static Scope ChildScope(ModelObject obj, IIfcProduct entity, Placement oldWorld, Placement newWorld, Scope parent, Placement wanted = null) =>
+            new Scope(entity, oldWorld, newWorld, obj is Facility facility && facility.Type == FacilityType.Building ? newWorld : parent.ElevationBase, wanted);
 
         private static Placement Unmoved(ModelObject baseline, Scope parent) =>
             baseline.Placement == null ? parent.NewWorld : parent.NewWorld.Compose(baseline.Placement.RelativeTo(parent.OldWorld));

@@ -1,6 +1,6 @@
 # Alignment and linear referencing (1.1 design draft)
 
-Status: **draft.** Steps 1 to 6 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Steps 1 to 6 and Move Model are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked against the [specification source](https://github.com/buildingSMART/IFC4.3.x-development/tree/master/docs) on 2026-12-16; recheck them against the formal release before implementing. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -122,7 +122,7 @@ Each step can be merged into this branch separately.
 4. (Done) Linear Placement component, output and writing for alignments already in a file, see [below](#linear-placement-step-4).
 5. (Done) Layout and Alignment components, writing new alignments, Alignments input on Project and Modify Project, see [below](#writing-alignments-step-5).
 6. (Done) Referent component, and Modify Alignment with in-place editing, including the objects placed on it, see [referents](#referents-step-6) and [editing](#editing-alignments-step-6).
-7. Move Model support, documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
+7. Move Model support (done, see [below](#moving-models-step-7)), documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
 
@@ -134,7 +134,6 @@ Steps 1 and 2 can ship in an early beta: they are useful on their own and do not
 - The sign of the radius of a vertical arc is ignored: some files leave it out on crests, so the gradients give the direction.
 - Alignments that are not aggregated to the project or to another alignment (contained in or aggregated to a spatial element, or without a parent) are read as alignments of the project, with a warning. IFC 4.3 does not allow this, but older files do it, including the buildingSMART rail test set. Editing keeps their relationships as they are. When the spatial element is deleted, the alignment is kept and aggregated to the project.
 - The station comes from `Pset_Stationing`. The restart distance of a referent is not available: xBIM Essentials 6.1.605 has no such attribute on `IfcReferent`.
-- Move Model refuses models that contain alignments.
 - SampleBuilder checks the components with `--check-alignments`.
 
 ## Transition curves and cant (step 3)
@@ -168,7 +167,7 @@ Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.c
 - **Cant transitions:** only the ratio of the parent curve's curvatures has a meaning in IfcHopper, and the specification does not define its scale. The writer makes the height equal to curvature × length², as IfcOpenShell reads it.
 - **Tilt:** the file stores the tilt at the ends of a segment and interpolates it, while the layout interpolates the cant. For 120 mm cant the rails differ by at most 0.025 mm within a transition.
 
-Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss, cosine and sine transitions with vertical arcs, parabolas and cant, in metres and millimetres) have no schema or WHERE rule errors, and its curves agree with those of IfcHopper within 0.001 mm. Its frames pitch with the gradient, those of IfcHopper do not. This was a manual check; the tests only validate attributes, cardinalities and inverses. Not opened in a graphical viewer yet.
+Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss, cosine and sine transitions with vertical arcs, parabolas and cant, in metres and millimetres) have no schema or WHERE rule errors, and its curves agree with those of IfcHopper within 0.001 mm. Its frames pitch with the gradient, those of IfcHopper do not. This was a manual check; the tests only validate attributes, cardinalities and inverses. Written files were also opened in the ifclite viewer on 2026-12-17.
 
 ## Referents (step 6)
 
@@ -193,6 +192,16 @@ Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss
 
 Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 with other heights, another horizontal layout and the alignment deleted: no schema or WHERE rule errors, and the positions of the 102 objects and referents on its own evaluation of the curves agree with the written Cartesian positions within 0.001 mm. This was a manual check.
 
+## Moving models (step 7)
+
+- **Placement only:** Move Model moves the placement of an alignment. Layouts and curves keep their coordinates, so large coordinates inside a layout stay in the file.
+- **Links:** objects along the alignment keep their distance and offsets, and point to the moved alignment. In the file they follow it without a change when they are placed relative to it, as IfcHopper and the reference files do. Otherwise they get a new linear placement.
+- **Parts:** layouts, segments and referents move once, also when they are placed relative to something else, such as a site. A child alignment usually follows its parent.
+- **With other edits:** the model can also be moved before or after Modify Alignment; both changes are written.
+- **Refused:** objects placed on a curve that is not the line of an alignment, or in another coordinate system than their alignment, and alignments that share their placement entity with another object.
+
+Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 and both reference files after a move: no schema or WHERE rule errors. In sample 18 only the placements of the two alignments, the site and its facility changed. This was a manual check.
+
 ## Tests
 
 - Positions of the fixture's signals and referents against the `CartesianPosition` values in the file.
@@ -200,7 +209,7 @@ Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 with other heights, a
 - Each segment type: end point, end direction and end radius against its curvature formula, for left and right turns.
 - Write, read back and compare, in metres and millimetres, at large coordinates.
 - `segmented-reference-curve.ifc`, from the same repository revision, covers a cosine transition with cosine cant.
-- Open a written file in at least one other IFC viewer that supports alignments.
+- (Done: ifclite) Open a written file in at least one other IFC viewer that supports alignments.
 
 ## Decisions
 

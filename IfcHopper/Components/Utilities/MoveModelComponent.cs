@@ -9,14 +9,14 @@ namespace IfcHopper.Components
     public class MoveModelComponent : IfcComponent
     {
         public MoveModelComponent() : base("Move Model", "MoveModel",
-            "Translates all objects of a supported IfcHopper model in world X/Y, including parts, openings and fills. " +
-            "Geometry and placement origins move together. Rotations, Z and storey elevations stay unchanged. " +
+            "Translates all objects of a supported IfcHopper model in world X/Y, including parts, openings, fills and alignments. " +
+            "Geometry and placement origins move together; objects placed along an alignment stay linked to it. Rotations, Z and storey elevations stay unchanged. " +
             "Keep Map Location compensates an existing georeference. Copies the object tree; geometry remains lazy. Does not write files.",
             ComponentCategory.Tab, ComponentCategory.Utilities) { }
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddParameter(new ModelParam(), "Model", "M", "IfcHopper model to translate. Source files with unsupported products or non-local placements are rejected rather than partly moved.", GH_ParamAccess.item);
+            pManager.AddParameter(new ModelParam(), "Model", "M", "IfcHopper model to translate. Source files with unsupported products, or with placements along a curve that is not the line of an alignment, are rejected rather than partly moved.", GH_ParamAccess.item);
             pManager.AddNumberParameter("X", "X", "Signed world X translation in Rhino document units. Default: 0.", GH_ParamAccess.item, 0.0);
             pManager.AddNumberParameter("Y", "Y", "Signed world Y translation in Rhino document units. Default: 0.", GH_ParamAccess.item, 0.0);
             pManager.AddBooleanParameter("Keep Map Location", "K", "True (default): adjust an existing georeference to preserve projected map positions. False: leave it unchanged, moving map positions too. No georeference: translate only; no CRS is inferred.", GH_ParamAccess.item, true);
