@@ -224,7 +224,7 @@ Three components in their own row of the Alignment panel draw an alignment in th
 - **Referents** are not drawn as text dots: a dot is centred on its point and hides the position it marks. A marker of fixed screen size sits on the position, and the text is at the end of a leader.
 - **Label direction in plan:** labels keep their direction in the frame of the line, so they read the same way all along it for someone walking along it: station and referent labels across the line from left to right with their top ahead, segment labels and the name along it. They are not turned by their direction in the world, which would turn some over where the line changes direction.
 
-Checked headless with `--check-alignment-views` on the signal fixture in metres and millimetres: labelled stations from -100 to 800, the profile on World XY and, scaled by 10, on World ZX, preview bounds, the same bake after a second solve, and errors for an Interval, Text Size or Vertical Scale that is not positive or gives too many stations. Not checked: what the viewport shows, including whether labels overlap, which needs looking at it in Rhino.
+Checked headless with `--check-alignment-views` on the signal fixture in metres and millimetres: labelled stations from -100 to 800, the profile on World XY and, scaled by 10, on World ZX, preview bounds, the same bake after a second solve, and errors for an Interval, Text Size or Vertical Scale that is not positive or gives too many stations. On 2026-12-18 the maintainers looked at the views in the Rhino window and found them correct.
 
 ## Tests
 

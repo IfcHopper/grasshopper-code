@@ -77,7 +77,6 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
 
 Prepared: the alignment components, sample 18, the [1.1.0 release notes](RELEASE_NOTES.md#110-unreleased) and, on the `docs/alignments` branch of the docs site, the generated component pages and the [Work with alignments](https://github.com/IfcHopper/grasshopper-documentation/blob/docs/alignments/docs/getting-started/alignments.md) guide. Still to do when releasing:
 
-- Look at the Alignment Plan, Profile and 3D Views of sample 18 in the Rhino 8 and Rhino 9 windows (label overlap, colours, bake); the headless checks cannot see the viewport.
 - Merge `feature/alignment` into `main` through a PR, and `docs/alignments` into the docs site `main` only when publishing.
 - Version `1.1.0` (or `1.1.0-rc.1` first); regenerate all samples and run the checks above; replace the 1.1.0 Validation placeholder and drop "(unreleased)" from its heading.
 - Docs: freeze 1.1 with `npm run docusaurus docs:version 1.1`, add it to `versions` and make it `lastVersion` in `docusaurus.config.js`, and replace the samples zip with `ifchopper-samples-1.1.0.zip` and its link.
