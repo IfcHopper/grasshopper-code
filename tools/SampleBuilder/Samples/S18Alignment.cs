@@ -12,7 +12,7 @@ namespace SampleBuilder.Samples
         public override int Number => 18;
         public override string Title => "Alignment";
         public override string Summary =>
-            "Two alignments written to IFC4X3. The track comes from lists of segments with transition curves and cant; the sleepers and signals are placed along it.\n" +
+            "Two alignments written to IFC4X3. The track comes from lists of segments with transition curves and cant; the sleepers are placed by distance along it, the signals by station. A drainage channel shares its plan with heights of its own.\n" +
             "The road comes from two filleted polylines: one in plan, one with the height by distance. Radii are positive when turning left; gradients are ratios (0.01 = 1 %).";
 
         private const float LayoutX = 320;
@@ -51,6 +51,16 @@ namespace SampleBuilder.Samples
             var line = c.Ifc("Deconstruct Alignment", Canvas.RightOf(track), Top);
             c.Wire(track, line, "Alignment");
             c.Group("4. Track alignment, starting at station 1000; Curve shows the line", Canvas.Colours.Ifc, track, line);
+
+            // Drainage channel: a child alignment, without a horizontal layout of its own. It falls 0.5 % from 1 m below the track.
+            var drainHeights = Layout(c, "Vertical Layout", Top + 2100, "11. Drainage channel heights: 0.5 % down along the whole track",
+                ("Types", "CONSTANTGRADIENT"), ("Lengths", "470"), ("Start Gradients", "-0.005"));
+            Canvas.Set(drainHeights, "Start Height", -1.0);
+            var drain = c.Ifc("Alignment", Canvas.RightOf(drainHeights, 80), Top + 2100);
+            Canvas.Set(drain, "Name", "Track 1 drainage");
+            c.Wire(drainHeights, drain, "Vertical");
+            c.Wire(drain, track, "Alignments");
+            c.Group("12. Child alignment: connected to Alignments of the track, it uses the plan of the track", Canvas.Colours.Ifc, drain);
 
             // Views of the track: plan, long section beside it with heights ten times larger, and 3D.
             const float viewY = Top + 900;
@@ -92,10 +102,10 @@ namespace SampleBuilder.Samples
 
             // Signals: upright, 3 m to the right of the track.
             y = Canvas.Below(sleepers, 80);
-            var distances = List(c, range.Attributes.Bounds.X, y, "50\n235\n420");
+            var stationValues = List(c, range.Attributes.Bounds.X, y, "1050\n1235\n1420");
             var signalPlacement = c.Ifc("Linear Placement", sleeperPlacement.Attributes.Bounds.X, y);
             c.Wire(track, signalPlacement, "Alignment");
-            c.Wire(distances, signalPlacement, "Distance");
+            c.Wire(stationValues, signalPlacement, "Station");
             Canvas.Set(signalPlacement, "Lateral", -3.0);
             Canvas.Output(signalPlacement).DataMapping = GH_DataMapping.Graft;
             var mast = c.Native("Cylinder", sleeperBox.Attributes.Bounds.X, y);
@@ -104,7 +114,7 @@ namespace SampleBuilder.Samples
             Canvas.Set(mast, "Length", 5.0);
             var signals = Object(c, sleepers.Attributes.Bounds.X, y, mast, "IfcSignal", "Signal");
             c.Wire(signalPlacement, signals, "Placement");
-            c.Group("6. Signals at three distances, 3 m to the right and upright", Canvas.Colours.Geometry, distances, signalPlacement, mast, signals);
+            c.Group("6. Signals at three stations, 3 m to the right and upright", Canvas.Colours.Geometry, stationValues, signalPlacement, mast, signals);
 
             // Road: Horizontal Layout and Vertical Layout from curves.
             y = Top + 1300;

@@ -90,7 +90,19 @@ namespace IfcHopper.Components
                 surface.Vertices.Add(Foot(point));
                 surface.Vertices.Add(Scaled(point));
             }
-            for (int i = 0; i + 1 < line.Count; i++) surface.Faces.AddFace(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1);
+            // Triangles, leaving out those where the line touches the datum: a face with coincident corners has no normal, and one such face made
+            // the whole mesh invalid, so the surface was not drawn when the lowest point of the line was at a round height.
+            var tolerance = units.FromMetres(units.ToleranceMetres);
+            void AddTriangle(int a, int b, int c)
+            {
+                Point3d pa = surface.Vertices[a], pb = surface.Vertices[b], pc = surface.Vertices[c];
+                if (Vector3d.CrossProduct(pb - pa, pc - pa).Length > tolerance * tolerance) surface.Faces.AddFace(a, b, c);
+            }
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                AddTriangle(2 * i, 2 * i + 2, 2 * i + 3);
+                AddTriangle(2 * i, 2 * i + 3, 2 * i + 1);
+            }
             surface.Normals.ComputeNormals();
             drawing.AddFill(surface, ReferentColour, SurfaceTransparency);
 

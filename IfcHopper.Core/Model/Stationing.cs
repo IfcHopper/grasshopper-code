@@ -58,6 +58,28 @@ namespace IfcHopper.Core.Model
             return station + distance - start;
         }
 
+        /// <summary>
+        /// The distances along the horizontal curve at which the station has a value, in order. There can be none, where a jump skips the value,
+        /// or several, where a jump goes back and stations repeat. At the distance of a jump the value after it counts, as in <see cref="StationAt"/>.
+        /// </summary>
+        /// <exception cref="ArgumentException">The station is not finite.</exception>
+        public IReadOnlyList<double> DistancesOf(double station)
+        {
+            if (!IsFinite(station)) throw new ArgumentException("The station must be a finite number.");
+            if (_breakpoints.Length == 0) return new[] { station };
+            var result = new List<double>();
+            for (int i = 0; i < _breakpoints.Length; i++)
+            {
+                // Piece i runs from its breakpoint to the next one; the first also before it, the last also beyond it.
+                var (start, value) = _breakpoints[i];
+                var distance = start + station - value;
+                if (i > 0 && distance < start - Tolerance) continue;
+                if (i + 1 < _breakpoints.Length && distance > _breakpoints[i + 1].Distance - Tolerance) continue;
+                result.Add(i > 0 ? Math.Max(distance, start) : distance);
+            }
+            return result;
+        }
+
         /// <summary>The stations where it jumps: distance, value before and value after.</summary>
         public IEnumerable<(double Distance, double Before, double After)> Jumps()
         {

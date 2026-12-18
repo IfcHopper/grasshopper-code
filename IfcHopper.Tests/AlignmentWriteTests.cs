@@ -230,7 +230,7 @@ namespace IfcHopper.Tests
         }
 
         public static IEnumerable<object[]> Transitions() =>
-            from type in new[] { "CLOTHOID", "CUBIC", "BLOSSCURVE", "COSINECURVE", "SINECURVE" }
+            from type in new[] { "CLOTHOID", "CUBIC", "HELMERTCURVE", "BLOSSCURVE", "COSINECURVE", "SINECURVE" }
             from radii in new[] { (0.0, 300.0), (0, -300), (300, 0), (-300, 0), (300, 500), (-500, -300), (400, -400), (-300, 900) }
             select new object[] { type, radii.Item1, radii.Item2 };
 
@@ -267,7 +267,9 @@ namespace IfcHopper.Tests
         }
 
         private static double Share(string type, double x) =>
-            type == "BLOSSCURVE" ? 3 * x * x - 2 * x * x * x : type == "COSINECURVE" ? (1 - Math.Cos(Math.PI * x)) / 2
+            type == "HELMERTCURVE" ? (x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x))
+            : type == "VIENNESEBEND" ? x * x * x * x * (35 - 84 * x + 70 * x * x - 20 * x * x * x)
+            : type == "BLOSSCURVE" ? 3 * x * x - 2 * x * x * x : type == "COSINECURVE" ? (1 - Math.Cos(Math.PI * x)) / 2
             : type == "SINECURVE" ? x - Math.Sin(2 * Math.PI * x) / (2 * Math.PI) : x;
 
         [Theory]
@@ -298,7 +300,7 @@ namespace IfcHopper.Tests
         }
 
         public static IEnumerable<object[]> Cants() =>
-            from type in new[] { "LINEARTRANSITION", "BLOSSCURVE", "COSINECURVE", "SINECURVE" }
+            from type in new[] { "LINEARTRANSITION", "HELMERTCURVE", "BLOSSCURVE", "COSINECURVE", "SINECURVE", "VIENNESEBEND" }
             from rails in new[] { (0.0, 0.0, 0.0, 0.1), (0.1, 0, 0, 0), (-0.05, 0.05, 0.05, -0.05), (0.02, 0.06, 0.12, 0.03), (0.03, 0.09, 0.03, 0.09), (0.04, 0.04, 0.1, 0.1) }
             select new object[] { type, rails.Item1, rails.Item2, rails.Item3, rails.Item4 };
 
@@ -452,21 +454,20 @@ namespace IfcHopper.Tests
             AssertSame(target, read.Sites[0].Elements[0].Placement, 1e-9);
         }
 
-        /// <summary>Types that can only be read are not written as something else.</summary>
+        /// <summary>Alignments without a horizontal layout, also a child alignment that was not given to a parent, are left out.</summary>
         [Fact]
-        public void ReadOnlySegmentTypes_LeaveTheAlignmentOut()
+        public void AlignmentsWithoutAHorizontalLayout_AreLeftOut()
         {
-            var helmert = new HorizontalLayout(new[] { new HorizontalSegment("HELMERTCURVE", 0, 80, 0, 0, 0, 0, 300) });
-            var (project, target) = ProjectWithObject(new Alignment("Helmert", helmert));
+            var (project, target) = ProjectWithObject(new Alignment("Track", Curves()));
             project.Alignments.Add(new Alignment("Empty"));
+            project.Alignments.Add(new Alignment("Child", ChildProfile()));
             var path = TestFiles.NewPath();
             var warnings = IfcBackend.Writer.Write(new IfcHopperModel(project), path);
-            Assert.Contains(warnings, w => w.Contains("'Helmert' is not written") && w.Contains("HELMERTCURVE"));
-            Assert.Contains(warnings, w => w.Contains("'Helmert'") && w.Contains("fixed position"));
             Assert.Contains(warnings, w => w.Contains("'Empty' is not written") && w.Contains("no horizontal layout"));
-            Assert.Equal(3, warnings.Count);
+            Assert.Contains(warnings, w => w.Contains("'Child' is not written") && w.Contains("no horizontal layout"));
+            Assert.Equal(2, warnings.Count);
             var read = IfcBackend.Reader.Read(path).Project;
-            Assert.Empty(read.Alignments);
+            Assert.Equal("Track", Assert.Single(read.Alignments).Name);
             AssertSame(target, read.Sites[0].Elements[0].Placement, 1e-9);
         }
 
@@ -512,14 +513,14 @@ namespace IfcHopper.Tests
         [InlineData("CLOTHOID", 10, 100, 100, "Segment 1: A transition")]
         [InlineData("CLOTHOID", 0, 0, 100, "Segment 1: The length")]
         [InlineData("CLOTHOID", double.NaN, 0, 100, "Segment 1: All values")]
-        [InlineData("VIENNESEBEND", 10, 0, 100, "Segment 1: 'VIENNESEBEND'")]
+        [InlineData("VIENNESEBEND", 10, 0, 100, "Segment 1: A Viennese bend")]
         public void InvalidHorizontalSegments_AreNamed(string type, double length, double start, double end, string message) =>
             Assert.StartsWith(message, Assert.Throws<ArgumentException>(() => HorizontalLayout.Create(0, 0, 0, new[] { ("line", 5.0, 0.0, 0.0), (type, length, start, end) })).Message);
 
         [Theory]
         [InlineData("CONSTANTGRADIENT", 0.01, 0.02, "Segment 0: A constant gradient")]
         [InlineData("PARABOLICARC", 0.01, 0.01, "Segment 0: A vertical curve")]
-        [InlineData("CLOTHOID", 0.01, 0.02, "Segment 0: 'CLOTHOID'")]
+        [InlineData("CLOTHOID", 0.01, 0.02, "Segment 0: A vertical clothoid")]
         public void InvalidVerticalSegments_AreNamed(string type, double start, double end, string message) =>
             Assert.StartsWith(message, Assert.Throws<ArgumentException>(() => VerticalLayout.Create(0, 0, new[] { (type, 10.0, start, end) })).Message);
 
@@ -535,6 +536,229 @@ namespace IfcHopper.Tests
             Refused("vertical layout", () => new Alignment("A", Curves(), null, Cant()));
             Refused("finite", () => new Alignment("A", Curves()).AddStartStation(double.NaN));
         }
+
+        /// <summary>A Helmert curve has two halves with their own formula: each is a curve segment with a second order spiral, in plan and in the cant.</summary>
+        [Fact]
+        public void HelmertCurve_IsWrittenAsTwoHalves()
+        {
+            var alignment = new Alignment("Helmert", HorizontalLayout.Create(0, 0, 0, new[] { ("LINE", 30.0, 0.0, 0.0), ("HELMERTCURVE", 80, 0, 300), ("CIRCULARARC", 40, 300, 300) }),
+                VerticalLayout.Create(0, 0, new[] { ("CONSTANTGRADIENT", 150.0, 0.0, 0.0) }),
+                CantLayout.Create(0, 1.5, new[] { ("CONSTANTCANT", 30.0, 0.0, 0.0, 0.0, 0.0), ("HELMERTCURVE", 80, 0, 0, 0, 0.1), ("CONSTANTCANT", 40, 0, 0, 0.1, 0.1) }));
+            var path = Write(alignment, "mm");
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                foreach (var segment in ifc.Instances.OfType<IfcAlignmentSegment>().Where(s =>
+                    (s.DesignParameters as IfcAlignmentHorizontalSegment)?.PredefinedType == IfcAlignmentHorizontalSegmentTypeEnum.HELMERTCURVE ||
+                    (s.DesignParameters as IfcAlignmentCantSegment)?.PredefinedType == IfcAlignmentCantSegmentTypeEnum.HELMERTCURVE))
+                {
+                    var halves = segment.Representation.Representations.Single().Items.OfType<IfcCurveSegment>().ToList();
+                    Assert.Equal(2, halves.Count);
+                    Assert.All(halves, h => Assert.IsType<IfcSecondOrderPolynomialSpiral>(h.ParentCurve));
+                }
+                Assert.Equal(4, ifc.Instances.OfType<IfcSecondOrderPolynomialSpiral>().Count());
+                AlignmentEditTests.AssertValid(ifc);
+            }
+            var read = IfcBackend.Reader.Read(path).Project.Alignments[0];
+            Assert.Empty(read.PathWarnings);
+            Assert.Equal(new[] { "LINE", "HELMERTCURVE", "CIRCULARARC" }, read.Horizontal.Segments.Select(s => s.Type));
+            AssertSameLine(alignment.Path, read.Path, 1e-6);
+        }
+
+        /// <summary>A Viennese bend also turns with the change of the cant over it, so the segments after it start where it ends with the cant.</summary>
+        [Fact]
+        public void VienneseBend_IsWrittenWithItsCant()
+        {
+            var horizontal = HorizontalLayout.Create(0, 0, 0, new (string, double, double, double, double?)[]
+            {
+                ("LINE", 50, 0, 0, null), ("VIENNESEBEND", 80, 0, 300, 1.8), ("CIRCULARARC", 60, 300, 300, null), ("VIENNESEBEND", 80, 300, 0, 1.8), ("LINE", 30, 0, 0, null),
+            });
+            var cant = CantLayout.Create(0, 1.5, new[]
+            {
+                ("CONSTANTCANT", 50.0, 0.0, 0.0, 0.0, 0.0), ("VIENNESEBEND", 80, 0, 0, 0, 0.12), ("CONSTANTCANT", 60, 0, 0, 0.12, 0.12),
+                ("VIENNESEBEND", 80, 0, 0, 0.12, 0), ("CONSTANTCANT", 30, 0, 0, 0, 0),
+            });
+            var alignment = new Alignment("Vienna", horizontal, VerticalLayout.Create(0, 10, new[] { ("CONSTANTGRADIENT", 300.0, 0.0, 0.0) }), cant);
+
+            // Without the cant the arc would start about 0.14 m elsewhere; with it, it starts where the bend ends.
+            HorizontalSegment bend = alignment.Horizontal.Segments[1], arc = alignment.Horizontal.Segments[2];
+            Assert.True(Math.Abs(arc.StartY - horizontal.Segments[2].StartY) > 0.05);
+            var end = LayoutCurves.Horizontal(bend, LayoutCurves.CantOf(cant)).At(bend.Length);
+            AssertClose(end.Point, new[] { arc.StartX, arc.StartY }, 1e-9);
+
+            var path = Write(alignment, "mm");
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                Assert.Equal(4, ifc.Instances.OfType<IfcSeventhOrderPolynomialSpiral>().Count());
+                Assert.All(ifc.Instances.OfType<IfcAlignmentHorizontalSegment>().Where(s => s.PredefinedType == IfcAlignmentHorizontalSegmentTypeEnum.VIENNESEBEND),
+                    s => Assert.Equal(1800, (double)s.GravityCenterLineHeight.Value, 9));
+                AlignmentEditTests.AssertValid(ifc);
+            }
+            var read = IfcBackend.Reader.Read(path).Project.Alignments[0];
+            Assert.Empty(read.PathWarnings);
+            AssertSameLine(alignment.Path, read.Path, 1e-6);
+            Assert.Equal(1.8, read.Horizontal.Segments[1].GravityCenterLineHeight.Value, 9);
+        }
+
+        [Fact]
+        public void VienneseBend_NeedsItsGravityHeight() =>
+            Assert.StartsWith("Segment 0: A Viennese bend needs the height", Assert.Throws<ArgumentException>(() =>
+                HorizontalLayout.Create(0, 0, 0, new[] { ("VIENNESEBEND", 80.0, 0.0, 300.0) })).Message);
+
+        /// <summary>
+        /// A vertical clothoid changes its curvature linearly along its sloping length, which covers the horizontal length of the segment. The file
+        /// gives no radius in the layout, so the radii are read from its curve.
+        /// </summary>
+        [Theory]
+        [InlineData(0.0, 2000.0, 0.01)]
+        [InlineData(2000, 0, -0.02)]
+        [InlineData(-1500, -4000, 0.03)]
+        [InlineData(3000, -3000, 0.3)]
+        public void VerticalClothoid_ChangesCurvatureAlongItsSlope(double startRadius, double endRadius, double gradient)
+        {
+            const double length = 60;
+            var vertical = VerticalLayout.Create(0, 10, new[] { ("CONSTANTGRADIENT", 40.0, gradient, gradient, 0.0, 0.0), ("CLOTHOID", length, gradient, 0.0, startRadius, endRadius) });
+
+            // Independently: step along a sloping length, and find the one that covers the horizontal length by bisection.
+            double k0 = startRadius == 0 ? 0 : 1 / startRadius, k1 = endRadius == 0 ? 0 : 1 / endRadius;
+            (double X, double Z, double Angle) Along(double slope)
+            {
+                const int steps = 20000;
+                double h = slope / steps, x = 0, z = 0, angle = Math.Atan(gradient);
+                for (int i = 0; i < steps; i++)
+                {
+                    var turn = (k0 + (k1 - k0) * (i + 0.5) / steps) * h;
+                    x += h * Math.Cos(angle + turn / 2);
+                    z += h * Math.Sin(angle + turn / 2);
+                    angle += turn;
+                }
+                return (x, z, angle);
+            }
+            double low = length, high = 2 * length;
+            for (int i = 0; i < 60; i++)
+            {
+                var middle = (low + high) / 2;
+                if (Along(middle).X < length) low = middle; else high = middle;
+            }
+            var end = Along((low + high) / 2);
+            Assert.Equal(Math.Tan(end.Angle), vertical.Segments[1].EndGradient, 1e-7);
+
+            var alignment = new Alignment("V", HorizontalLayout.Create(0, 0, 0, new[] { ("LINE", 100.0, 0.0, 0.0) }), vertical);
+            Assert.Equal(10 + 40 * gradient + end.Z, alignment.Path.PlacementAt(100).Origin[2], 1e-6);
+            var path = Write(alignment, "mm");
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                var clothoid = ifc.Instances.OfType<IfcAlignmentVerticalSegment>().Single(s => s.PredefinedType == IfcAlignmentVerticalSegmentTypeEnum.CLOTHOID);
+                Assert.Null(clothoid.RadiusOfCurvature);
+                Assert.Single(ifc.Instances.OfType<IfcClothoid>());
+                AlignmentEditTests.AssertValid(ifc);
+            }
+            var read = IfcBackend.Reader.Read(path).Project.Alignments[0];
+            Assert.Empty(read.PathWarnings);
+            AssertSameLine(alignment.Path, read.Path, 1e-6);
+            var radii = read.Vertical.Segments[1].ClothoidRadii.Value;
+            Assert.Equal(startRadius, radii.Start, 1e-6 * Math.Max(1, Math.Abs(startRadius)));
+            Assert.Equal(endRadius, radii.End, 1e-6 * Math.Max(1, Math.Abs(endRadius)));
+        }
+
+        [Fact]
+        public void VerticalClothoid_IsRefusedWhenItWouldTurnVertical()
+        {
+            Assert.Contains("Segment 0: A vertical clothoid needs different radii", Assert.Throws<ArgumentException>(() =>
+                VerticalLayout.Create(0, 0, new[] { ("CLOTHOID", 10.0, 0.0, 0.0, 500.0, 500.0) })).Message);
+            Assert.Contains("too small", Assert.Throws<ArgumentException>(() =>
+                VerticalLayout.Create(0, 0, new[] { ("CLOTHOID", 100.0, 0.0, 0.0, 0.0, 20.0) })).Message);
+        }
+
+        internal static VerticalLayout ChildProfile() => VerticalLayout.Create(0, 252, new[]
+        {
+            ("CONSTANTGRADIENT", 300.0, 0.005, 0.005), ("PARABOLICARC", 120, 0.005, -0.01), ("CONSTANTGRADIENT", 400, -0.01, -0.01),
+        });
+
+        /// <summary>The Viennese bends of the shared horizontal curve turn with the cant of the parent, also for a child without cant.</summary>
+        [Fact]
+        public void ChildAlignment_OfAParentWithVienneseBends_SharesItsPlan()
+        {
+            var horizontal = HorizontalLayout.Create(0, 0, 0, new (string, double, double, double, double?)[]
+            {
+                ("LINE", 50, 0, 0, null), ("VIENNESEBEND", 80, 0, 300, 1.8), ("CIRCULARARC", 60, 300, 300, null),
+            });
+            var cant = CantLayout.Create(0, 1.5, new[] { ("CONSTANTCANT", 50.0, 0.0, 0.0, 0.0, 0.0), ("VIENNESEBEND", 80, 0, 0, 0, 0.12), ("CONSTANTCANT", 60, 0, 0, 0.12, 0.12) });
+            var parent = new Alignment("Vienna", horizontal, VerticalLayout.Create(0, 10, new[] { ("CONSTANTGRADIENT", 190.0, 0.0, 0.0) }), cant);
+            var added = parent.AddChild(new Alignment("Edge", VerticalLayout.Create(0, 11, new[] { ("CONSTANTGRADIENT", 190.0, 0.01, 0.01) })));
+            Assert.Empty(added.PathWarnings);
+            for (var d = 0.0; d <= 190; d += 10)
+            {
+                double[] a = parent.Path.PlacementAt(d).Origin, b = added.Path.PlacementAt(d).Origin;
+                Assert.Equal(a[0], b[0], 9);
+                Assert.Equal(a[1], b[1], 9);
+                Assert.Equal(11 + 0.01 * d, b[2], 9);
+            }
+
+            var project = NewProject("m");
+            project.Alignments.Add(parent);
+            var read = Assert.Single(Assert.Single(IfcBackend.Reader.Read(Write(project)).Project.Alignments).Alignments);
+            Assert.Empty(read.PathWarnings);
+            AssertSameLine(added.Path, read.Path, 1e-6);
+        }
+
+        /// <summary>A child alignment nests only its own heights and aggregates to its parent, whose horizontal curve its gradient curve uses.</summary>
+        [Fact]
+        public void ChildAlignment_UsesTheHorizontalCurveOfItsParent()
+        {
+            var parent = new Alignment("Parent", Curves(), Profile());
+            var child = new Alignment("Child", ChildProfile());
+            Assert.Null(child.Path);
+            Assert.Contains(Alignment.WaitsForParent, child.PathWarnings);
+            child.AddReferents(new[] { new Referent("Km 1", 100) });
+            child.AddStartStation(500);
+            var added = parent.AddChild(child);
+            Assert.Equal(child.GlobalId, added.GlobalId);
+            Assert.Null(child.Path);
+
+            var target = LinearPlacement.Place(added, 150, 2);
+            var project = NewProject("mm");
+            project.Alignments.Add(parent);
+            var site = new Site("Site");
+            site.Elements.Add(new Element("On child", "IfcBuildingElementProxy") { Placement = target });
+            project.Sites.Add(site);
+            var path = Write(project);
+
+            var read = IfcBackend.Reader.Read(path).Project;
+            var readChild = Assert.Single(Assert.Single(read.Alignments).Alignments);
+            Assert.Empty(readChild.PathWarnings);
+            AssertSameLine(new Alignment("Expected", Curves(), ChildProfile()).Path, readChild.Path, 1e-6);
+            Assert.Equal(new[] { ("Start", 0.0, (double?)500), ("Km 1", 100, null) }, readChild.Referents.Select(r => (r.Name, Math.Round(r.DistanceAlong.Value, 6), r.Station)));
+            var element = TestModel.Descendants(read).OfType<Element>().Single();
+            Assert.Equal(readChild.GlobalId, element.Placement.Linear.AlignmentId);
+            AssertSame(target, element.Placement, 1e-6);
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                var alignments = ifc.Instances.OfType<IfcAlignment>().ToList();
+                IfcAlignment parentEntity = alignments.Single(a => a.Name == "Parent"), childEntity = alignments.Single(a => a.Name == "Child");
+                Assert.Same(parentEntity, childEntity.Decomposes.Single().RelatingObject);
+                Assert.Equal(new[] { "IfcAlignmentVertical" }, childEntity.IsNestedBy.SelectMany(r => r.RelatedObjects).Where(o => !(o is IfcReferent)).Select(o => o.GetType().Name));
+                Assert.Single(ifc.Instances.OfType<IfcAlignmentHorizontal>());
+                var plans = ifc.Instances.OfType<IfcGradientCurve>().Select(g => g.BaseCurve.EntityLabel).ToList();
+                Assert.Equal(2, plans.Count);
+                Assert.Single(plans.Distinct());
+                AlignmentEditTests.AssertValid(ifc);
+            }
+        }
+
+        [Fact]
+        public void ChildAlignment_NeedsHeightsAndAParentWithAHorizontalLayout()
+        {
+            Assert.Contains("vertical layout", Assert.Throws<ArgumentException>(() => new Alignment("Child", (VerticalLayout)null)).Message);
+            var parent = new Alignment("Parent", Curves());
+            Assert.Contains("no vertical layout", Assert.Throws<ArgumentException>(() => parent.AddChild(new Alignment("Plan only", OtherCurvesForChild()))).Message);
+            Assert.Contains("no horizontal layout", Assert.Throws<ArgumentException>(() => new Alignment("Orphan", ChildProfile()).AddChild(new Alignment("Child", ChildProfile()))).Message);
+
+            // A horizontal layout of the child's own is replaced by that of its parent.
+            var own = parent.AddChild(new Alignment("Own", OtherCurvesForChild(), ChildProfile()));
+            Assert.Same(parent.Horizontal, own.Horizontal);
+        }
+
+        private static HorizontalLayout OtherCurvesForChild() => HorizontalLayout.Create(5, 5, 1, new[] { ("LINE", 800.0, 0.0, 0.0) });
 
         private static (Project Project, Placement Target) ProjectWithObject(Alignment alignment)
         {

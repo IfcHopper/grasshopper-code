@@ -19,6 +19,7 @@ namespace IfcHopper.Components
             public const int EndGradients = 4;
             public const int Radii = 5;
             public const int Curve = 6;
+            public const int EndRadii = 7;
         }
 
         /// <summary>Relative difference between a given radius and the one that follows from the gradients that is not reported.</summary>
@@ -37,15 +38,16 @@ namespace IfcHopper.Components
             pManager.AddTextParameter("Types", "T", $"Type of each segment: {string.Join(", ", VerticalLayout.CreatableTypes)}.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Lengths", "L", "Length of each segment along the horizontal layout in document units, not along the slope.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Start Gradients", "G0", "Gradient at the start of each segment as a ratio, e.g. 0.02 for 2 %, positive when rising. Empty item: the end gradient of the segment before.", GH_ParamAccess.list);
-            pManager.AddNumberParameter("End Gradients", "G1", "Gradient at the end of each segment as a ratio. Empty item: equal to the start for a constant gradient, from the radius for arcs and parabolas.", GH_ParamAccess.list);
-            pManager.AddNumberParameter("Radii", "R", "Radius of arcs, and of parabolas at their vertex, in document units: positive in sags, negative on crests. Only needed without an end gradient.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("End Gradients", "G1", "Gradient at the end of each segment as a ratio. Empty item: equal to the start for a constant gradient, from the radius for arcs and parabolas. Leave it empty for clothoids: it follows from their radii.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Radii", "R", "Radius of arcs, and of parabolas at their vertex, in document units: positive in sags, negative on crests. Only needed without an end gradient. For clothoids: the radius at the start, 0 or empty where straight.", GH_ParamAccess.list);
             pManager.AddCurveParameter("Curve", "C", "Curve to use instead of the other inputs, in the world XY plane: X is the distance along, Y the height, in document units. Lines, arcs and parabolas (degree 2 with a vertical axis); other spans are an error.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("End Radii", "R1", "Radius at the end of each clothoid in document units, like Radii; 0 or empty where straight. The radius changes linearly in curvature along the slope. Ignored by other types.", GH_ParamAccess.list);
             for (int i = 0; i < pManager.ParamCount; i++) pManager[i].Optional = true;
         }
 
         private protected override AlignmentLayout CreateLayout(IGH_DataAccess DA, DocumentUnits units)
         {
-            var curve = ReadCurve(DA, Input.Curve, Input.StartHeight, Input.Types, Input.Lengths, Input.StartGradients, Input.EndGradients, Input.Radii);
+            var curve = ReadCurve(DA, Input.Curve, Input.StartHeight, Input.Types, Input.Lengths, Input.StartGradients, Input.EndGradients, Input.Radii, Input.EndRadii);
             if (curve != null) return FromCurve(curve, units);
 
             var types = ReadTypes(DA, Input.Types, ", or a distance/height curve");
@@ -53,15 +55,38 @@ namespace IfcHopper.Components
             var height = 0.0;
             if (ComponentInputs.IsSupplied(Params.Input[Input.StartHeight]) && !DA.GetData(Input.StartHeight, ref height)) throw new ArgumentException("Start Height is empty.");
             var lengths = ReadValues(DA, Input.Lengths, types.Count, true);
-            double?[] start = ReadValues(DA, Input.StartGradients, types.Count), end = ReadValues(DA, Input.EndGradients, types.Count), radii = ReadValues(DA, Input.Radii, types.Count);
+            double?[] start = ReadValues(DA, Input.StartGradients, types.Count), end = ReadValues(DA, Input.EndGradients, types.Count), radii = ReadValues(DA, Input.Radii, types.Count),
+                endRadii = ReadValues(DA, Input.EndRadii, types.Count);
 
-            var segments = new List<(string Type, double Length, double Start, double End)>();
+            var segments = new List<(string Type, double Length, double Start, double End, double StartRadius, double EndRadius)>();
             for (int i = 0; i < types.Count; i++)
             {
                 var from = start[i] ?? (i > 0 ? segments[i - 1].End : throw new ArgumentException("Segment 0: it needs a start gradient."));
-                segments.Add((types[i], units.ToMetres(lengths[i].Value), from, end[i] ?? EndGradient(i, types[i], units.ToMetres(lengths[i].Value), from, radii[i], units)));
+                var length = units.ToMetres(lengths[i].Value);
+                if (IsClothoid(types[i]))
+                {
+                    if (end[i].HasValue) throw new ArgumentException($"Segment {i}: the end gradient of a clothoid follows from its radii. Leave its item of End Gradients empty.");
+                    double r0 = units.ToMetres(radii[i] ?? 0), r1 = units.ToMetres(endRadii[i] ?? 0);
+                    segments.Add((types[i], length, from, ClothoidEndGradient(i, types[i], length, from, r0, r1), r0, r1));
+                }
+                else
+                {
+                    if (endRadii[i] is double unused && unused != 0)
+                        AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Segment {i}: End Radii is only used by clothoids; it is ignored.");
+                    segments.Add((types[i], length, from, end[i] ?? EndGradient(i, types[i], length, from, radii[i], units), 0, 0));
+                }
             }
             return Checked(VerticalLayout.Create(0, units.ToMetres(height), segments), radii, units);
+        }
+
+        private static bool IsClothoid(string type) => string.Equals(type?.Trim(), "CLOTHOID", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Gradient at the end of a vertical clothoid, which the next segment may start with.</summary>
+        private static double ClothoidEndGradient(int index, string type, double length, double start, double startRadius, double endRadius)
+        {
+            try { return VerticalLayout.Create(0, 0, new[] { (type, length, start, start, startRadius, endRadius) }).Segments[0].EndGradient; }
+            // One segment alone: the message starts with "Segment 0: ".
+            catch (ArgumentException error) { throw new ArgumentException($"Segment {index}: {error.Message.Substring(error.Message.IndexOf(':') + 2)}", error); }
         }
 
         private static double EndGradient(int index, string type, double length, double start, double? radius, DocumentUnits units)

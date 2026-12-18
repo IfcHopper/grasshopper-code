@@ -44,6 +44,38 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void DistancesOf_InvertsStationAt_BeforeBetweenAndAfterReferents()
+        {
+            var stationing = new Stationing(new[] { (10.0, 1000.0), (200.0, 1300.0) });
+            Assert.Equal(new[] { 5.0 }, stationing.DistancesOf(995));
+            Assert.Equal(new[] { 100.0 }, stationing.DistancesOf(1090));
+            Assert.Equal(new[] { 250.0 }, stationing.DistancesOf(1350));
+            Assert.Equal(new[] { 42.5 }, new Stationing(Array.Empty<(double, double)>()).DistancesOf(42.5));
+        }
+
+        [Fact]
+        public void DistancesOf_IsEmptyInTheGapOfAForwardJump()
+        {
+            // At 200 the station jumps from 1190 to 1300: 1250 does not exist, 1300 is at the jump.
+            var stationing = new Stationing(new[] { (10.0, 1000.0), (200.0, 1300.0) });
+            Assert.Empty(stationing.DistancesOf(1250));
+            Assert.Equal(new[] { 200.0 }, stationing.DistancesOf(1300));
+        }
+
+        [Fact]
+        public void DistancesOf_ListsEveryDistance_WhereABackwardJumpRepeatsStations()
+        {
+            // At 250 the station jumps back from 250 to 230: 240 is at 240 and again at 260.
+            var stationing = new Stationing(new[] { (0.0, 0.0), (250.0, 230.0) });
+            Assert.Equal(new[] { 240.0, 260.0 }, stationing.DistancesOf(240).Select(d => Math.Round(d, 9)));
+            // 250 is reached only after the jump: the value before it does not count, as in StationAt.
+            Assert.Equal(new[] { 270.0 }, stationing.DistancesOf(250).Select(d => Math.Round(d, 9)));
+        }
+
+        [Fact]
+        public void DistancesOf_RejectsNonFiniteStations() => Assert.Throws<ArgumentException>(() => new Stationing(Array.Empty<(double, double)>()).DistancesOf(double.NaN));
+
+        [Fact]
         public void AMultipleReachedAtAJump_CountsOnlyAfterIt()
         {
             // Station 200 is reached at distance 200, where the station jumps to 300: only the value after the jump is listed.

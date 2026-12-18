@@ -87,12 +87,22 @@ namespace IfcHopper.Core.Geometry
         /// <exception cref="ArgumentException">A segment has contradictory or degenerate parameters.</exception>
         public static AlignmentCurve Build(HorizontalLayout horizontal, VerticalLayout vertical, CantLayout cant = null)
         {
-            var cantCurve = cant == null || cant.Segments.Count == 0 ? null : new CantCurve(cant.Segments.Select(s => Cant(s, cant.RailHeadDistance)));
-            return new AlignmentCurve(new Polycurve2D(horizontal.Segments.Select(s => Horizontal(s, cantCurve))),
+            var cantCurve = CantOf(cant);
+            // The Viennese bends of a child alignment turn with the cant of its parent.
+            var planCant = horizontal.PlanCant == null || horizontal.PlanCant == cant ? cantCurve : CantOf(horizontal.PlanCant);
+            return new AlignmentCurve(new Polycurve2D(horizontal.Segments.Select(s => Horizontal(s, planCant))),
                 vertical == null || vertical.Segments.Count == 0 ? null : new Polycurve2D(vertical.Segments.Select(Vertical)), cantCurve);
         }
 
-        internal static CurveSegment2D Horizontal(HorizontalSegment segment, CantCurve cant)
+        /// <summary>The cant along the horizontal curve; null when there is none.</summary>
+        /// <exception cref="ArgumentException">The cant layout has values that cannot be evaluated.</exception>
+        internal static CantCurve CantOf(CantLayout cant) =>
+            cant == null || cant.Segments.Count == 0 ? null : new CantCurve(cant.Segments.Select(s => Cant(s, cant.RailHeadDistance)));
+
+        /// <param name="withoutCant">
+        /// True to evaluate a Viennese bend as if the cant did not change over it, where the cant is not known yet; see <see cref="HorizontalLayout.WithCant"/>.
+        /// </param>
+        internal static CurveSegment2D Horizontal(HorizontalSegment segment, CantCurve cant, bool withoutCant = false)
         {
             double start = Curvature(segment.StartRadius), end = Curvature(segment.EndRadius);
             var origin = new[] { segment.StartX, segment.StartY };
@@ -112,7 +122,7 @@ namespace IfcHopper.Core.Geometry
                         start / change, segment.Length, origin, segment.StartDirection);
                 default:
                     var shape = TransitionShape.Of(segment.Type) ?? throw new NotSupportedException($"Horizontal segments of type {segment.Type} are not supported.");
-                    return Transition(segment, shape, start, end, origin, segment.Type == "VIENNESEBEND" ? GravityTerm(segment, cant) : 0);
+                    return Transition(segment, shape, start, end, origin, segment.Type == "VIENNESEBEND" && !withoutCant ? GravityTerm(segment, cant) : 0);
             }
         }
 
@@ -137,7 +147,7 @@ namespace IfcHopper.Core.Geometry
         }
 
         /// <summary>The term by which the cant shifts a Viennese bend; 0 when the cant does not change.</summary>
-        private static double GravityTerm(HorizontalSegment segment, CantCurve cant)
+        internal static double GravityTerm(HorizontalSegment segment, CantCurve cant)
         {
             if (cant == null) throw new ArgumentException("A Viennese bend needs the cant layout.");
             // As in common practice, and allowed by the specification, the angle is taken as its sine: cant / rail head distance.
@@ -183,10 +193,60 @@ namespace IfcHopper.Core.Geometry
                     if (endSine == sine) return Line(length / Math.Cos(angle), origin, angle);
                     var radius = length / (endSine - sine);
                     return Arc(radius * (Math.Asin(endSine) - angle), radius, origin, angle);
+                case "CLOTHOID":
+                    return VerticalClothoid(segment, origin, angle);
                 default:
                     throw new NotSupportedException($"Vertical segments of type {segment.Type} are not supported.");
             }
         }
+
+        /// <summary>
+        /// A clothoid in the plane of distance and height: its curvature changes linearly with its own (sloping) length, as
+        /// IfcAlignmentVerticalSegmentTypeEnum defines, from the start to the end radius. Its sloping length is the one that covers the
+        /// horizontal length of the segment.
+        /// </summary>
+        /// <exception cref="NotSupportedException">The radii are not known: IFC does not store them in the layout, only in the curve.</exception>
+        /// <exception cref="ArgumentException">The radii are equal, or turn the curve vertical within its length.</exception>
+        private static CurveSegment2D VerticalClothoid(VerticalSegment segment, double[] origin, double angle)
+        {
+            var radii = segment.ClothoidRadii ??
+                throw new NotSupportedException("A vertical segment of type CLOTHOID needs its radius at the start and end, which IFC stores only in the curve of the file, not in the layout.");
+            double start = Curvature(radii.Start), end = Curvature(radii.End), horizontal = segment.Length;
+            if (start == end) throw new ArgumentException("A vertical clothoid needs different radii at the start and end.");
+
+            // Horizontal extent of the clothoid with a sloping length, by 5-point Gauss-Legendre panels.
+            double Extent(double length)
+            {
+                const int panels = 64;
+                double sum = 0, half = length / panels / 2, change = (end - start) / length;
+                for (int i = 0; i < panels; i++)
+                    for (int k = 0; k < GaussNodes.Length; k++)
+                    {
+                        var s = half * (2 * i + 1 + GaussNodes[k]);
+                        var heading = angle + start * s + change * s * s / 2;
+                        if (Math.Abs(heading) >= Math.PI / 2) return double.NaN;
+                        sum += GaussWeights[k] * Math.Cos(heading);
+                    }
+                return sum * half;
+            }
+
+            // Secant iterations: the extent grows with the length as long as the curve runs forward.
+            double a = horizontal, b = horizontal / Math.Cos(angle) * 1.01, fa = Extent(a) - horizontal, fb = Extent(b) - horizontal;
+            for (int i = 0; i < 100 && !double.IsNaN(fa) && !double.IsNaN(fb) && Math.Abs(fb) > 1e-12 * horizontal; i++)
+            {
+                var next = b - fb * (b - a) / (fb - fa);
+                if (!(next > 0)) break;
+                (a, fa, b) = (b, fb, next);
+                fb = Extent(b) - horizontal;
+            }
+            if (double.IsNaN(fb) || Math.Abs(fb) > 1e-9 * horizontal)
+                throw new ArgumentException("The radii of the vertical clothoid are too small for its length: it would turn vertical.");
+            var rate = (end - start) / b;
+            return new CurveSegment2D(new SpiralCurve(new[] { 0.0, 0 }, 0, s => start * s + rate * s * s / 2, s => start + rate * s), 0, b, origin, angle);
+        }
+
+        private static readonly double[] GaussNodes = { -0.9061798459386640, -0.5384693101056831, 0, 0.5384693101056831, 0.9061798459386640 };
+        private static readonly double[] GaussWeights = { 0.2369268850561891, 0.4786286704993665, 0.5688888888888889, 0.4786286704993665, 0.2369268850561891 };
 
         private static double Curvature(double radius) => radius == 0 || double.IsInfinity(radius) ? 0 : 1 / radius;
 

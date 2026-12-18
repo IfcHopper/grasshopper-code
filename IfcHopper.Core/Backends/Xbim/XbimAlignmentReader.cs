@@ -61,9 +61,31 @@ namespace IfcHopper.Core.Backends.Xbim
         public VerticalLayout Vertical(IfcAlignment alignment)
         {
             var layout = Nested<IfcAlignmentVertical>(alignment).FirstOrDefault();
-            return layout == null ? null : new VerticalLayout(Parameters<IfcAlignmentVerticalSegment>(layout).Where(s => Double(s.HorizontalLength) != 0)
-                .Select(s => new VerticalSegment(s.PredefinedType.ToString(), Length(s.StartDistAlong), Length(s.HorizontalLength), Length(s.StartHeight),
-                    Double(s.StartGradient), Double(s.EndGradient), s.RadiusOfCurvature.HasValue ? Length(s.RadiusOfCurvature.Value) : (double?)null)));
+            if (layout == null) return null;
+            var segments = new List<VerticalSegment>();
+            foreach (var segment in Nested<IfcAlignmentSegment>(layout))
+            {
+                if (!(segment.DesignParameters is IfcAlignmentVerticalSegment s) || Double(s.HorizontalLength) == 0) continue;
+                var type = s.PredefinedType.ToString();
+                segments.Add(new VerticalSegment(type, Length(s.StartDistAlong), Length(s.HorizontalLength), Length(s.StartHeight),
+                    Double(s.StartGradient), Double(s.EndGradient), s.RadiusOfCurvature.HasValue ? Length(s.RadiusOfCurvature.Value) : (double?)null,
+                    type == "CLOTHOID" ? ClothoidRadii(segment) : null));
+            }
+            return new VerticalLayout(segments);
+        }
+
+        /// <summary>
+        /// Radii at the start and end of a vertical clothoid in metres (0 where straight), from the IfcClothoid of its curve segment: IFC stores no
+        /// radius for it in the layout. Null when the segment has no such curve.
+        /// </summary>
+        private (double Start, double End)? ClothoidRadii(IfcAlignmentSegment segment)
+        {
+            var curve = segment.Representation?.Representations.SelectMany(r => r.Items).OfType<IfcCurveSegment>().FirstOrDefault();
+            if (!(curve?.ParentCurve is IfcClothoid clothoid) || Double(clothoid.ClothoidConstant) == 0) return null;
+            // The curvature of a clothoid is s·sign(A)/A² at the distance s from its origin.
+            double constant = Double(clothoid.ClothoidConstant), start = Double(curve.SegmentStart), end = start + Double(curve.SegmentLength);
+            double Radius(double s) => Math.Abs(s) < 1e-12 * Math.Abs(constant) ? 0 : constant * Math.Abs(constant) / s * _toMetres;
+            return (Radius(start), Radius(end));
         }
 
         public CantLayout Cant(IfcAlignment alignment)

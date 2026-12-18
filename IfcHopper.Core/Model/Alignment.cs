@@ -78,7 +78,54 @@ namespace IfcHopper.Core.Model
             if (horizontal == null) throw new ArgumentNullException(nameof(horizontal));
             if (cant != null && vertical == null) throw new ArgumentException("An alignment with cant needs a vertical layout.");
             GlobalId = GlobalIds.New();
-            UseLayouts(horizontal, vertical, cant);
+            // Segments after Viennese bends are placed with the cant, which turns these bends.
+            UseLayouts(horizontal.WithCant(cant), vertical, cant);
+        }
+
+        /// <summary>
+        /// A new child alignment: other heights, and optionally cant, along the horizontal layout of a parent. It has no line until
+        /// <see cref="AddChild"/> gives it that of its parent. Referents keep their distance and are placed then.
+        /// </summary>
+        /// <exception cref="ArgumentException">There is no vertical layout, which is what a child alignment adds.</exception>
+        public Alignment(string name, VerticalLayout vertical, CantLayout cant = null) : base(name)
+        {
+            if (!(vertical?.Segments.Count > 0)) throw new ArgumentException("A child alignment needs a vertical layout: it gives heights to the horizontal layout of its parent.");
+            GlobalId = GlobalIds.New();
+            LoadLayouts(() => null, () => vertical, () => cant);
+            _evaluation = new Lazy<AlignmentEvaluation>(() => new AlignmentEvaluation(null, new[] { WaitsForParent }));
+            LayoutsEdited = true;
+        }
+
+        /// <summary>Why a child alignment made without a horizontal layout has no line yet.</summary>
+        public const string WaitsForParent = "It has no horizontal layout: connect it to the Alignments input of an alignment, whose horizontal layout it uses.";
+
+        /// <summary>
+        /// Adds a copy of an alignment as a child of this one (IfcRelAggregates): it keeps its vertical and cant layouts, referents and identity, and
+        /// takes the horizontal layout and placement of this one. A horizontal layout of its own is not used. Returns the copy.
+        /// </summary>
+        /// <remarks>A child read from a file is added as it is: its line already follows this alignment.</remarks>
+        /// <exception cref="ArgumentException">
+        /// This alignment has no horizontal layout, the child has no vertical layout, or a referent of the child cannot be placed.
+        /// </exception>
+        public Alignment AddChild(Alignment child)
+        {
+            if (child == null) throw new ArgumentNullException(nameof(child));
+            if (child.Source != null)
+            {
+                Alignments.Add(child);
+                return child;
+            }
+            if (!(Horizontal?.Segments.Count > 0)) throw new ArgumentException($"Alignment {Name} has no horizontal layout, which its child alignments would use.");
+            if (!(child.Vertical?.Segments.Count > 0))
+                throw new ArgumentException($"Child alignment {child.Name} has no vertical layout: a child gives other heights to the horizontal layout of its parent.");
+            var copy = (Alignment)child.Copy();
+            copy.Placement = Placement;
+            copy.UseLayouts(Horizontal.TurnedBy(Cant), child.Vertical, child.Cant);
+            if (copy.Path == null) throw new ArgumentException($"Child alignment {child.Name} cannot be evaluated on the horizontal layout of {Name}. {string.Join(" ", copy.PathWarnings)}");
+            for (int i = 0; i < copy.Referents.Count; i++)
+                if (copy.Referents[i].DistanceAlong.HasValue) copy.Referents[i] = copy.Along(copy.Referents[i]);
+            Alignments.Add(copy);
+            return copy;
         }
 
         /// <summary>True when the layouts were given, not read: writing to the source file compares them with those of the file.</summary>
@@ -105,16 +152,21 @@ namespace IfcHopper.Core.Model
         {
             if (horizontal == null || horizontal.Segments.Count == 0) throw new ArgumentException($"Alignment '{Name}' has no horizontal layout. Give it one to change its line.");
             if (cant?.Segments.Count > 0 && !(vertical?.Segments.Count > 0)) throw new ArgumentException("An alignment with cant needs a vertical layout.");
-            UseLayouts(horizontal, vertical, cant);
+            UseLayouts(horizontal.WithCant(cant), vertical, cant);
             if (Path == null) return;
             for (int i = 0; i < Referents.Count; i++)
                 if (Referents[i].Placement?.Linear != null) Referents[i] = Along(Referents[i]);
         }
 
-        /// <summary>A copy of a referent at its distance and offsets along this alignment.</summary>
+        /// <summary>A copy of a referent at its distance and offsets along this alignment; not placed while the alignment has no line yet.</summary>
         private Referent Along(Referent source)
         {
             var referent = (Referent)source.Copy();
+            if (Path == null && PathWarnings.Contains(WaitsForParent))
+            {
+                referent.Placement = null;
+                return referent;
+            }
             var linear = source.Placement?.Linear;
             referent.Placement = LinearPlacement.Place(this, linear?.DistanceAlong ?? source.DistanceAlong.Value, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, linear?.Axes, linear?.FollowsCant ?? false);
             return referent;
@@ -126,7 +178,7 @@ namespace IfcHopper.Core.Model
         /// <remarks>Set the GlobalId and placement of the alignment first: the referent is placed along it.</remarks>
         public Referent AddStartStation(double station)
         {
-            var referent = new Referent("Start", 0) { Placement = LinearPlacement.Place(this, 0) };
+            var referent = new Referent("Start", 0) { Placement = Path == null && PathWarnings.Contains(WaitsForParent) ? null : LinearPlacement.Place(this, 0) };
             referent.SetType(Referent.StationType);
             referent.SetStation(station);
             referent.GlobalId = GlobalIds.FromSeed($"{GlobalId}/referent/start");

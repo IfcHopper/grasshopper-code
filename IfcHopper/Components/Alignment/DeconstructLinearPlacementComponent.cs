@@ -30,6 +30,7 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Vertical", "Ve", "Vertical offset in document units, positive upwards.", GH_ParamAccess.item);
             pManager.AddPlaneParameter("Axes", "Ax", "Orientation relative to the alignment: X is its direction, Y its left and Z up.", GH_ParamAccess.item);
             pManager.AddBooleanParameter("Follow Cant", "FC", "True when the placement is raised and tilted with the cant.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Station", "St", "Station value at the distance in document units, from the referents of the alignment with a station; the distance when there are none.", GH_ParamAccess.item);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -50,6 +51,7 @@ namespace IfcHopper.Components
             DA.SetData(3, units.FromMetres(linear.OffsetVertical));
             DA.SetData(4, units.ToPlane(linear.Axes ?? Placement.World));
             DA.SetData(5, linear.FollowsCant);
+            DA.SetData(6, units.FromMetres(Stationing.Of(linear.Alignment).StationAt(linear.DistanceAlong)));
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructLinearPlacement;

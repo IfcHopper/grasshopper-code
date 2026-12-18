@@ -530,6 +530,32 @@ namespace IfcHopper.Tests
             Assert.Contains("horizontal layout of its parent", Assert.Throws<NotSupportedException>(() => Write(project, source, out _)).Message);
         }
 
+        /// <summary>A child added to an alignment of a file uses the horizontal curve that is in the file; the rest of the file stays.</summary>
+        [Fact]
+        public void NewChildAlignment_IsAddedToAnAlignmentOfTheFile()
+        {
+            var (project, source) = ReadCopy(WriteObjects(NewAlignment("HV"), "mm"));
+            var parent = project.Alignments[0] = (Alignment)project.Alignments[0].Copy();
+            var child = parent.AddChild(new Alignment("Child", AlignmentWriteTests.ChildProfile()));
+            var site = project.Sites[0];
+            site.Elements.Add(new Element("On new child", "IfcBuildingElementProxy") { Placement = LinearPlacement.Place(child, 120, -1) });
+
+            var path = Write(project, source, out var warnings);
+            Assert.Empty(warnings);
+            var read = IfcBackend.Reader.Read(path).Project;
+            var readChild = Assert.Single(read.Alignments[0].Alignments);
+            Assert.Empty(readChild.PathWarnings);
+            AssertSameLine(new Alignment("Expected", Curves(), AlignmentWriteTests.ChildProfile()).Path, readChild.Path, 1e-6);
+            var element = TestModel.Descendants(read).OfType<Element>().Single(e => e.Name == "On new child");
+            Assert.Equal(readChild.GlobalId, element.Placement.Linear.AlignmentId);
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                Assert.Single(ifc.Instances.OfType<IfcAlignmentHorizontal>());
+                Assert.Single(ifc.Instances.OfType<IfcGradientCurve>().Select(g => g.BaseCurve.EntityLabel).Distinct());
+                AssertValid(ifc);
+            }
+        }
+
         [Fact]
         public void DeletedChildAlignment_LeavesItsParentAlone()
         {

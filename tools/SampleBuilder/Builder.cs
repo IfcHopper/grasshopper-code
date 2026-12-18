@@ -172,6 +172,8 @@ namespace SampleBuilder
                             Console.WriteLine($"{proxy.Desc.Name}: {string.Join(", ", component.Params.Input.Select(p => p.Name))} -> {string.Join(", ", component.Params.Output.Select(p => p.Name))}");
                     return 0;
                 }
+                var guide = Array.IndexOf(args, "--guide-images");
+                if (guide >= 0 && guide + 1 < args.Length) return GuideImages.Run(Path.GetFullPath(args[guide + 1]));
                 var docs = Array.IndexOf(args, "--docs");
                 if (docs >= 0)
                 {

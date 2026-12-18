@@ -18,6 +18,7 @@ namespace IfcHopper.Components
             public const int StartRadii = 3;
             public const int EndRadii = 4;
             public const int Curve = 5;
+            public const int GravityHeights = 6;
         }
 
         public HorizontalLayoutComponent()
@@ -35,25 +36,32 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Start Radii", "R0", "Radius at the start of each segment in document units: positive turning left, negative turning right, 0 when straight. Empty: straight.", GH_ParamAccess.list);
             pManager.AddNumberParameter("End Radii", "R1", "Radius at the end of each segment, like Start Radii. Empty: equal to the start. Transitions need different radii.", GH_ParamAccess.list);
             pManager.AddCurveParameter("Curve", "C", "Curve of lines and arcs to use instead of the other inputs. It must be level; its height is not used. Other spans are an error: use the lists for transitions.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Gravity Heights", "GH", "Height of the gravity centre line above the track for each segment in document units, needed by Viennese bends and ignored by other types. Empty: none.", GH_ParamAccess.list);
             for (int i = 0; i < pManager.ParamCount; i++) pManager[i].Optional = true;
         }
 
         private protected override AlignmentLayout CreateLayout(IGH_DataAccess DA, DocumentUnits units)
         {
-            var curve = ReadCurve(DA, Input.Curve, Input.Start, Input.Types, Input.Lengths, Input.StartRadii, Input.EndRadii);
+            var curve = ReadCurve(DA, Input.Curve, Input.Start, Input.Types, Input.Lengths, Input.StartRadii, Input.EndRadii, Input.GravityHeights);
             if (curve != null) return FromCurve(curve, units);
 
             var types = ReadTypes(DA, Input.Types, ", or a curve of lines and arcs");
             if (types == null) return null;
-            double?[] lengths = ReadValues(DA, Input.Lengths, types.Count, true), start = ReadValues(DA, Input.StartRadii, types.Count), end = ReadValues(DA, Input.EndRadii, types.Count);
+            double?[] lengths = ReadValues(DA, Input.Lengths, types.Count, true), start = ReadValues(DA, Input.StartRadii, types.Count), end = ReadValues(DA, Input.EndRadii, types.Count),
+                gravity = ReadValues(DA, Input.GravityHeights, types.Count);
 
             var plane = Plane.WorldXY;
             if (ComponentInputs.IsSupplied(Params.Input[Input.Start]) && (!DA.GetData(Input.Start, ref plane) || !plane.IsValid)) throw new ArgumentException("Start is empty or invalid.");
             if (plane.ZAxis.Z < 1 - 1e-9) throw new ArgumentException("The start plane must be level, with Z up.");
             ReportHeight(plane.OriginZ, units);
 
-            return HorizontalLayout.Create(units.ToMetres(plane.OriginX), units.ToMetres(plane.OriginY), Math.Atan2(plane.XAxis.Y, plane.XAxis.X),
-                types.Select((type, i) => (type, units.ToMetres(lengths[i].Value), units.ToMetres(start[i] ?? 0), units.ToMetres(end[i] ?? start[i] ?? 0))));
+            var layout = HorizontalLayout.Create(units.ToMetres(plane.OriginX), units.ToMetres(plane.OriginY), Math.Atan2(plane.XAxis.Y, plane.XAxis.X),
+                types.Select((type, i) => (type, units.ToMetres(lengths[i].Value), units.ToMetres(start[i] ?? 0), units.ToMetres(end[i] ?? start[i] ?? 0),
+                    gravity[i].HasValue ? units.ToMetres(gravity[i].Value) : (double?)null)));
+            var bend = layout.Segments.FirstOrDefault(s => s.Type == "VIENNESEBEND");
+            if (bend != null && bend != layout.Segments[layout.Segments.Count - 1])
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "A Viennese bend also turns with the change of the cant over it. The segments after it are placed as if the cant did not change; the Alignment component places them with its cant.");
+            return layout;
         }
 
         private HorizontalLayout FromCurve(Curve curve, DocumentUnits units)

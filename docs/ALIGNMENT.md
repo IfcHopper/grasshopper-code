@@ -141,7 +141,8 @@ Steps 1 and 2 can ship in an early beta: they are useful on their own and do not
 ## Transition curves and cant (step 3)
 
 - **Horizontal:** the heading is the integral of the curvature formula of each type; points come from integrating it. A cubic is y = x³·Δκ / (6·L), starting where the clothoid it approximates has the start curvature.
-- **Viennese bend:** needs the cant layout and the height of the gravity centre line. The cant angle in its formula is taken as cant / rail head distance.
+- **Viennese bend:** needs the cant layout and the height of the gravity centre line. The cant angle in its formula is taken as cant / rail head distance. Its end direction depends on the cant, so a new layout places the segments after the first bend again once the cant is known (`HorizontalLayout.WithCant`, called by the Alignment constructor and `SetLayouts`). A child alignment evaluates the shared horizontal curve with the cant of its parent.
+- **Vertical clothoid:** the curvature changes linearly along the sloping length, as the specification says, and the segment covers its horizontal length. Its end gradient follows from the radii at the start and end. The layout in IFC has no field for these radii (`RadiusOfCurvature` should be empty), so they are read from the `IfcClothoid` of the segment curve; without that curve the layout cannot be evaluated.
 - **Cant:** the track centre rises by the mean of both rails, and the frame tilts around the horizontal tangent by arcsin((right - left) / rail head distance).
 - **Cant in curves:** a segment of `IfcSegmentedReferenceCurve` is placed at (distance, height of the track centre) with the tilted up direction as Axis. Height and tilt change to the values of the next segment in proportion to the curvature of the parent curve, or linearly when the parent is a line.
 - **Offsets** of linear placements stay horizontal and vertical, as `IfcPointByDistanceExpression` says. Only the axes tilt, including those of sectioned solids.
@@ -153,6 +154,7 @@ Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.c
 
 - **Link:** `Placement.Linear` holds the position along the alignment. Placements computed from a linear one are free, and so is a plane made from it. An internalised Linear Placement keeps its plane only.
 - **Cant:** an object refers either to the line with cant (`IfcSegmentedReferenceCurve`) or to the gradient curve under it. The second keeps it upright at the height of the vertical layout; the signals in the buildingSMART example do this, so it is the default.
+- **By station:** Linear Placement takes a Distance or a Station. `Stationing.DistancesOf` gives the distances where a station value occurs: none in the gap of a forward jump, several where a backward jump repeats values (the first is used, with a warning). At a jump the value after it counts. Deconstruct Linear Placement gives the station of a placement.
 - **Reading:** the alignment is found by its curve. For objects on the horizontal curve under a gradient curve, the missing height goes into the vertical offset. A longitudinal offset is added to the distance. A linear placement on another curve, or in another coordinate system than its alignment, gets no link.
 - **Writing:** `PlacementRelTo` is the placement of the alignment. `CartesianPosition` is always written, in the same coordinate system. `IfcRelPositions` is kept when it names the alignment or one of its referents, and otherwise changed to the alignment.
 - **In place:** objects can change between local and linear placements. Parts, openings and other placements relative to the object follow. An object whose alignment is not in the file is an error.
@@ -162,11 +164,15 @@ Checked on 2026-12-16 against the [buildingSMART rail test set](https://github.c
 ## Writing alignments (step 5)
 
 - **New files and existing IFC4X3 files.** In an existing file the new alignment comes next to those of the file. With the GlobalId of one of them it [replaces that one](#editing-alignments-step-6).
-- **Left out, with a warning:** all alignments in IFC4 and IFC2X3; alignments without a horizontal layout, with cant but no vertical layout, with Helmert, Viennese bend or vertical clothoid segments, and child alignments. Objects on them get a fixed position. An object on an alignment that is not in the model at all is an error.
+- **Left out, with a warning:** all alignments in IFC4 and IFC2X3; alignments without a horizontal layout (also child alignments connected to Project instead of to their parent), and alignments with cant but no vertical layout. Objects on them get a fixed position. An object on an alignment that is not in the model at all is an error.
 - **Gaps:** layouts made from lists are continuous: each segment starts at the end point and direction, or the end height, of the one before. Gradients and directions may jump; the components warn. The heights and cant should cover the length of the horizontal layout; Alignment warns when they do not.
 - **Start station:** a referent of type `STATION` at distance 0 with `Pset_Stationing`.
 - **Vertical arcs:** `SegmentStart` is measured on the parent circle from its own start, as in the reference files. Starting at 0 instead is also valid by the text of the specification, but IfcOpenShell 0.9 then gives the arc a wrong length.
 - **Cant transitions:** only the ratio of the parent curve's curvatures has a meaning in IfcHopper, and the specification does not define its scale. The writer makes the height equal to curvature × length², as IfcOpenShell reads it.
+- **Helmert curve:** two `IfcCurveSegment`s with `IfcSecondOrderPolynomialSpiral` parents, one per half, both in the representation of the one layout segment. The same for Helmert cant.
+- **Viennese bend:** one `IfcSeventhOrderPolynomialSpiral`, whose coefficients hold the gravity term 420·h·Δψ/L²; the segment has `GravityCenterLineHeight`. Viennese cant is a seventh order spiral too.
+- **Vertical clothoid:** an `IfcClothoid` parent with the radii of the layout; `RadiusOfCurvature` stays empty.
+- **Child alignments:** aggregated to their parent with `IfcRelAggregates`. They nest only their vertical and cant layouts, and their `IfcGradientCurve` uses the horizontal `IfcCompositeCurve` of the parent, new or in the file. `Alignment.AddChild` gives a copy of the child the horizontal layout and placement of its parent; a child read from a file is added as it is.
 - **Tilt:** the file stores the tilt at the ends of a segment and interpolates it, while the layout interpolates the cant. For 120 mm cant the rails differ by at most 0.025 mm within a transition.
 
 Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss, cosine and sine transitions with vertical arcs, parabolas and cant, in metres and millimetres) have no schema or WHERE rule errors, and its curves agree with those of IfcHopper within 0.001 mm. Its frames pitch with the gradient, those of IfcHopper do not. This was a manual check; the tests only validate attributes, cardinalities and inverses. Written files were also opened in the ifclite viewer on 2026-12-17.
@@ -186,8 +192,8 @@ Checked on 2026-12-17 with IfcOpenShell 0.9.0: ten files (clothoid, cubic, Bloss
 - **In Grasshopper** the objects of the model keep the position they were read with until the file is written and read again. Objects placed along the output of Modify Alignment are on the new line at once.
 - **Added heights:** objects that were on the horizontal curve follow the new heights. **Removed heights or cant:** the objects go to the curve that is left. After adding cant, objects stay upright until they are placed with Follow Cant. A sectioned solid needs a line with heights, so removing them gives a warning.
 - **Other curves:** a line that the file gives as a polyline, or only as a curve without layouts, is replaced by curves of the layouts. The horizontal layout is needed then.
-- **Segments that can only be read** (Helmert, Viennese bend, vertical clothoid) may stay in a layout that does not change. Changing the cant on Viennese bends is an error, since their shape depends on it.
-- **Child alignments** have the horizontal layout of their parent, so it can only be changed there. Creating them is not supported.
+- **Viennese bends:** changing the cant of an alignment with Viennese bends writes its horizontal layout anew too, since their shape depends on the cant.
+- **Child alignments** have the horizontal layout of their parent, so it can only be changed there. The Alignments input of Modify Alignment replaces them: new ones are added, missing ones are deleted. New children follow a changed horizontal layout of their parent.
 - **Coordinate system:** layouts are in that of the alignment. A new alignment that replaces one of the file by its GlobalId is in world coordinates, like any new alignment.
 - **Deleting:** an alignment left out of the Alignments input of Modify Project is deleted with its layouts, referents, child alignments and curves. The objects along it get a local placement at the same position, with a warning. Curves that something else uses, such as a sectioned solid, stay.
 - **Other schemas:** converting an edited model to IFC4 or IFC2X3 writes the objects at their position before the edit, with a warning. Write an IFC4X3 file first, then read and convert that.
@@ -240,6 +246,6 @@ Checked headless with `--check-alignment-views` on the signal fixture in metres 
 Agreed on 2026-12-16:
 
 1. **Toolbar:** the alignment components get their own Alignment panel; the Project panel already uses four rows.
-2. **Transition types:** clothoid, cubic, Bloss, cosine and sine can be created. Helmert and Viennese bend are read but not created in 1.1.
-3. **Linear Placement input:** distance along only. Station values need rules for jumps and overlaps and come later.
-4. **Child alignments** (several vertical layouts on one horizontal layout): read only in 1.1.
+2. **Transition types:** all horizontal, vertical and cant types of IFC 4.3 can be created. (Until 2026-12-18 Helmert, Viennese bend and vertical clothoid were read only.)
+3. **Linear Placement input:** a distance along or a station value. Where a station occurs more than once the first place is used, with a warning; in the gap of a forward jump it is an error. (Until 2026-12-18 distance only.)
+4. **Child alignments** (several vertical layouts on one horizontal layout) can be created: Alignment without a horizontal layout, connected to the Alignments input of its parent. (Until 2026-12-18 read only.)

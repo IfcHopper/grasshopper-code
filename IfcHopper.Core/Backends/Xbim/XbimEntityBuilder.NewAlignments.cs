@@ -38,20 +38,22 @@ namespace IfcHopper.Core.Backends.Xbim
                     Warn($"Objects placed along the edited alignment '{source.Name}' are written at their position before the edit. Write an IFC4X3 file first, then read and convert that.");
                 return Omit();
             }
-            var problem = parent is Alignment ? "child alignments cannot be written yet." : Unwritable(source);
+            IfcCompositeCurve parentPlan = null;
+            var problem = parent is Alignment parentAlignment ? ChildUnwritable(parentAlignment, source, out parentPlan) : Unwritable(source);
             if (problem != null)
             {
                 Warn($"Alignment '{source.Name}' is not written: {problem}");
                 return Omit();
             }
 
-            var world = source.Placement ?? Placement.World;
+            // A child alignment is in the coordinate system of its parent, whose horizontal curve it uses.
+            var world = parentPlan != null ? frame.World : source.Placement ?? Placement.World;
             var entity = _ifc.Instances.New<IfcAlignment>(a => SetRoot(a, source));
             _newAlignments[entity.GlobalId] = entity;
             entity.ObjectPlacement = (IfcObjectPlacement)NewLocalPlacement(frame, world);
             SetPredefinedType(entity, source, Alignment.IfcClass);
 
-            CheckCurve(entity, source, AddLayouts(entity, source));
+            CheckCurve(entity, source, AddLayouts(entity, source, parentPlan));
             AddReferents(entity, source.Referents);
             AddPropertySets(source, entity);
             Classify(entity, source.Classifications);
@@ -78,11 +80,40 @@ namespace IfcHopper.Core.Backends.Xbim
             return evaluation.Path == null ? string.Join(" ", evaluation.Warnings) : null;
         }
 
+        /// <summary>Why a child alignment cannot be written, or null; gives the horizontal curve of the parent in the file.</summary>
+        private string ChildUnwritable(Alignment parent, Alignment source, out IfcCompositeCurve plan)
+        {
+            plan = null;
+            if (!(source.Vertical?.Segments.Count > 0)) return "a child alignment needs a vertical layout.";
+            var problem = Unwritable(source);
+            if (problem != null) return problem;
+            var entity = parent.GlobalId == null ? null
+                : _newAlignments.TryGetValue(parent.GlobalId, out var added) ? added
+                : _ifc.Instances.OfType<IfcAlignment>().FirstOrDefault(a => a.GlobalId == parent.GlobalId);
+            plan = entity == null ? null : PlanCurve(entity);
+            return plan == null ? $"its parent '{parent.Name}' has no horizontal curve in the file (IfcCompositeCurve) for it to use." : null;
+        }
+
+        /// <summary>The horizontal curve of an alignment: the composite curve under its gradient and segmented reference curves; null when it has none.</summary>
+        internal static IfcCompositeCurve PlanCurve(IfcAlignment alignment)
+        {
+            var curves = alignment.Representation?.Representations.SelectMany(r => r.Items).OfType<IfcCurve>() ?? Enumerable.Empty<IfcCurve>();
+            foreach (var item in curves)
+            {
+                var curve = item;
+                while (curve is IfcSegmentedReferenceCurve || curve is IfcGradientCurve)
+                    curve = curve is IfcSegmentedReferenceCurve reference ? reference.BaseCurve : ((IfcGradientCurve)curve).BaseCurve;
+                if (curve is IfcCompositeCurve composite) return composite;
+            }
+            return null;
+        }
+
         internal static IEnumerable<string> Unsupported(AlignmentLayout layout, IReadOnlyList<string> creatable) =>
             layout == null ? Enumerable.Empty<string>() : layout.AllSegments.Select(s => s.Type).Except(creatable).Select(t => $"{t} ({layout.Kind.ToLowerInvariant()})");
 
         /// <summary>Writes the layouts and the representation of the alignment; returns its line.</summary>
-        private IfcCurve AddLayouts(IfcAlignment entity, Alignment source)
+        /// <param name="parentPlan">For a child alignment, the horizontal curve of its parent: it then nests only its vertical and cant layouts.</param>
+        private IfcCurve AddLayouts(IfcAlignment entity, Alignment source, IfcCompositeCurve parentPlan)
         {
             // Layouts and segments have the coordinate system of the alignment.
             var placement = _ifc.Instances.New<IfcLocalPlacement>(p =>
@@ -91,10 +122,15 @@ namespace IfcHopper.Core.Backends.Xbim
                 p.RelativePlacement = (IfcAxis2Placement3D)NewAxis(Placement.World);
             });
 
-            var horizontal = NewLayout<IfcAlignmentHorizontal>(entity, placement);
-            var layouts = new List<IfcObjectDefinition> { horizontal };
-            var plan = NewCurve<IfcCompositeCurve>();
-            WriteSegments(horizontal, plan, source.Horizontal);
+            var layouts = new List<IfcObjectDefinition>();
+            var plan = parentPlan;
+            if (plan == null)
+            {
+                var horizontal = NewLayout<IfcAlignmentHorizontal>(entity, placement);
+                layouts.Add(horizontal);
+                plan = NewCurve<IfcCompositeCurve>();
+                WriteSegments(horizontal, plan, source.Horizontal, source.Cant);
+            }
             IfcCurve line = plan;
 
             if (source.Vertical?.Segments.Count > 0)
@@ -142,27 +178,32 @@ namespace IfcHopper.Core.Backends.Xbim
             });
 
         /// <summary>Writes the segments of a layout and of its curve; both must have none.</summary>
-        internal void WriteSegments(IfcLinearElement layout, IfcCompositeCurve curve, AlignmentLayout source)
+        /// <param name="cant">The cant of the alignment, which shapes Viennese bends of a horizontal layout; null when there is none.</param>
+        internal void WriteSegments(IfcLinearElement layout, IfcCompositeCurve curve, AlignmentLayout source, CantLayout cant = null)
         {
             switch (source)
             {
                 case HorizontalLayout horizontal:
-                    AddSegments(layout, NewParameters(horizontal),
-                        NewSegments(horizontal.Segments.Select(s => LayoutCurves.Horizontal(s, null)).ToList(), i => Parent(horizontal.Segments[i])), curve);
+                    var cantCurve = LayoutCurves.CantOf(cant);
+                    AddSegments(layout, NewParameters(horizontal, cantCurve),
+                        NewSegments(horizontal.Segments.Select(s => LayoutCurves.Horizontal(s, cantCurve)).ToList(), i => Parent(horizontal.Segments[i], cantCurve)), curve);
                     break;
                 case VerticalLayout vertical:
                     var profile = vertical.Segments.Select(LayoutCurves.Vertical).ToList();
                     AddSegments(layout, NewParameters(vertical), NewSegments(profile, i => Parent(vertical.Segments[i], profile[i])), curve);
                     break;
-                case CantLayout cant:
-                    ((IfcAlignmentCant)layout).RailHeadDistance = cant.RailHeadDistance * _fromMetres;
-                    AddSegments(layout, NewParameters(cant), NewSegments(cant), curve);
+                case CantLayout canted:
+                    ((IfcAlignmentCant)layout).RailHeadDistance = canted.RailHeadDistance * _fromMetres;
+                    AddSegments(layout, NewParameters(canted), NewSegments(canted), curve);
                     break;
             }
         }
 
-        /// <summary>Nests a segment for each design parameter and curve in the layout, and adds the curves to the curve of the layout.</summary>
-        private void AddSegments(IfcLinearElement layout, IReadOnlyList<IfcAlignmentParameterSegment> parameters, IReadOnlyList<IfcCurveSegment> curves, IfcCompositeCurve curve)
+        /// <summary>
+        /// Nests a segment for each design parameter in the layout, represented by its curve segments, and adds the curve segments to the curve of
+        /// the layout. A segment has more than one curve segment where IFC gives its parts different parent curves, as for the halves of a Helmert curve.
+        /// </summary>
+        private void AddSegments(IfcLinearElement layout, IReadOnlyList<IfcAlignmentParameterSegment> parameters, IReadOnlyList<IReadOnlyList<IfcCurveSegment>> curves, IfcCompositeCurve curve)
         {
             var placement = layout.ObjectPlacement;
             Nest(layout, parameters.Select((p, i) => (IfcObjectDefinition)_ifc.Instances.New<IfcAlignmentSegment>(s =>
@@ -170,18 +211,18 @@ namespace IfcHopper.Core.Backends.Xbim
                 SetRelation(s, layout, "segment/" + i);
                 s.ObjectPlacement = placement;
                 s.DesignParameters = p;
-                s.Representation = _ifc.Instances.New<IfcProductDefinitionShape>(r => r.Representations.Add(NewCurveRepresentation("Axis", "Segment", curves[i])));
+                s.Representation = _ifc.Instances.New<IfcProductDefinitionShape>(r => r.Representations.Add(NewCurveRepresentation("Axis", "Segment", curves[i].ToArray())));
             })).ToList(), "segments");
-            curve.Segments.AddRange(curves);
+            curve.Segments.AddRange(curves.SelectMany(c => c));
         }
 
-        internal IfcShapeRepresentation NewCurveRepresentation(string identifier, string type, IfcRepresentationItem item) =>
+        internal IfcShapeRepresentation NewCurveRepresentation(string identifier, string type, params IfcRepresentationItem[] items) =>
             _ifc.Instances.New<IfcShapeRepresentation>(r =>
             {
                 r.ContextOfItems = (IfcRepresentationContext)SubContext("Axis");
                 r.RepresentationIdentifier = identifier;
                 r.RepresentationType = type;
-                r.Items.Add(item);
+                r.Items.AddRange(items);
             });
 
         internal void Nest(IfcObjectDefinition parent, IReadOnlyCollection<IfcObjectDefinition> children, string kind) =>
@@ -192,9 +233,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 r.RelatedObjects.AddRange(children);
             });
 
-        private List<IfcAlignmentParameterSegment> NewParameters(HorizontalLayout layout)
+        private List<IfcAlignmentParameterSegment> NewParameters(HorizontalLayout layout, CantCurve cant)
         {
-            IfcAlignmentParameterSegment New(string type, double[] point, double direction, double length, double startRadius, double endRadius) =>
+            IfcAlignmentParameterSegment New(string type, double[] point, double direction, double length, double startRadius, double endRadius, double? gravity) =>
                 _ifc.Instances.New<IfcAlignmentHorizontalSegment>(p =>
                 {
                     p.StartPoint = (IfcCartesianPoint)NewPoint(point.Select(v => v * _fromMetres));
@@ -202,12 +243,14 @@ namespace IfcHopper.Core.Backends.Xbim
                     p.StartRadiusOfCurvature = startRadius * _fromMetres;
                     p.EndRadiusOfCurvature = endRadius * _fromMetres;
                     p.SegmentLength = length * _fromMetres;
+                    if (gravity.HasValue) p.GravityCenterLineHeight = gravity.Value * _fromMetres;
                     SetEnum(p, "PredefinedType", type);
                 });
             var last = layout.Segments[layout.Segments.Count - 1];
-            var end = LayoutCurves.Horizontal(last, null).At(last.Length);
-            return layout.Segments.Select(s => New(s.Type, new[] { s.StartX, s.StartY }, s.StartDirection, s.Length, s.StartRadius, s.EndRadius))
-                .Append(New("LINE", end.Point, end.Angle, 0, 0, 0)).ToList();
+            var end = LayoutCurves.Horizontal(last, cant).At(last.Length);
+            return layout.Segments.Select(s => New(s.Type, new[] { s.StartX, s.StartY }, s.StartDirection, s.Length, s.StartRadius, s.EndRadius,
+                    s.Type == "VIENNESEBEND" ? s.GravityCenterLineHeight : null))
+                .Append(New("LINE", end.Point, end.Angle, 0, 0, 0, null)).ToList();
         }
 
         private List<IfcAlignmentParameterSegment> NewParameters(VerticalLayout layout)
@@ -248,25 +291,39 @@ namespace IfcHopper.Core.Backends.Xbim
                 .Append(New("CONSTANTCANT", last.StartDistance + last.Length, 0, last.EndLeft, last.EndLeft, last.EndRight, last.EndRight)).ToList();
         }
 
-        /// <summary>Curve segments of a horizontal or vertical layout, placed at their start point and direction, with the closing segment.</summary>
-        private List<IfcCurveSegment> NewSegments(IReadOnlyList<CurveSegment2D> curves, Func<int, (IfcCurve Curve, double Start, double Length)> parent)
+        /// <summary>
+        /// Curve segments of a horizontal or vertical layout, one list per layout segment, placed at their start point and direction, with the
+        /// closing segment last.
+        /// </summary>
+        /// <param name="parent">The parent curves of a layout segment, each with the fraction of the segment's length at which it starts.</param>
+        private List<IReadOnlyList<IfcCurveSegment>> NewSegments(IReadOnlyList<CurveSegment2D> curves, Func<int, IReadOnlyList<Piece>> parent)
         {
-            IfcCurveSegment New((double[] Point, double Angle) start, (IfcCurve, double, double) trimmed, IfcTransitionCode transition) =>
+            IfcCurveSegment New((double[] Point, double Angle) start, Piece piece, IfcTransitionCode transition) =>
                 NewSegment(_ifc.Instances.New<IfcAxis2Placement2D>(a =>
                 {
                     a.Location = (IfcCartesianPoint)NewPoint(start.Point.Select(v => v * _fromMetres));
                     a.RefDirection = (IfcDirection)NewDirection(new[] { Math.Cos(start.Angle), Math.Sin(start.Angle) });
-                }), trimmed, transition);
+                }), piece, transition);
 
-            var ends = curves.Select(c => c.At(c.Length)).ToList();
-            var result = new List<IfcCurveSegment>();
+            var result = new List<IReadOnlyList<IfcCurveSegment>>();
             for (int i = 0; i < curves.Count; i++)
             {
-                var last = i == curves.Count - 1;
-                result.Add(New(curves[i].At(0), parent(i), Join(ends[i], curves[i].CurvatureAt(curves[i].Length),
-                    last ? ends[i] : curves[i + 1].At(0), last ? 0 : curves[i + 1].CurvatureAt(0))));
+                var curve = curves[i];
+                var pieces = parent(i);
+                var group = new List<IfcCurveSegment>();
+                for (int j = 0; j < pieces.Count; j++)
+                {
+                    bool lastPiece = j == pieces.Count - 1, last = lastPiece && i == curves.Count - 1;
+                    double from = pieces[j].At * curve.Length, to = lastPiece ? curve.Length : pieces[j + 1].At * curve.Length;
+                    var end = curve.At(to);
+                    var next = last ? end : lastPiece ? curves[i + 1].At(0) : end;
+                    var nextCurvature = last ? 0 : lastPiece ? curves[i + 1].CurvatureAt(0) : curve.CurvatureAt(to);
+                    group.Add(New(curve.At(from), pieces[j], Join(end, curve.CurvatureAt(to), next, nextCurvature)));
+                }
+                result.Add(group);
             }
-            result.Add(New(ends[curves.Count - 1], NewLine(0), IfcTransitionCode.DISCONTINUOUS));
+            var final = curves[curves.Count - 1];
+            result.Add(new[] { New(final.At(final.Length), Whole(NewLine(0)), IfcTransitionCode.DISCONTINUOUS) });
             return result;
         }
 
@@ -280,16 +337,17 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Curve segments of a cant layout: placed at (distance along, height of the track centre) with the tilted up direction as Axis. Between them
-        /// both change in proportion to the curvature of the parent curve.
+        /// Curve segments of a cant layout, one list per layout segment, with the closing segment last: placed at (distance along, height of the
+        /// track centre) with the tilted up direction as Axis. Between them both change in proportion to the curvature of the parent curve.
         /// </summary>
         /// <remarks>
         /// IFC does not say how curvature gives a height. The height written here is curvature · length², which holds in every length unit and is what
-        /// IfcOpenShell reads; some older files use curvature · length.
+        /// IfcOpenShell reads; some older files use curvature · length. Only the change of curvature within a parent curve has a meaning, so the
+        /// halves of a Helmert curve use the same scale.
         /// </remarks>
-        private List<IfcCurveSegment> NewSegments(CantLayout layout)
+        private List<IReadOnlyList<IfcCurveSegment>> NewSegments(CantLayout layout)
         {
-            IfcCurveSegment New(double distance, double left, double right, (IfcCurve, double, double) trimmed, IfcTransitionCode transition)
+            IfcCurveSegment New(double distance, double left, double right, Piece piece, IfcTransitionCode transition)
             {
                 var sine = (right - left) / layout.RailHeadDistance;
                 return NewSegment(_ifc.Instances.New<IfcAxis2Placement3D>(a =>
@@ -297,10 +355,11 @@ namespace IfcHopper.Core.Backends.Xbim
                     a.Location = (IfcCartesianPoint)NewPoint(new[] { distance * _fromMetres, (left + right) / 2 * _fromMetres, 0 });
                     a.Axis = (IfcDirection)NewDirection(new[] { 0, sine, Math.Sqrt(1 - sine * sine) });
                     a.RefDirection = (IfcDirection)NewDirection(new[] { 1.0, 0, 0 });
-                }), trimmed, transition);
+                }), piece, transition);
             }
 
-            var result = layout.Segments.Select(s =>
+            var result = new List<IReadOnlyList<IfcCurveSegment>>();
+            foreach (var s in layout.Segments)
             {
                 double start = s.StartLeft + s.StartRight, end = s.EndLeft + s.EndRight;
                 // Rails that move in opposite directions leave the centre where it is: use the cant instead.
@@ -309,16 +368,41 @@ namespace IfcHopper.Core.Backends.Xbim
                     start = s.StartRight - s.StartLeft;
                     end = s.EndRight - s.EndLeft;
                 }
-                var parent = Math.Abs(end - start) < 1e-12 ? NewLine(s.Length * _fromMetres)
-                    : Transition(s.Type, s.Length * _fromMetres, start / 2 / (s.Length * s.Length * _fromMetres), end / 2 / (s.Length * s.Length * _fromMetres));
-                return New(s.StartDistance, s.StartLeft, s.StartRight, parent, IfcTransitionCode.CONTINUOUS);
-            }).ToList();
+                var length = s.Length * _fromMetres;
+                var pieces = Math.Abs(end - start) < 1e-12 ? new[] { Whole(NewLine(length)) }
+                    : Transition(s.Type, length, start / 2 / (s.Length * length), end / 2 / (s.Length * length));
+                var shape = TransitionShape.Of(s.Type);
+                result.Add(pieces.Select(p =>
+                {
+                    var f = p.At == 0 || shape == null ? p.At : shape.Value(p.At);
+                    return New(s.StartDistance + p.At * s.Length, s.StartLeft + f * (s.EndLeft - s.StartLeft), s.StartRight + f * (s.EndRight - s.StartRight), p, IfcTransitionCode.CONTINUOUS);
+                }).ToList());
+            }
             var last = layout.Segments[layout.Segments.Count - 1];
-            result.Add(New(last.StartDistance + last.Length, last.EndLeft, last.EndRight, NewLine(0), IfcTransitionCode.DISCONTINUOUS));
+            result.Add(new[] { New(last.StartDistance + last.Length, last.EndLeft, last.EndRight, Whole(NewLine(0)), IfcTransitionCode.DISCONTINUOUS) });
             return result;
         }
 
-        private IfcCurveSegment NewSegment(IfcPlacement placement, (IfcCurve Curve, double Start, double Length) trimmed, IfcTransitionCode transition) =>
+        /// <summary>A parent curve trimmed to a part of a layout segment, which starts at the fraction <see cref="At"/> of the segment's length.</summary>
+        private readonly struct Piece
+        {
+            public IfcCurve Curve { get; }
+            public double Start { get; }
+            public double Length { get; }
+            public double At { get; }
+
+            public Piece(IfcCurve curve, double start, double length, double at)
+            {
+                Curve = curve;
+                Start = start;
+                Length = length;
+                At = at;
+            }
+        }
+
+        private static Piece Whole((IfcCurve Curve, double Start, double Length) trimmed) => new Piece(trimmed.Curve, trimmed.Start, trimmed.Length, 0);
+
+        private IfcCurveSegment NewSegment(IfcPlacement placement, Piece trimmed, IfcTransitionCode transition) =>
             _ifc.Instances.New<IfcCurveSegment>(s =>
             {
                 s.Transition = transition;
@@ -330,21 +414,25 @@ namespace IfcHopper.Core.Backends.Xbim
 
         // The parent curves below are in file units: start and length are distances on the curve, the length negative for right turns on a circle.
 
-        private (IfcCurve Curve, double Start, double Length) Parent(HorizontalSegment segment)
+        private IReadOnlyList<Piece> Parent(HorizontalSegment segment, CantCurve cant)
         {
             double Curvature(double radius) => radius == 0 ? 0 : 1 / (radius * _fromMetres);
             double length = segment.Length * _fromMetres, start = Curvature(segment.StartRadius), end = Curvature(segment.EndRadius);
-            return segment.Type == "LINE" ? NewLine(length)
-                : segment.Type == "CIRCULARARC" || start == end ? NewArc(start, length)
-                : Transition(segment.Type, length, start, end);
+            if (segment.Type == "LINE") return new[] { Whole(NewLine(length)) };
+            if (segment.Type == "CIRCULARARC" || start == end && segment.Type != "VIENNESEBEND") return new[] { Whole(NewArc(start, length)) };
+            var gravity = segment.Type == "VIENNESEBEND" ? LayoutCurves.GravityTerm(segment, cant) / _fromMetres : 0;
+            return Transition(segment.Type, length, start, end, gravity);
         }
 
-        private (IfcCurve Curve, double Start, double Length) Parent(VerticalSegment segment, CurveSegment2D curve)
+        private IReadOnlyList<Piece> Parent(VerticalSegment segment, CurveSegment2D curve)
         {
             var length = curve.Length * _fromMetres;
+            if (segment.Type == "CLOTHOID")
+                // The clothoid in the plane of distance and height, by its sloping length, as LayoutCurves builds it.
+                return Transition("CLOTHOID", length, curve.CurvatureAt(0) / _fromMetres, curve.CurvatureAt(curve.Length) / _fromMetres);
             switch (curve.Shape)
             {
-                case SegmentShape.Straight: return NewLine(length);
+                case SegmentShape.Straight: return new[] { Whole(NewLine(length)) };
                 case SegmentShape.Circular:
                     {
                         // The same part of the circle as the segment: other software does not turn the parent curves of heights into the gradient.
@@ -354,10 +442,10 @@ namespace IfcHopper.Core.Backends.Xbim
                             c.Position = NewPosition(-radius * Math.Sin(angle), radius * Math.Cos(angle));
                             c.Radius = Math.Abs(radius);
                         });
-                        return radius > 0 ? (circle, radius * (angle + 1.5 * Math.PI), length) : (circle, -radius * (angle + Math.PI / 2), -length);
+                        return new[] { radius > 0 ? new Piece(circle, radius * (angle + 1.5 * Math.PI), length, 0) : new Piece(circle, -radius * (angle + Math.PI / 2), -length, 0) };
                     }
                 default:
-                    return (NewPolynomial(0, segment.StartGradient, (segment.EndGradient - segment.StartGradient) / (2 * segment.Length * _fromMetres)), 0, length);
+                    return new[] { new Piece(NewPolynomial(0, segment.StartGradient, (segment.EndGradient - segment.StartGradient) / (2 * segment.Length * _fromMetres)), 0, length, 0) };
             }
         }
 
@@ -401,50 +489,92 @@ namespace IfcHopper.Core.Backends.Xbim
             });
 
         /// <summary>
-        /// Parent curve whose curvature changes from <paramref name="start"/> to <paramref name="end"/> over a length. The terms are the coefficients of
-        /// the curvature formula of each type in IfcAlignmentHorizontalSegmentTypeEnum, expressed as the lengths that IFC stores.
+        /// Parent curves whose curvature changes from <paramref name="start"/> to <paramref name="end"/> over a length. The terms are the coefficients of
+        /// the curvature formula of each type in IfcAlignmentHorizontalSegmentTypeEnum, expressed as the lengths that IFC stores. A Helmert curve has
+        /// two halves with different formulas, so it gives two parent curves (IfcSecondOrderPolynomialSpiral); the others give one.
         /// </summary>
-        private (IfcCurve Curve, double Start, double Length) Transition(string type, double length, double start, double end)
+        /// <param name="gravity">For a Viennese bend, 420·h·Δψ/L² of its formula in 1 / file units; 0 when the cant does not change over it.</param>
+        private IReadOnlyList<Piece> Transition(string type, double length, double start, double end, double gravity = 0)
         {
             var change = end - start;
-            IfcLengthMeasure? Inverse(double curvature) => Math.Abs(curvature) < 1e-12 * Math.Abs(change) ? (IfcLengthMeasure?)null : new IfcLengthMeasure(1 / curvature);
+            var scale = Math.Abs(change) + Math.Abs(gravity);
+            IfcLengthMeasure? Inverse(double curvature) => Math.Abs(curvature) < 1e-12 * scale ? (IfcLengthMeasure?)null : new IfcLengthMeasure(1 / curvature);
             // A term A gives the curvature coefficient sign(A) / |A|^(order + 1).
             double Term(double coefficient, int order) => Math.Sign(coefficient) * Math.Pow(Math.Abs(coefficient), -1.0 / (order + 1));
+            // Coefficients that are 0 within rounding are left out: the terms other than the highest are optional.
+            IfcLengthMeasure? Optional(double coefficient, int order) =>
+                Math.Abs(coefficient) * Math.Pow(length, order) < 1e-12 * scale ? (IfcLengthMeasure?)null : new IfcLengthMeasure(Term(coefficient, order));
             switch (type)
             {
                 case "CLOTHOID":
                 case "LINEARTRANSITION":
                     // The part of a clothoid from where it has the start curvature.
-                    return (_ifc.Instances.New<IfcClothoid>(c =>
+                    return new[] { new Piece(_ifc.Instances.New<IfcClothoid>(c =>
                     {
                         c.Position = Origin2D();
                         c.ClothoidConstant = Term(change / length, 1);
-                    }), start * length / change, length);
+                    }), start * length / change, length, 0) };
                 case "CUBIC":
-                    return (NewPolynomial(0, 0, 0, change / (6 * length)), start * length / change, length);
+                    return new[] { new Piece(NewPolynomial(0, 0, 0, change / (6 * length)), start * length / change, length, 0) };
+                case "HELMERTCURVE":
+                    {
+                        // First half κ1 + 2ξ²Δκ; second half κ1 + (1 - 2(1 - ξ)²)Δκ, which from its own start s is κ1 + Δκ/2 + 2Δκ·s/L - 2Δκ·s²/L².
+                        double half = length / 2, square = length * length;
+                        var first = _ifc.Instances.New<IfcSecondOrderPolynomialSpiral>(c =>
+                        {
+                            c.Position = Origin2D();
+                            c.ConstantTerm = Inverse(start);
+                            c.QuadraticTerm = Term(2 * change / square, 2);
+                        });
+                        var second = _ifc.Instances.New<IfcSecondOrderPolynomialSpiral>(c =>
+                        {
+                            c.Position = Origin2D();
+                            c.ConstantTerm = Inverse(start + change / 2);
+                            c.LinearTerm = Term(2 * change / length, 1);
+                            c.QuadraticTerm = Term(-2 * change / square, 2);
+                        });
+                        return new[] { new Piece(first, 0, half, 0), new Piece(second, 0, half, 0.5) };
+                    }
                 case "BLOSSCURVE":
-                    return (_ifc.Instances.New<IfcThirdOrderPolynomialSpiral>(c =>
+                    return new[] { new Piece(_ifc.Instances.New<IfcThirdOrderPolynomialSpiral>(c =>
                     {
                         c.Position = Origin2D();
                         c.ConstantTerm = Inverse(start);
                         c.QuadraticTerm = Term(3 * change / (length * length), 2);
                         c.CubicTerm = Term(-2 * change / (length * length * length), 3);
-                    }), 0, length);
+                    }), 0, length, 0) };
                 case "COSINECURVE":
-                    return (_ifc.Instances.New<IfcCosineSpiral>(c =>
+                    return new[] { new Piece(_ifc.Instances.New<IfcCosineSpiral>(c =>
                     {
                         c.Position = Origin2D();
                         c.CosineTerm = -2 / change;
                         c.ConstantTerm = Inverse(start + change / 2);
-                    }), 0, length);
+                    }), 0, length, 0) };
                 case "SINECURVE":
-                    return (_ifc.Instances.New<IfcSineSpiral>(c =>
+                    return new[] { new Piece(_ifc.Instances.New<IfcSineSpiral>(c =>
                     {
                         c.Position = Origin2D();
                         c.SineTerm = -2 * Math.PI / change;
                         c.LinearTerm = Term(change / length, 1);
                         c.ConstantTerm = Inverse(start);
-                    }), 0, length);
+                    }), 0, length, 0) };
+                case "VIENNESEBEND":
+                    {
+                        // κ1 + Δκ·ξ⁴(35 - 84ξ + 70ξ² - 20ξ³) - G·ξ²(1 - 4ξ + 5ξ² - 2ξ³), with G = 420·h·Δψ/L², as coefficients of s^i.
+                        var c = new[] { start, 0, -gravity, 4 * gravity, 35 * change - 5 * gravity, -84 * change + 2 * gravity, 70 * change, -20 * change }
+                            .Select((v, i) => i < 2 ? v : v / Math.Pow(length, i)).ToArray();
+                        return new[] { new Piece(_ifc.Instances.New<IfcSeventhOrderPolynomialSpiral>(s =>
+                        {
+                            s.Position = Origin2D();
+                            s.ConstantTerm = Inverse(c[0]);
+                            s.QuadraticTerm = Optional(c[2], 2);
+                            s.CubicTerm = Optional(c[3], 3);
+                            s.QuarticTerm = Optional(c[4], 4);
+                            s.QuinticTerm = Optional(c[5], 5);
+                            s.SexticTerm = Optional(c[6], 6);
+                            s.SepticTerm = Term(c[7], 7);
+                        }), 0, length, 0) };
+                    }
                 default:
                     throw new NotSupportedException($"Segments of type {type} cannot be written.");
             }

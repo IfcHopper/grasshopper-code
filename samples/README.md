@@ -39,6 +39,7 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows              # all sa
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- 7 11      # samples 07 and 11
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --describe     # inputs and outputs of the IfcHopper components
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --docs ../grasshopper-documentation   # component pages of the docs site
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --guide-images ../grasshopper-documentation   # definitions, IFC file and images of the Work with alignments guide
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --find Block   # Grasshopper components by name
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs # compact input layout, persistence and undo regressions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-goo # goo duplication, archive roundtrips and bake document units

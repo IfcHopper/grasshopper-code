@@ -33,6 +33,7 @@ namespace SampleBuilder
                     CheckLinearPlacement(path, scale);
                     CheckCreated(path, scale);
                     CheckFromCurves(scale);
+                    CheckTransitionsAndChildren(scale);
                     CheckAddedToFile(path, scale);
                     CheckModified(path, scale);
                     CheckDeleted(path, scale);
@@ -363,6 +364,141 @@ namespace SampleBuilder
                 }
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        /// <summary>
+        /// A Helmert curve and a Viennese bend in plan, a vertical clothoid and cant over both transitions, a child alignment with other heights
+        /// and an object placed by station. Written to a new IFC4X3 file and read back, the curves and the placement must be the same.
+        /// </summary>
+        private static void CheckTransitionsAndChildren(double scale)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ifchopper-children-" + Guid.NewGuid().ToString("N"));
+            // Transitions become NURBS curves within the document tolerance: a finer one compares the geometry, not two approximations of it.
+            var tolerance = RhinoDoc.ActiveDoc.ModelAbsoluteTolerance;
+            RhinoDoc.ActiveDoc.ModelAbsoluteTolerance = tolerance / 100;
+            try
+            {
+                Curve parentCurve, childCurve;
+                Point3d origin;
+                var canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    GH_Component Place(string name) => (GH_Component)canvas.Ifc(name, 0, 0);
+                    object[] Lengths(params double[] values) => values.Select(v => (object)(v * scale)).ToArray();
+
+                    var horizontal = Place("Horizontal Layout");
+                    Canvas.Set(horizontal, "Types", "LINE", "HELMERTCURVE", "CIRCULARARC", "VIENNESEBEND", "LINE");
+                    Canvas.Set(horizontal, "Lengths", Lengths(100, 60, 150, 60, 100));
+                    Canvas.Set(horizontal, "Start Radii", Lengths(0, 0, 500, 500, 0));
+                    Canvas.Set(horizontal, "End Radii", Lengths(0, 500, 500, 0, 0));
+                    Canvas.Set(horizontal, "Gravity Heights", Lengths(1.8, 1.8, 1.8, 1.8, 1.8));
+                    var vertical = Place("Vertical Layout");
+                    Canvas.Set(vertical, "Start Height", 10 * scale);
+                    Canvas.Set(vertical, "Types", "CONSTANTGRADIENT", "CLOTHOID");
+                    Canvas.Set(vertical, "Lengths", Lengths(200, 270));
+                    Canvas.Set(vertical, "Start Gradients", 0.01, 0.01);
+                    Canvas.Set(vertical, "Radii", Lengths(0, 0));
+                    Canvas.Set(vertical, "End Radii", Lengths(0, 8000));
+                    var cant = Place("Cant Layout");
+                    Canvas.Set(cant, "Types", "CONSTANTCANT", "HELMERTCURVE", "CONSTANTCANT", "VIENNESEBEND", "CONSTANTCANT");
+                    Canvas.Set(cant, "Lengths", Lengths(100, 60, 150, 60, 100));
+                    Canvas.Set(cant, "Start Cant Left", Lengths(0, 0, 0.1, 0.1, 0));
+                    Canvas.Set(cant, "End Cant Left", Lengths(0, 0.1, 0.1, 0, 0));
+                    Canvas.Set(cant, "Rail Head Distance", 1.5 * scale);
+                    var parent = Place("Alignment");
+                    Canvas.Set(parent, "Name", "Track");
+                    Canvas.Set(parent, "Start Station", 1000 * scale);
+                    canvas.Wire(horizontal, parent, "Horizontal");
+                    canvas.Wire(vertical, parent, "Vertical");
+                    canvas.Wire(cant, parent, "Cant");
+
+                    var heights = Place("Vertical Layout");
+                    Canvas.Set(heights, "Start Height", 11 * scale);
+                    Canvas.Set(heights, "Types", "CONSTANTGRADIENT");
+                    Canvas.Set(heights, "Lengths", 470 * scale);
+                    Canvas.Set(heights, "Start Gradients", 0.02);
+                    var child = Place("Alignment");
+                    Canvas.Set(child, "Name", "Edge");
+                    canvas.Wire(heights, child, "Vertical");
+                    canvas.Wire(child, parent, "Alignments");
+                    var created = Place("Deconstruct Alignment");
+                    canvas.Wire(parent, created, "Alignment");
+                    var createdChild = Place("Deconstruct Alignment");
+                    canvas.Wire(created, createdChild, "Alignment", "Alignments");
+
+                    var place = Place("Linear Placement");
+                    canvas.Wire(parent, place, "Alignment");
+                    Canvas.Set(place, "Station", 1250 * scale);
+                    var position = Place("Deconstruct Linear Placement");
+                    canvas.Wire(place, position, "Placement", "Placement");
+                    var plane = (GH_Component)canvas.Native("Deconstruct Plane", 0, 0);
+                    canvas.Wire(place, plane, "Plane");
+                    var signal = Place("Object");
+                    Canvas.Set(signal, "Class", "IfcSignal");
+                    Canvas.Set(signal, "Name", "Signal");
+                    canvas.Wire(place, signal, "Placement");
+                    var site = Place("Site");
+                    canvas.Wire(signal, site, "Elements");
+                    var project = Place("Project");
+                    canvas.Wire(site, project, "Sites");
+                    canvas.Wire(parent, project, "Alignments");
+                    var model = Place("Model");
+                    canvas.Wire(project, model, "Project");
+                    var write = Place("Write IFC");
+                    canvas.Wire(model, write, "Model");
+                    Canvas.Set(write, "Name", "children");
+                    Canvas.Set(write, "Directory", directory);
+                    Canvas.Set(write, "Schema", "IFC4X3");
+                    Canvas.Set(write, "Write", true);
+                    Solve(canvas, horizontal, vertical, cant, heights, child, parent, created, createdChild, place, position, signal, project, write);
+
+                    Require(Goo(child, "Alignment").Length == 1, "A child alignment must be given out.");
+                    Require(Numbers(position, "Distance").Single() is var distance && Math.Abs(distance - 250 * scale) < 1e-6 * scale, "Station 1250 must be at distance 250.");
+                    Near(Numbers(position, "Station").Single(), 1250 * scale, 1e-6 * scale, "station of the placement");
+                    parentCurve = Goo(created, "Curve").OfType<GH_Curve>().Single().Value;
+                    childCurve = Goo(createdChild, "Curve").OfType<GH_Curve>().Single().Value;
+                    // Same plan, other heights.
+                    var end = childCurve.PointAtEnd;
+                    Require(Math.Abs(end.Z - (11 + 0.02 * 470) * scale) < 0.001 * scale, $"The child alignment ends at height {end.Z / scale} instead of {11 + 0.02 * 470}.");
+                    Require(new Point3d(end.X, end.Y, 0).DistanceTo(new Point3d(parentCurve.PointAtEnd.X, parentCurve.PointAtEnd.Y, 0)) < 0.001 * scale, "The child alignment must end where its parent ends in plan.");
+                    origin = Goo(plane, "Origin").OfType<GH_Point>().Single().Value;
+                }
+
+                canvas = new Canvas();
+                using (canvas.Document)
+                {
+                    var alignment = ReadAlignment(canvas, Path.Combine(directory, "children.ifc"), out var read);
+                    var layout = (GH_Component)canvas.Ifc("Deconstruct Layout", 0, 0);
+                    canvas.Wire(alignment, layout, "Layout", "Horizontal");
+                    var heights = (GH_Component)canvas.Ifc("Deconstruct Layout", 0, 0);
+                    canvas.Wire(alignment, heights, "Layout", "Vertical");
+                    var child = (GH_Component)canvas.Ifc("Deconstruct Alignment", 0, 0);
+                    canvas.Wire(alignment, child, "Alignment", "Alignments");
+                    var find = (GH_Component)canvas.Ifc("Find Objects", 0, 0);
+                    canvas.Wire(read, find, "Model");
+                    Canvas.Set(find, "Name", "^Signal$");
+                    var signal = (GH_Component)canvas.Ifc("Deconstruct Object", 0, 0);
+                    canvas.Wire(find, signal, "Object", "Elements");
+                    var linear = (GH_Component)canvas.Ifc("Deconstruct Linear Placement", 0, 0);
+                    canvas.Wire(signal, linear, "Placement", "Linear Placement");
+                    Solve(canvas, alignment, layout, heights, child, find, signal, linear);
+
+                    Require(string.Join(",", Goo(layout, "Types").Select(t => t.ToString())) == "LINE,HELMERTCURVE,CIRCULARARC,VIENNESEBEND,LINE", "The written horizontal layout has other types.");
+                    Require(string.Join(",", Goo(heights, "Types").Select(t => t.ToString())) == "CONSTANTGRADIENT,CLOTHOID", "The written vertical layout has other types.");
+                    Near(Numbers(layout, "Gravity Heights")[3], 1.8 * scale, 1e-9 * scale, "gravity height of the Viennese bend");
+                    Same(Goo(alignment, "Curve").OfType<GH_Curve>().Single().Value, parentCurve, scale, "written parent");
+                    Require(Goo(child, "Name").Single().ToString() == "Edge", "The written child alignment has another name.");
+                    Same(Goo(child, "Curve").OfType<GH_Curve>().Single().Value, childCurve, scale, "written child");
+                    Near(Numbers(linear, "Station").Single(), 1250 * scale, 1e-6 * scale, "station of the signal in the new file");
+                    var position = Goo(signal, "Placement").OfType<GH_Plane>().Single().Value.Origin;
+                    Require(position.DistanceTo(origin) < 1e-6 * scale, $"The signal in the new file is at {position} instead of {origin}.");
+                }
+            }
+            finally
+            {
+                RhinoDoc.ActiveDoc.ModelAbsoluteTolerance = tolerance;
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
         }
 
         /// <summary>Layouts from curves: line, arc to the right and line in plan; line, parabola, line, arc and line in height.</summary>

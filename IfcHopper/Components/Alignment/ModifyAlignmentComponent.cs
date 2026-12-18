@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Drawing;
 using Grasshopper.Kernel;
 using IfcHopper.Core.Model;
@@ -16,6 +17,7 @@ namespace IfcHopper.Components
             public const int Cant = 6;
             public const int StartStation = 7;
             public const int Referents = 8;
+            public const int Alignments = 11;
         }
 
         private const string Removable = " Unconnected: unchanged. Connected but empty: removed.";
@@ -41,7 +43,8 @@ namespace IfcHopper.Components
             pManager.AddParameter(new ReferentParam(), "Referents", "Re", "Stations and other points along the alignment." + ChildListNote + " Referents from Deconstruct Alignment stay the same objects in the file; a new one with the GlobalId of one of them replaces its data.", GH_ParamAccess.list);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);
-            for (int i = 1; i <= 10; i++) pManager[i].Optional = true;
+            pManager.AddParameter(new AlignmentParam(), "Alignments", "Als", "Child alignments, which use the horizontal layout of this one. New ones come from Alignment without a horizontal layout." + ChildListNote, GH_ParamAccess.list);
+            for (int i = 1; i <= 11; i++) pManager[i].Optional = true;
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -51,7 +54,7 @@ namespace IfcHopper.Components
 
         protected override bool Edit(IGH_DataAccess DA, Alignment alignment)
         {
-            if (!ChildListsValid(DA, Input.Referents) ||
+            if (!ChildListsValid(DA, Input.Referents, Input.Alignments) ||
                 !ComponentAlignments.TryReadLayout(this, DA, Input.Horizontal, out HorizontalLayout horizontal) ||
                 !ComponentAlignments.TryReadLayout(this, DA, Input.Vertical, out VerticalLayout vertical, emptyRemoves: true) ||
                 !ComponentAlignments.TryReadLayout(this, DA, Input.Cant, out CantLayout cant, emptyRemoves: true)) return false;
@@ -74,6 +77,9 @@ namespace IfcHopper.Components
                     if (horizontal != null && alignment.Placement is Placement placement && !IsWorld(placement))
                         AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "The alignment has its own coordinate system, so a layout in world coordinates gives a displaced line. Check the output.");
                 }
+                if (Supplied(Input.Alignments)) SetChildren(alignment, ComponentInputs.ValidItems<Alignment>(DA, Input.Alignments).ToList(), units);
+                // New children copied the old horizontal layout: give them the new one. Those of the file follow it when written.
+                else if (horizontal != null) SetChildren(alignment, alignment.Alignments.ToList(), units);
                 if (Supplied(Input.Referents)) alignment.SetReferents(ComponentInputs.ValidItems<Referent>(DA, Input.Referents));
                 double station = 0;
                 if (DA.GetData(Input.StartStation, ref station)) alignment.SetStartStation(units.ToMetres(station));
@@ -86,6 +92,16 @@ namespace IfcHopper.Components
                 return false;
             }
             return true;
+        }
+
+        private void SetChildren(Alignment alignment, System.Collections.Generic.List<Alignment> children, DocumentUnits units)
+        {
+            alignment.Alignments.Clear();
+            foreach (var child in children)
+            {
+                var added = alignment.AddChild(child);
+                if (added != child) ComponentAlignments.CheckExtents(this, added, units);
+            }
         }
 
         private static bool IsWorld(Placement placement) => placement.HasDefaultAxes && Array.TrueForAll(placement.Origin, v => Math.Abs(v) < 1e-9);

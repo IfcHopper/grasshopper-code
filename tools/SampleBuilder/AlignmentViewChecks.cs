@@ -34,6 +34,7 @@ namespace SampleBuilder
                     doc.ModelAbsoluteTolerance = 0.001 * scale;
                     Check(doc, path, scale, unit);
                     CheckInvalidInputs(path, scale);
+                    CheckSurfaceOnDatum(doc, scale);
                 }
             }
             Console.WriteLine("Alignment view checks passed in metres and millimetres.");
@@ -157,6 +158,35 @@ namespace SampleBuilder
                 // Preview off: nothing is drawn, but outputs stay.
                 plan.Hidden = true;
                 Require(Numbers(plan, "Stations").Length == stations.Length, "Hiding the preview must keep the outputs.");
+            }
+        }
+
+        /// <summary>
+        /// A line that starts at a round height touches the datum below it there. The profile surface must still be drawn: a face with coincident
+        /// corners once made the whole surface invalid.
+        /// </summary>
+        private static void CheckSurfaceOnDatum(RhinoDoc doc, double scale)
+        {
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                var horizontal = (GH_Component)canvas.Ifc("Horizontal Layout", 0, 0);
+                Canvas.Set(horizontal, "Types", "LINE");
+                Canvas.Set(horizontal, "Lengths", 100 * scale);
+                var vertical = (GH_Component)canvas.Ifc("Vertical Layout", 0, 0);
+                Canvas.Set(vertical, "Types", "CONSTANTGRADIENT");
+                Canvas.Set(vertical, "Lengths", 100 * scale);
+                Canvas.Set(vertical, "Start Gradients", 0.01);
+                var alignment = (GH_Component)canvas.Ifc("Alignment", 0, 0);
+                canvas.Wire(horizontal, alignment, "Horizontal");
+                canvas.Wire(vertical, alignment, "Vertical");
+                var view = (GH_Component)canvas.Ifc("Alignment 3D View", 0, 0);
+                canvas.Wire(alignment, view, "Alignment");
+                canvas.Document.Enabled = true;
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                Require(Math.Abs(Goo(view, "Datum").OfType<GH_Number>().Single().Value) < 1e-9 * scale, "The datum of a line that starts at height 0 must be 0.");
+                var meshes = Bake(doc, view).Meshes;
+                Require(meshes == 1, $"3D View must draw the profile surface down to a datum that the line touches, but baked {meshes} meshes.");
             }
         }
 

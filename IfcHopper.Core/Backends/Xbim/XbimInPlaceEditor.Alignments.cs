@@ -93,6 +93,8 @@ namespace IfcHopper.Core.Backends.Xbim
             bool horizontalChanged = !AlignmentLayout.Same(alignment.Horizontal, baseline.Horizontal),
                 verticalChanged = !AlignmentLayout.Same(alignment.Vertical, baseline.Vertical),
                 cantChanged = !AlignmentLayout.Same(alignment.Cant, baseline.Cant);
+            // Viennese bends turn with the change of the cant over them, so their curve changes with the cant even where their values stay.
+            horizontalChanged |= cantChanged && ownHorizontal != null && alignment.Horizontal?.Segments.Any(s => s.Type == "VIENNESEBEND") == true;
             if (!horizontalChanged && !verticalChanged && !cantChanged) return;
 
             if (ownHorizontal == null && entity.Decomposes.Any(r => r.RelatingObject is IfcAlignment))
@@ -130,7 +132,7 @@ namespace IfcHopper.Core.Backends.Xbim
             if (horizontalChanged)
             {
                 plan = plan ?? Builder.NewCurve<IfcCompositeCurve>();
-                Rewrite(ownHorizontal ?? AddLayout<IfcAlignmentHorizontal>(entity), plan, alignment.Horizontal);
+                Rewrite(ownHorizontal ?? AddLayout<IfcAlignmentHorizontal>(entity), plan, alignment.Horizontal, alignment.Cant);
                 edited.Add(plan.EntityLabel);
                 if (oldPlan != null && oldPlan.EntityLabel != plan.EntityLabel)
                 {
@@ -208,8 +210,6 @@ namespace IfcHopper.Core.Backends.Xbim
             if (cantChanged) unsupported.AddRange(Builder.Unsupported(alignment.Cant, CantLayout.CreatableTypes));
             if (unsupported.Count > 0)
                 throw new NotSupportedException($"The layouts of alignment '{alignment.Name}' cannot be changed: segments of type {string.Join(", ", unsupported)} can only be read. Replace them with other types.");
-            if (cantChanged && !horizontalChanged && alignment.Horizontal.Segments.Any(s => s.Type == "VIENNESEBEND"))
-                throw new NotSupportedException($"The cant of alignment '{alignment.Name}' cannot be changed: its horizontal layout has segments of type VIENNESEBEND, which depend on the cant.");
 
             // Layouts of types that can be written have wrong values when they cannot be evaluated.
             var evaluation = AlignmentEvaluation.OfLayouts(alignment.Horizontal, alignment.Vertical, alignment.Cant, Placement.World);
@@ -244,7 +244,8 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Replaces the segments of a layout and of its curve.</summary>
-        private void Rewrite(IfcLinearElement layout, IfcCompositeCurve curve, AlignmentLayout source)
+        /// <param name="cant">The cant of the alignment, which shapes Viennese bends of a horizontal layout.</param>
+        private void Rewrite(IfcLinearElement layout, IfcCompositeCurve curve, AlignmentLayout source, CantLayout cant = null)
         {
             foreach (var segment in curve.Segments) Release(segment);
             curve.Segments.Clear();
@@ -262,7 +263,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var segments = XbimAlignmentReader.Nested<IfcAlignmentSegment>(layout).ToList();
             if (segments.Count > 0) DeleteSubtrees(segments, rewritten: true);
             if (layout.ObjectPlacement == null) layout.ObjectPlacement = layout.Nests.Select(r => r.RelatingObject).OfType<IfcAlignment>().FirstOrDefault()?.ObjectPlacement;
-            Builder.WriteSegments(layout, curve, source);
+            Builder.WriteSegments(layout, curve, source, cant);
         }
 
         /// <summary>Makes entities that refer to a curve refer to another one.</summary>
