@@ -17,6 +17,7 @@ namespace IfcHopper.Components
             public const int Plane = 3;
             public const int VerticalScale = 4;
             public const int Datum = 5;
+            public const int Ground = 6;
         }
 
         private static class ViewOutput
@@ -29,7 +30,7 @@ namespace IfcHopper.Components
           : base("Alignment Profile View", "AlProfile",
               "Draws the heights of an alignment as a long section on a plane: distance along the alignment to the right (plane X), height upwards (plane Y). " +
               "Shows a grid of stations and heights, constant gradients in blue with their gradient and length, vertical arcs and parabolas in red with their radius, " +
-              "length and the intersection of their tangents (PVI), and the referents. Heights are world Z, without cant.")
+              "length and the intersection of their tangents (PVI), the referents, and the existing ground when given. Heights are world Z, without cant.")
         {
         }
 
@@ -38,11 +39,13 @@ namespace IfcHopper.Components
             pManager.AddPlaneParameter("Plane", "P", "Plane of the drawing. Its origin is distance 0 at the Datum height, X points along the alignment and Y up.", GH_ParamAccess.item, Plane.WorldXY);
             pManager.AddNumberParameter("Vertical Scale", "VS", "Exaggeration of the heights, e.g. 10 to draw heights ten times larger than distances.", GH_ParamAccess.item, 1.0);
             pManager[pManager.AddNumberParameter("Datum", "D", "Height at the bottom of the drawing, in document units. Empty: the round height below the lowest point.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddCurveParameter("Ground", "G", "Existing ground as distance/height curves in the world XY plane: X is the distance along, Y the height, in document units, as Ground Profile gives them. Drawn in brown under the line. " +
+                "Without a vertical layout, the line of the alignment is not drawn, only the ground.", GH_ParamAccess.list)].Optional = true;
         }
 
         protected override void RegisterViewOutputs(GH_OutputParamManager pManager)
         {
-            pManager.AddCurveParameter("Curve", "C", "The profile as drawn: a polyline on the plane, within the document tolerance before the vertical scale.", GH_ParamAccess.item);
+            pManager.AddCurveParameter("Curve", "C", "The profile as drawn: a polyline on the plane, within the document tolerance before the vertical scale. Empty when only the ground is drawn.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Datum", "D", "Height at the bottom of the drawing, in document units.", GH_ParamAccess.item);
         }
 
@@ -65,13 +68,18 @@ namespace IfcHopper.Components
             var heights = distances.Select(Height).ToList();
 
             var vertical = alignment.Vertical?.Segments ?? Array.Empty<VerticalSegment>();
+            var ground = ReadGround(DA, units);
+            // An alignment in plan only, drawn against the ground to design its heights: its line at height 0 would only stretch the grid.
+            var line = vertical.Count > 0 || ground.Count == 0;
             if (vertical.Count == 0)
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Alignment '{alignment.Name}' has no vertical layout: its profile is drawn from its line, without gradients.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, line
+                    ? $"Alignment '{alignment.Name}' has no vertical layout: its profile is drawn from its line, without gradients."
+                    : $"Alignment '{alignment.Name}' has no vertical layout: only the ground is drawn.");
             var intersections = vertical.Select(s => Intersection(s, Height, units)).Where(p => p.HasValue).Select(p => p.Value).ToList();
 
-            var all = heights.Concat(intersections.Select(p => p.Height)).ToList();
+            var all = (line ? heights : Enumerable.Empty<double>()).Concat(intersections.Select(p => p.Height)).Concat(ground.SelectMany(g => g.Select(p => p.Y))).ToList();
             var (datum, top, step) = HeightGrid(all.Min(), all.Max(), hasDatum ? datumInput : (double?)null, settings.Interval);
-            if (hasDatum && heights.Min() < datum - units.FromMetres(units.ToleranceMetres))
+            if (hasDatum && line && heights.Min() < datum - units.FromMetres(units.ToleranceMetres))
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{alignment.Name}' goes below the Datum {Number(datum)}, to {Number(heights.Min())}; that part is drawn below the grid.");
 
             double text = settings.TextSize, gap = text / 2;
@@ -79,10 +87,11 @@ namespace IfcHopper.Components
             var up = new Plane(Point3d.Origin, plane.YAxis, -plane.XAxis);
 
             DrawGrid(settings, drawing, plane, At, datum, top, step);
+            foreach (var stretch in ground) drawing.AddCurve(new PolylineCurve(stretch.Select(p => At(p.X, p.Y))), GroundColour, 2);
 
             // The profile, coloured by the vertical segment at each part; ink outside the vertical layout.
             var colours = distances.Select(d => ColourAt(vertical, units.ToMetres(d))).ToList();
-            for (int start = 0; start + 1 < distances.Count;)
+            for (int start = 0; line && start + 1 < distances.Count;)
             {
                 var colour = colours[start + 1];
                 var end = start + 1;
@@ -91,7 +100,7 @@ namespace IfcHopper.Components
                 drawing.AddCurve(new PolylineCurve(run), colour, 3, primary: true);
                 start = end;
             }
-            DA.SetData(ViewOutput.Curve, new PolylineCurve(distances.Select((d, i) => At(d, heights[i]))));
+            if (line) DA.SetData(ViewOutput.Curve, new PolylineCurve(distances.Select((d, i) => At(d, heights[i]))));
             DA.SetData(ViewOutput.Datum, datum);
 
             foreach (var segment in vertical) DrawSegment(settings, drawing, plane, At, Height, segment, scale);
@@ -226,6 +235,32 @@ namespace IfcHopper.Components
                 ? segment.Length / (Math.Sin(Math.Atan(g1)) - Math.Sin(Math.Atan(g0)))
                 : segment.Length / (g1 - g0);
         }
+
+        /// <summary>The ground curves as distance/height points in document units; empty when none are connected.</summary>
+        /// <exception cref="ArgumentException">A curve is invalid.</exception>
+        private List<List<Point2d>> ReadGround(IGH_DataAccess DA, DocumentUnits units)
+        {
+            var curves = new List<Curve>();
+            DA.GetDataList(ViewInput.Ground, curves);
+            var tolerance = units.FromMetres(units.ToleranceMetres);
+            var result = new List<List<Point2d>>();
+            for (int i = 0; i < curves.Count; i++)
+            {
+                var curve = curves[i];
+                if (curve == null) continue;
+                if (!curve.IsValid) throw new ArgumentException($"Ground item {i} is not a valid curve.");
+                Polyline polyline;
+                if (!curve.TryGetPolyline(out polyline))
+                {
+                    using (var approximation = curve.ToPolyline(tolerance, Rhino.RhinoMath.ToRadians(1), 0, 0))
+                        if (approximation == null || !approximation.TryGetPolyline(out polyline)) throw new ArgumentException($"Ground item {i} cannot be drawn as a polyline.");
+                }
+                result.Add(polyline.Select(p => new Point2d(p.X, p.Y)).ToList());
+            }
+            return result;
+        }
+
+        private static readonly Color GroundColour = Color.FromArgb(140, 98, 57);
 
         private static Color ColourAt(IReadOnlyList<VerticalSegment> vertical, double distance)
         {

@@ -83,6 +83,9 @@ Rules:
 | --- | --- |
 | Horizontal Layout | From a start plane and lists of types, lengths and radii, or from a Rhino curve of lines and arcs |
 | Vertical Layout | From lists of types, lengths, gradients and radii, or from a distance/height curve |
+| Horizontal Layout from Vertices | From vertices (points of intersection of the straights) and, at each vertex, a radius, transition lengths in and out and a transition type, see [designing from vertices](#designing-from-vertices-step-9) |
+| Vertical Layout from Vertices | From the stations and heights of vertices and, at each vertex, a radius and a parabolic or circular curve |
+| Ground Profile | The existing ground along an alignment: its horizontal curve draped over meshes, surfaces or Breps |
 | Cant Layout | From lists of types, lengths and cant values, and the rail head distance |
 | Alignment | Name, description, type, layouts, start station, property sets, classifications, GlobalId, referents |
 | Referent | Name, description, type, distance along, station value, property sets, classifications, GlobalId |
@@ -218,7 +221,7 @@ Three components in their own row of the Alignment panel draw an alignment in th
 | Component | Draws | Own inputs |
 | --- | --- | --- |
 | Alignment Plan View | Horizontal curve in the XY plane of the alignment's placement, coloured by segment type; ticks with station labels on the left; segment ends, and the type, radii and length of each segment on the right; an arrow at the start with the name; referents as a point marker on their exact position, with a leader to their name and station on the right | |
-| Alignment Profile View | Long section on a plane: distance along to the right (plane X), height up (plane Y). Grid of stations and round heights; constant gradients with gradient and length; vertical arcs and parabolas with radius and length, their tangents and PVI; referents as dashed lines | Plane (World XY), Vertical Scale (1), Datum (empty: round height below the lowest point); outputs Curve and Datum |
+| Alignment Profile View | Long section on a plane: distance along to the right (plane X), height up (plane Y). Grid of stations and round heights; constant gradients with gradient and length; vertical arcs and parabolas with radius and length, their tangents and PVI; referents as dashed lines; the existing ground in brown | Plane (World XY), Vertical Scale (1), Datum (empty: round height below the lowest point), Ground (distance/height curves, as Ground Profile gives them); outputs Curve and Datum |
 | Alignment 3D View | The line coloured by horizontal segment type; the profile as a transparent surface hanging from the line down to the datum along the horizontal curve, with the plan curve at the datum; station posts with labels facing the screen; referents as a point marker with a vertical leader to their name | Vertical Scale (1), Datum; output Datum |
 
 - **Colours:** blue lines and constant gradients, red circular arcs and vertical curves, purple transitions, from the IFC colours of the icons. Without a horizontal layout the plan curve gives the type: line, arc or spline.
@@ -231,6 +234,23 @@ Three components in their own row of the Alignment panel draw an alignment in th
 - **Label direction in plan:** labels keep their direction in the frame of the line, so they read the same way all along it for someone walking along it: station and referent labels across the line from left to right with their top ahead, segment labels and the name along it. They are not turned by their direction in the world, which would turn some over where the line changes direction.
 
 Checked headless with `--check-alignment-views` on the signal fixture in metres and millimetres: labelled stations from -100 to 800, the profile on World XY and, scaled by 10, on World ZX, preview bounds, the same bake after a second solve, and errors for an Interval, Text Size or Vertical Scale that is not positive or gives too many stations. On 2026-12-18 the maintainers looked at the views in the Rhino window and found them correct.
+
+## Designing from vertices (step 9)
+
+A designer sets out a line in another order than IFC stores it: the straights between vertices first, then a radius and transitions at each vertex; the line draped over the terrain for the existing ground; then the gradients between vertical vertices, then the vertical curves. Three components follow that order and give the usual layouts, so nothing changes in IFC, the views or Modify Alignment.
+
+- **Horizontal Layout from Vertices** (LayoutDesign.Horizontal): at each vertex between the first and the last, a transition in, a circular arc and a transition out. The transitions are evaluated with the same curves as everywhere else, so their turn and the tangent lengths are exact for every type, not the classical series for clothoids. The arc gets what the transitions leave of the deflection. The straights are what the legs keep between the curves.
+  - Errors name the vertex: no radius where the line turns, transitions turning further than the vertex, a line turning back, and curves needing more than the straight between them (two vertices) or the straight to an end (one vertex).
+  - A vertex where the line does not turn has no curve, and the straight goes on through it. The radius is given without sign: the side follows from the vertices.
+  - Viennese bends are not offered: they turn with the cant and need the gravity centre line; give them by segments.
+  - Outputs per vertex: deflection, tangent lengths in and out, distances of the start and end of the curve, arc length.
+- **Vertical Layout from Vertices** (LayoutDesign.Vertical): vertices by station and height, with the Start Station of the alignment (stations with jumps are not supported here). At each vertex a parabola (length R·|Δg|, half on each side) or a circular arc (tangent R·tan(Δθ/2) along the slope, each side projected on the horizontal curve), its side from the gradients. 0 is no curve and a warning: the gradient changes abruptly. Overlaps are errors as in plan.
+- **Ground Profile** samples the horizontal curve at an interval (default: a round value for about 200 samples; the end is sampled too) with vertical lines through the terrain's bounding box, taking the highest hit over all meshes, surfaces, Breps and SubDs. Samples outside the terrain give empty heights and points, and split the Profile curves. The ground is not written: IFC 4.3 keeps the design profile in IfcAlignmentVertical and has no place in the alignment for the existing ground.
+- **Profile View, Ground:** distance/height curves (the convention of Vertical Layout's Curve input), drawn in brown and included in the height grid. Without a vertical layout, the line at height 0 is not drawn, only the ground, so an alignment in plan only can be designed against the ground.
+- Designers draw over an exaggerated profile, so vertical curves are given by radius, not drawn: an arc drawn at ×20 is not an arc at true scale, and Rhino has no parabolic fillet.
+- Not covered: cant from radius and design speed (each railway has its own rules), reading vertices back from a file (they are not stored), and editing a file by vertices other than by giving Modify Alignment a whole new layout.
+
+Checked by LayoutDesignTests (tangent lengths against the classical clothoid formulas, quarter-turn arcs, right turns, Bloss and Helmert transitions, overlaps and other errors; parabolas and circular arcs in height) and headless by --check-alignments in metres and millimetres, far from the origin: a clothoid curve between straights, draped over a sloping plane mesh every 10 m, the profile view with only the ground and with the heights, gradients with a parabola along the whole line, and an error for a curve larger than its straights.
 
 ## Tests
 

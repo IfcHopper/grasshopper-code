@@ -34,6 +34,7 @@ namespace SampleBuilder
                     CheckCreated(path, scale);
                     CheckFromCurves(scale);
                     CheckTransitionsAndChildren(scale);
+                    CheckFromVertices(scale);
                     CheckAddedToFile(path, scale);
                     CheckModified(path, scale);
                     CheckDeleted(path, scale);
@@ -498,6 +499,89 @@ namespace SampleBuilder
             {
                 RhinoDoc.ActiveDoc.ModelAbsoluteTolerance = tolerance;
                 if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+        }
+
+        /// <summary>
+        /// Layouts set out from vertices, far from the origin: straights with a clothoid curve between them in plan, draped over a sloping terrain,
+        /// then gradients with a parabola between them along the whole line; the ground drawn in the profile view with and without the heights.
+        /// </summary>
+        private static void CheckFromVertices(double scale)
+        {
+            var canvas = new Canvas();
+            using (canvas.Document)
+            {
+                GH_Component Place(string name) => (GH_Component)canvas.Ifc(name, 0, 0);
+                var start = new Point3d(500000 * scale, 4000000 * scale, 0);
+                var turn = Math.PI / 6;
+                var corner = start + new Vector3d(400 * scale, 0, 0);
+                var last = corner + new Vector3d(400 * scale * Math.Cos(turn), 400 * scale * Math.Sin(turn), 0);
+
+                var horizontal = Place("Horizontal Layout from Vertices");
+                Canvas.Set(horizontal, "Vertices", start, corner, last);
+                Canvas.Set(horizontal, "Radii", 500 * scale);
+                Canvas.Set(horizontal, "Transitions In", 80 * scale);
+                var plan = Place("Alignment");
+                Canvas.Set(plan, "Name", "Plan");
+                Canvas.Set(plan, "Start Station", 1000 * scale);
+                canvas.Wire(horizontal, plan, "Horizontal", "Layout");
+
+                // A plane rising 1 % along X from height 50 at the start.
+                Func<Point3d, double> ground = p => 50 * scale + 0.01 * (p.X - start.X);
+                var terrain = Mesh.CreateFromPlane(new Plane(new Point3d(start.X, start.Y, 50 * scale), new Vector3d(-0.01, 0, 1)),
+                    new Interval(-2000 * scale, 2000 * scale), new Interval(-2000 * scale, 2000 * scale), 4, 4);
+                var drape = Place("Ground Profile");
+                canvas.Wire(plan, drape, "Alignment");
+                Canvas.Set(drape, "Terrain", terrain);
+                Canvas.Set(drape, "Interval", 10 * scale);
+                var view = Place("Alignment Profile View");
+                canvas.Wire(plan, view, "Alignment");
+                canvas.Wire(drape, view, "Ground", "Profile");
+                Solve(canvas, horizontal, plan, drape, view);
+
+                Require(Goo(horizontal, "Layout").Length == 1, "Horizontal Layout from Vertices must give a layout.");
+                Require(view.RuntimeMessages(GH_RuntimeMessageLevel.Remark).Any(m => m.Contains("only the ground")), "Without heights, the profile view must draw only the ground.");
+                Require(!Goo(view, "Curve").OfType<GH_Curve>().Any(), "Without heights, the profile view must give no curve.");
+                var tangent = Numbers(horizontal, "Tangents In").Single();
+                var curveStart = Numbers(horizontal, "Curve Starts").Single();
+                Near(curveStart, 400 * scale - tangent, 1e-6 * scale, "start of the curve");
+                var distances = Numbers(drape, "Distances");
+                var length = distances.Last();
+                var points = Goo(drape, "Points").OfType<GH_Point>().Select(p => p.Value).ToList();
+                Require(points.Count == distances.Length && distances[1] - distances[0] == 10 * scale, "Ground Profile must sample every 10 m to the end.");
+                Require(points.Last().DistanceTo(new Point3d(last.X, last.Y, ground(last))) < 1e-6 * scale, $"The ground profile ends at {points.Last()} instead of above the last vertex.");
+                foreach (var (point, height) in points.Zip(Numbers(drape, "Heights"), (p, h) => (p, h))) Near(height, ground(point), 1e-6 * scale, "ground height");
+                var profile = Goo(drape, "Profile").OfType<GH_Curve>().Single().Value;
+                Require(profile.PointAtEnd.DistanceTo(new Point3d(length, ground(last), 0)) < 1e-6 * scale, "The ground profile curve must end at the length and the last height.");
+
+                // Heights: up 1 % to the middle, down 0.75 % to the end, a parabola of radius 10000 between.
+                var heights = Place("Vertical Layout from Vertices");
+                Canvas.Set(heights, "Stations", 1000 * scale, 1000 * scale + length / 2, 1000 * scale + length);
+                Canvas.Set(heights, "Heights", 50 * scale, 50 * scale + 0.01 * length / 2, 50 * scale + 0.0025 * length / 2);
+                Canvas.Set(heights, "Radii", 10000 * scale);
+                Canvas.Set(heights, "Start Station", 1000 * scale);
+                var track = Place("Alignment");
+                Canvas.Set(track, "Name", "Track");
+                Canvas.Set(track, "Start Station", 1000 * scale);
+                canvas.Wire(horizontal, track, "Horizontal", "Layout");
+                canvas.Wire(heights, track, "Vertical", "Layout");
+                var profileView = Place("Alignment Profile View");
+                canvas.Wire(track, profileView, "Alignment");
+                canvas.Wire(drape, profileView, "Ground", "Profile");
+                var created = Place("Deconstruct Alignment");
+                canvas.Wire(track, created, "Alignment");
+                Solve(canvas, horizontal, plan, drape, heights, track, profileView, created);
+
+                Near(Numbers(heights, "Curve Lengths").Single(), 10000 * scale * 0.0175, 1e-6 * scale, "length of the vertical curve");
+                Near(Numbers(heights, "Curve Starts").Single(), 1000 * scale + length / 2 - 87.5 * scale, 1e-6 * scale, "station at the start of the vertical curve");
+                Require(Goo(profileView, "Curve").OfType<GH_Curve>().Count() == 1, "With heights, the profile view must give its curve.");
+                var line = Goo(created, "Curve").OfType<GH_Curve>().Single().Value;
+                Require(line.PointAtEnd.DistanceTo(new Point3d(last.X, last.Y, 50 * scale + 0.0025 * length / 2)) < 0.001 * scale, $"The track ends at {line.PointAtEnd}.");
+
+                // Curves too large for the straights between them.
+                Canvas.Set(horizontal, "Radii", 5000 * scale);
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                Require(horizontal.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(m => m.StartsWith("The curve at vertex 1 needs")), "A curve larger than its straights must be an error naming the vertex.");
             }
         }
 
