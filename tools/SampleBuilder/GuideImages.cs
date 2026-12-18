@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
@@ -170,10 +172,9 @@ namespace SampleBuilder
             Capture(c.Document, alignment, Path.Combine(images, "alignment-2-alignment.png"));
             Capture(c.Document, placement, Path.Combine(images, "alignment-3-placement.png"));
             Capture(c.Document, new[] { interval, plan, profile, scale, view3D }, Path.Combine(images, "alignment-4-views.png"));
-            var top = new Vector3d(0, 0, -1);
-            Render(rhino, Path.Combine(images, "alignment-4-plan.png"), top, new Size(1600, 1000), (GH_Component)plan);
-            Render(rhino, Path.Combine(images, "alignment-4-profile.png"), top, new Size(1600, 600), (GH_Component)profile);
-            Render(rhino, Path.Combine(images, "alignment-4-3d.png"), new Vector3d(-0.4, 1, -0.6), new Size(1600, 900), (GH_Component)view3D);
+            Export(rhino, "plan", (GH_Component)plan);
+            Export(rhino, "profile", (GH_Component)profile);
+            Export(rhino, "3d", (GH_Component)view3D);
             Save(c, path);
         }
 
@@ -304,189 +305,90 @@ namespace SampleBuilder
         }
 
         /// <summary>
-        /// Bakes components and draws what they baked as the Rhino viewport shows it. A host without a window has no display pipeline to
-        /// capture, so curves, text, points and meshes are drawn here in parallel projection; drawings of the views are transparent.
+        /// Writes the preview of a view component to a .3dm file in <see cref="ViewFolder"/>. Headless Rhino has no display to capture, so the
+        /// images of the guide are taken from these files in a Rhino 9 viewport; see docs/RELEASING.md. Baking would lose what makes the preview
+        /// (thickness, dashes, arrows, transparency, text facing the screen), so each part is written with its display settings in user strings
+        /// under the key "ifchopper", and the viewport draws them as the component does.
         /// </summary>
-        private static void Render(RhinoDoc doc, string path, Vector3d direction, Size size, params GH_Component[] components)
+        /// <remarks>Reads the private parts of the drawings by reflection: this is a tool of the repository, not a contract of the plugin.</remarks>
+        private static void Export(RhinoDoc doc, string name, GH_Component view)
         {
-            foreach (var obj in doc.Objects.ToList()) doc.Objects.Delete(obj, true);
-            var parts = new List<(RhinoObject Object, bool Drawing)>();
-            foreach (var component in components)
+            const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+            object Field(object target, string field)
             {
-                var ids = new List<Guid>();
-                var drawing = component is IGH_BakeAwareObject aware && aware.IsBakeCapable;
-                if (drawing) ((IGH_BakeAwareObject)component).BakeGeometry(doc, new ObjectAttributes(), ids);
-                else foreach (var param in component.Params.Output.OfType<IGH_BakeAwareObject>().Where(p => p.IsBakeCapable).Take(1)) param.BakeGeometry(doc, new ObjectAttributes(), ids);
-                Require(ids.Count > 0, $"Nothing to bake from {component.Name}.");
-                parts.AddRange(ids.Select(id => (doc.Objects.FindId(id), drawing)));
+                for (var type = target.GetType(); type != null; type = type.BaseType)
+                {
+                    var info = type.GetField(field, Private);
+                    if (info != null) return info.GetValue(target);
+                }
+                throw new InvalidOperationException($"{target.GetType().Name} has no field {field}.");
             }
-            new Projection(direction, size).Draw(parts, path);
+            T Value<T>(object part, string field) => (T)part.GetType().GetField(field).GetValue(part);
+            ObjectAttributes Part(object part, string kind)
+            {
+                var attributes = new ObjectAttributes { ColorSource = ObjectColorSource.ColorFromObject, ObjectColor = Value<Color>(part, "Colour") };
+                attributes.SetUserString("ifchopper", kind);
+                return attributes;
+            }
+
             foreach (var obj in doc.Objects.ToList()) doc.Objects.Delete(obj, true);
-            Console.WriteLine($"Wrote {path}");
+            var count = 0;
+            foreach (var drawing in (System.Collections.IEnumerable)Field(view, "_drawings"))
+            {
+                foreach (var stroke in (System.Collections.IEnumerable)Field(drawing, "_strokes"))
+                {
+                    var a = Part(stroke, "stroke");
+                    a.SetUserString("thickness", Value<int>(stroke, "Thickness").ToString(CultureInfo.InvariantCulture));
+                    a.SetUserString("dashed", Value<bool>(stroke, "Dashed").ToString());
+                    a.SetUserString("primary", Value<bool>(stroke, "Primary").ToString());
+                    a.SetUserString("arrow", Value<bool>(stroke, "Arrow").ToString());
+                    doc.Objects.AddCurve(Value<Curve>(stroke, "Curve").DuplicateCurve(), a);
+                    count++;
+                }
+                foreach (var label in (System.Collections.IEnumerable)Field(drawing, "_labels"))
+                {
+                    var a = Part(label, "label");
+                    var plane = Value<Plane>(label, "Plane");
+                    a.SetUserString("text", Value<string>(label, "Text"));
+                    a.SetUserString("height", Value<double>(label, "Height").ToString("R", CultureInfo.InvariantCulture));
+                    a.SetUserString("horizontal", Value<Rhino.DocObjects.TextHorizontalAlignment>(label, "Horizontal").ToString());
+                    a.SetUserString("vertical", Value<Rhino.DocObjects.TextVerticalAlignment>(label, "Vertical").ToString());
+                    a.SetUserString("xaxis", Text(plane.XAxis));
+                    a.SetUserString("yaxis", Text(plane.YAxis));
+                    doc.Objects.AddPoint(plane.Origin, a);
+                    count++;
+                }
+                foreach (var tag in (System.Collections.IEnumerable)Field(drawing, "_tags"))
+                {
+                    var a = Part(tag, "tag");
+                    a.SetUserString("text", Value<string>(tag, "Text"));
+                    doc.Objects.AddPoint(Value<Point3d>(tag, "Point"), a);
+                    count++;
+                }
+                foreach (var marker in (System.Collections.IEnumerable)Field(drawing, "_markers"))
+                {
+                    doc.Objects.AddPoint(Value<Point3d>(marker, "Point"), Part(marker, "marker"));
+                    count++;
+                }
+                foreach (var fill in (System.Collections.IEnumerable)Field(drawing, "_fills"))
+                {
+                    var a = Part(fill, "fill");
+                    a.SetUserString("transparency", Value<Rhino.Display.DisplayMaterial>(fill, "Material").Transparency.ToString("R", CultureInfo.InvariantCulture));
+                    doc.Objects.AddMesh(Value<Mesh>(fill, "Mesh").DuplicateMesh(), a);
+                    count++;
+                }
+            }
+            Require(count > 0, $"Nothing to export from {view.Name}.");
+            Directory.CreateDirectory(ViewFolder);
+            var path = Path.Combine(ViewFolder, name + ".3dm");
+            // The document holds only what was just added.
+            Require(doc.Write3dmFile(path, new Rhino.FileIO.FileWriteOptions { SuppressDialogBoxes = true }), $"Could not write {path}.");
+            foreach (var obj in doc.Objects.ToList()) doc.Objects.Delete(obj, true);
+            Console.WriteLine($"Wrote {path} ({count} parts)");
         }
 
-        /// <summary>A parallel projection of baked objects to an image that they fill.</summary>
-        private sealed class Projection
-        {
-            private readonly Vector3d _right, _up, _forward;
-            private readonly Size _size;
-            private double _scale;
-            private PointF _offset;
+        private static string Text(Vector3d v) => string.Join(",", new[] { v.X, v.Y, v.Z }.Select(d => d.ToString("R", CultureInfo.InvariantCulture)));
 
-            public Projection(Vector3d direction, Size size)
-            {
-                direction.Unitize();
-                _forward = direction;
-                _right = Math.Abs(direction.Z) > 0.999 ? Vector3d.XAxis : Vector3d.CrossProduct(direction, Vector3d.ZAxis);
-                _right.Unitize();
-                _up = Vector3d.CrossProduct(_right, _forward);
-                _size = size;
-            }
-
-            private PointF Raw(Point3d p) => new PointF((float)(new Vector3d(p) * _right), (float)-(new Vector3d(p) * _up));
-
-            private PointF Map(Point3d p)
-            {
-                var raw = Raw(p);
-                return new PointF((float)(raw.X * _scale) + _offset.X, (float)(raw.Y * _scale) + _offset.Y);
-            }
-
-            private double Depth(Point3d p) => new Vector3d(p) * _forward;
-
-            public void Draw(List<(RhinoObject Object, bool Drawing)> parts, string path)
-            {
-                // Fit the geometry and the text.
-                var points = parts.SelectMany(p => Samples(p.Object.Geometry)).Select(Raw).ToList();
-                float minX = points.Min(p => p.X), maxX = points.Max(p => p.X), minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
-                const float margin = 70;
-                _scale = Math.Min((_size.Width - 2 * margin) / (maxX - minX), (_size.Height - 2 * margin) / (maxY - minY));
-                _offset = new PointF((float)(_size.Width / 2 - (minX + maxX) / 2 * _scale), (float)(_size.Height / 2 - (minY + maxY) / 2 * _scale));
-
-                using (var bitmap = new Bitmap(_size.Width, _size.Height))
-                using (var g = Graphics.FromImage(bitmap))
-                {
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    g.Clear(Color.White);
-                    // Faces from back to front, shaded by their angle to the view; then lines, points and text on top.
-                    var faces = new List<(double Depth, PointF[] Corners, Color Colour)>();
-                    foreach (var (obj, drawing) in parts)
-                        foreach (var mesh in Meshes(obj.Geometry))
-                        {
-                            mesh.FaceNormals.ComputeFaceNormals();
-                            var colour = Colour(obj);
-                            for (int i = 0; i < mesh.Faces.Count; i++)
-                            {
-                                var face = mesh.Faces[i];
-                                var corners = (face.IsQuad ? new[] { face.A, face.B, face.C, face.D } : new[] { face.A, face.B, face.C }).Select(v => (Point3d)mesh.Vertices[v]).ToArray();
-                                var light = 0.6 + 0.4 * Math.Abs(new Vector3d(mesh.FaceNormals[i]) * _forward);
-                                faces.Add((corners.Average(Depth), corners.Select(Map).ToArray(),
-                                    Color.FromArgb(drawing ? 130 : 255, (int)(colour.R * light), (int)(colour.G * light), (int)(colour.B * light))));
-                            }
-                        }
-                    foreach (var face in faces.OrderByDescending(f => f.Depth))
-                        using (var brush = new SolidBrush(face.Colour)) g.FillPolygon(brush, face.Corners);
-                    foreach (var (obj, _) in parts)
-                    {
-                        var colour = Colour(obj);
-                        if (obj.Geometry is Curve curve)
-                            using (var pen = new Pen(colour, 2f))
-                            {
-                                if (obj.Attributes.ObjectDecoration == ObjectDecoration.EndArrowhead) pen.CustomEndCap = new System.Drawing.Drawing2D.AdjustableArrowCap(4, 6);
-                                var line = Polyline(curve);
-                                if (line.Length > 1) g.DrawLines(pen, line);
-                            }
-                        else if (obj.Geometry is Rhino.Geometry.Point point)
-                        {
-                            var at = Map(point.Location);
-                            using (var brush = new SolidBrush(colour)) g.FillEllipse(brush, at.X - 5, at.Y - 5, 10, 10);
-                        }
-                    }
-                    foreach (var (obj, _) in parts)
-                    {
-                        if (obj.Geometry is TextEntity text) Text(g, text, Colour(obj));
-                        else if (obj.Geometry is TextDot dot) Dot(g, dot, Colour(obj));
-                    }
-                    bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-                }
-            }
-
-            private PointF[] Polyline(Curve curve)
-            {
-                if (curve.TryGetPolyline(out var polyline)) return polyline.Select(Map).ToArray();
-                const int steps = 200;
-                return Enumerable.Range(0, steps + 1).Select(i => Map(curve.PointAt(curve.Domain.ParameterAt(i / (double)steps)))).ToArray();
-            }
-
-            private void Text(Graphics g, TextEntity text, Color colour)
-            {
-                var plane = text.Plane;
-                PointF origin = Map(plane.Origin), along = Map(plane.Origin + plane.XAxis), up = Map(plane.Origin + plane.YAxis);
-                var height = (float)(text.TextHeight * _scale);
-                if (height < 4) return;
-                using (var font = new System.Drawing.Font("Arial", height * 1.4f, GraphicsUnit.Pixel))
-                using (var brush = new SolidBrush(colour))
-                {
-                    var content = text.PlainText;
-                    var measured = g.MeasureString(content, font, PointF.Empty, StringFormat.GenericTypographic);
-                    var state = g.Save();
-                    g.TranslateTransform(origin.X, origin.Y);
-                    g.RotateTransform((float)(Math.Atan2(along.Y - origin.Y, along.X - origin.X) * 180 / Math.PI));
-                    // The image Y runs down: a plane whose Y projects downwards after the rotation is seen from behind.
-                    var cross = (along.X - origin.X) * (up.Y - origin.Y) - (along.Y - origin.Y) * (up.X - origin.X);
-                    if (cross > 0) g.ScaleTransform(1, -1);
-                    var justification = text.Justification.ToString();
-                    float dx = justification.Contains("Center") ? -measured.Width / 2 : justification.Contains("Right") ? -measured.Width : 0;
-                    float dy = justification.Contains("Middle") ? -measured.Height / 2 : justification.Contains("Top") ? 0 : -measured.Height;
-                    g.DrawString(content, font, brush, dx, dy, StringFormat.GenericTypographic);
-                    g.Restore(state);
-                }
-            }
-
-            private void Dot(Graphics g, TextDot dot, Color colour)
-            {
-                var at = Map(dot.Point);
-                using (var font = new System.Drawing.Font("Arial", 15, GraphicsUnit.Pixel))
-                using (var brush = new SolidBrush(colour))
-                {
-                    var size = g.MeasureString(dot.Text, font);
-                    var box = new RectangleF(at.X - size.Width / 2 - 4, at.Y - size.Height / 2 - 2, size.Width + 8, size.Height + 4);
-                    g.FillRectangle(brush, box);
-                    g.DrawString(dot.Text, font, Brushes.White, box.X + 4, box.Y + 2);
-                }
-            }
-
-            private static Color Colour(RhinoObject obj) =>
-                obj.Attributes.ColorSource == ObjectColorSource.ColorFromObject ? obj.Attributes.ObjectColor : Color.FromArgb(150, 150, 150);
-
-            private static IEnumerable<Mesh> Meshes(GeometryBase geometry)
-            {
-                switch (geometry)
-                {
-                    case Mesh mesh: return new[] { mesh };
-                    case Brep brep: return Mesh.CreateFromBrep(brep, MeshingParameters.Default) ?? new Mesh[0];
-                    case Extrusion extrusion: return Mesh.CreateFromBrep(extrusion.ToBrep(), MeshingParameters.Default) ?? new Mesh[0];
-                    default: return new Mesh[0];
-                }
-            }
-
-            private static IEnumerable<Point3d> Samples(GeometryBase geometry)
-            {
-                switch (geometry)
-                {
-                    case Curve curve: return Enumerable.Range(0, 51).Select(i => curve.PointAt(curve.Domain.ParameterAt(i / 50.0)));
-                    case Rhino.Geometry.Point point: return new[] { point.Location };
-                    case TextDot dot: return new[] { dot.Point };
-                    case TextEntity text:
-                        // Roughly the box of the text, so that labels at the edges are in the image.
-                        var plane = text.Plane;
-                        var width = text.PlainText.Length * text.TextHeight * 0.6;
-                        var name = text.Justification.ToString();
-                        var shift = name.Contains("Center") ? -width / 2 : name.Contains("Right") ? -width : 0;
-                        return new[] { plane.PointAt(shift, 0), plane.PointAt(shift + width, 0), plane.PointAt(shift, text.TextHeight), plane.PointAt(shift + width, text.TextHeight) };
-                    default: return Meshes(geometry).SelectMany(m => m.Vertices.Select(v => (Point3d)v));
-                }
-            }
-        }
+        private static string ViewFolder => Path.Combine(Path.GetTempPath(), "ifchopper-guide-views");
     }
 }
