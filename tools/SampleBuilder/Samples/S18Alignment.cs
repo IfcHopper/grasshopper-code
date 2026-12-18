@@ -52,6 +52,19 @@ namespace SampleBuilder.Samples
             c.Wire(track, line, "Alignment");
             c.Group("4. Track alignment, starting at station 1000; Curve shows the line", Canvas.Colours.Ifc, track, line);
 
+            // Views of the track: plan, long section beside it with heights ten times larger, and 3D.
+            const float viewY = Top + 900;
+            var planView = c.Ifc("Alignment Plan View", 600, viewY);
+            c.Wire(track, planView, "Alignment");
+            var profileView = c.Ifc("Alignment Profile View", Canvas.RightOf(planView), viewY);
+            c.Wire(track, profileView, "Alignment");
+            Canvas.Set(profileView, "Plane", new Plane(new Point3d(0, -350, 0), Vector3d.XAxis, Vector3d.YAxis));
+            Canvas.Set(profileView, "Vertical Scale", 10.0);
+            var view3D = c.Ifc("Alignment 3D View", Canvas.RightOf(profileView), viewY);
+            c.Wire(track, view3D, "Alignment");
+            c.Group("Views of the track: plan with stations, long section below the road (heights x10), 3D with the profile surface",
+                Canvas.Colours.Output, planView, profileView, view3D);
+
             // Sleepers: a placement for each distance, tilted with the cant. Grafted, so that each sleeper is an object of its own.
             float x = Canvas.RightOf(line, 100), y = Top;
             var count = c.Slider("Intervals", 1, 200, 94, x, y, 0);

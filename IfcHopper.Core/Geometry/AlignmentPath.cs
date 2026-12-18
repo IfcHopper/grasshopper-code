@@ -64,6 +64,19 @@ namespace IfcHopper.Core.Geometry
             _curve.Segments(tolerance / _toMetres).Select(s => new PathSegment(s.Kind, s.StartDistance * _toMetres, s.EndDistance * _toMetres,
                 s.Points.Select(ToWorld).ToList(), s.Degree, s.Knots.Select(k => k * _toMetres).ToList())).ToList();
 
+        /// <summary>
+        /// Distances from 0 to <see cref="Length"/>, sorted and including both ends and the ends of all segments, at which straight lines between
+        /// the points of the line deviate less than <paramref name="tolerance"/> from it in plan, in height and by cant.
+        /// </summary>
+        /// <param name="tolerance">Largest deviation in metres; finite and positive.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The tolerance is not finite and positive.</exception>
+        public IReadOnlyList<double> SampleDistances(double tolerance)
+        {
+            if (!(tolerance > 0) || double.IsInfinity(tolerance))
+                throw new ArgumentOutOfRangeException(nameof(tolerance), "Tolerance must be finite and positive.");
+            return _curve.Stations(0, _curve.Length, tolerance / _toMetres).Select(s => s * _toMetres).ToList();
+        }
+
         private double[] ToWorld(double[] point) => _world.PointToWorld(new[] { point[0] * _toMetres, point[1] * _toMetres, point[2] * _toMetres });
     }
 

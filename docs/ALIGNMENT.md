@@ -91,6 +91,7 @@ Rules:
 | Deconstruct Alignment | Layouts, curve, length, referents, child alignments |
 | Deconstruct Layout | Segment types and parameters as lists |
 | Modify Alignment | Same rules as the other Modify components |
+| Alignment Plan View, Profile View, 3D View | Draw an alignment in the viewport with stations, segment types and referents, see [viewing](#viewing-alignments-step-8) |
 
 New parameters: Alignment, Alignment Layout, Referent.
 
@@ -122,7 +123,8 @@ Each step can be merged into this branch separately.
 4. (Done) Linear Placement component, output and writing for alignments already in a file, see [below](#linear-placement-step-4).
 5. (Done) Layout and Alignment components, writing new alignments, Alignments input on Project and Modify Project, see [below](#writing-alignments-step-5).
 6. (Done) Referent component, and Modify Alignment with in-place editing, including the objects placed on it, see [referents](#referents-step-6) and [editing](#editing-alignments-step-6).
-7. Move Model support (done, see [below](#moving-models-step-7)), documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
+7. (Done) Move Model support (see [below](#moving-models-step-7)), documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
+8. (Done) Plan, profile and 3D views, see [below](#viewing-alignments-step-8).
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
 
@@ -202,6 +204,27 @@ Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 with other heights, a
 - **Refused:** objects placed on a curve that is not the line of an alignment, or in another coordinate system than their alignment, and alignments that share their placement entity with another object.
 
 Checked on 2026-12-17 with IfcOpenShell 0.9.0 on sample 18 and both reference files after a move: no schema or WHERE rule errors. In sample 18 only the placements of the two alignments, the site and its facility changed. This was a manual check.
+
+## Viewing alignments (step 8)
+
+Three components in their own row of the Alignment panel draw an alignment in the Rhino viewport. They take an alignment, an Interval and a Text Size, both in document units, and give the Distances and Stations of the labelled ticks. Distances can go straight into Linear Placement.
+
+| Component | Draws | Own inputs |
+| --- | --- | --- |
+| Alignment Plan View | Horizontal curve in the XY plane of the alignment's placement, coloured by segment type; ticks with station labels on the left; segment ends, and the type, radii and length of each segment on the right; an arrow at the start with the name; referents as a point marker on their exact position, with a leader to their name and station on the right | |
+| Alignment Profile View | Long section on a plane: distance along to the right (plane X), height up (plane Y). Grid of stations and round heights; constant gradients with gradient and length; vertical arcs and parabolas with radius and length, their tangents and PVI; referents as dashed lines | Plane (World XY), Vertical Scale (1), Datum (empty: round height below the lowest point); outputs Curve and Datum |
+| Alignment 3D View | The line coloured by horizontal segment type; the profile as a transparent surface hanging from the line down to the datum along the horizontal curve, with the plan curve at the datum; station posts with labels facing the screen; referents as a point marker with a vertical leader to their name | Vertical Scale (1), Datum; output Datum |
+
+- **Colours:** blue lines and constant gradients, red circular arcs and vertical curves, purple transitions, from the IFC colours of the icons. Without a horizontal layout the plan curve gives the type: line, arc or spline.
+- **Stations:** `Stationing` takes the referents with a distance and a station; stations grow with the distance from each one, so they start at any value and can jump. Labels are at whole multiples of the interval, counted after a jump from its new value, with 5 ticks per interval. Before the first referent the station counts back. Without such referents the station is the distance. Text is `1+234.5` in metres, `12+34.5` in feet, and the plain value in other units.
+- **Automatic values:** the interval is 1, 2 or 5 times a power of ten that gives about 10 labels; the text is a tenth of it. The datum is a round height of the height grid.
+- **Heights** of the profile are world Z of the line without cant, as referents and upright objects are placed. The 3D line is the track centre with cant. The vertical scale multiplies heights above the datum.
+- **Accuracy:** sampled lines (profile, 3D surface) deviate less than the document tolerance divided by the vertical scale. Line work is drawn exactly as in Deconstruct Alignment.
+- **Preview and bake:** the components draw only their drawing, not their outputs, and honour Preview, selection (the line takes the selection colour) and Locked. The drawing is computed in the solve and freed on the next solve. Bake adds curves, text, points and dots with the colour of each part and the given attributes; each bake adds new objects; dashes become continuous and the surface becomes opaque. Text in the 3D view faces the screen and is baked as dots. Bake into a document with the units of the definition's document, since everything is in its units.
+- **Referents** are not drawn as text dots: a dot is centred on its point and hides the position it marks. A marker of fixed screen size sits on the position, and the text is at the end of a leader.
+- **Label direction in plan:** labels keep their direction in the frame of the line, so they read the same way all along it for someone walking along it: station and referent labels across the line from left to right with their top ahead, segment labels and the name along it. They are not turned by their direction in the world, which would turn some over where the line changes direction.
+
+Checked headless with `--check-alignment-views` on the signal fixture in metres and millimetres: labelled stations from -100 to 800, the profile on World XY and, scaled by 10, on World ZX, preview bounds, the same bake after a second solve, and errors for an Interval, Text Size or Vertical Scale that is not positive or gives too many stations. Not checked: what the viewport shows, including whether labels overlap, which needs looking at it in Rhino.
 
 ## Tests
 

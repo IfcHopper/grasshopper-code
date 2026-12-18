@@ -120,6 +120,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-alignment-views"))
+                {
+                    AlignmentViewChecks.Run(root);
+                    return 0;
+                }
+
                 if (args.Contains("--check-saved-samples"))
                 {
                     CheckSavedSamples(Path.Combine(root, "samples"));

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Alignment Plan View: plan of straight, curve and straight on a sheet, with station ticks across the line. -->
+  <defs>
+    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E8E8E8"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect x="2.5" y="2.5" width="19" height="19" fill="url(#sheet)" stroke="#454545"/>
+    <path d="M5.5,20 V13.5 C5.5,8.5 8.5,5.5 13.5,5.5 H20" fill="none" stroke="#124A52" stroke-width="4"/>
+    <path d="M5.5,20 V13.5 C5.5,8.5 8.5,5.5 13.5,5.5 H20" fill="none" stroke="#5CC4D2" stroke-width="2"/>
+    <g stroke="#191919" stroke-width="1">
+      <path d="M2.5,17.5 H8.5"/>
+      <path d="M5.5,5.5 L9.5,9.5"/>
+      <path d="M17.5,2.5 V8.5"/>
+    </g>
+  </g>
+</svg>

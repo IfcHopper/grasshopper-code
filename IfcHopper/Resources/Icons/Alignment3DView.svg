@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Alignment 3D View: the line in space over its plan curve, with the profile surface and station posts between them. -->
+  <defs>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A6E0E8"/>
+      <stop offset="1" stop-color="#5CC4D2"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path d="M2.5,15.5 L6.5,11.5 H10.5 L17.5,4.5 H21.5 V13.5 H17.5 L10.5,20.5 H2.5 Z" fill="url(#surface)"/>
+    <path d="M2.5,20.5 H10.5 L17.5,13.5 H21.5" fill="none" stroke="#454545" stroke-width="1"/>
+    <g stroke="#238595" stroke-width="1">
+      <path d="M6.5,12 V20.5"/>
+      <path d="M14.5,8 V16.5"/>
+    </g>
+    <path d="M2.5,15.5 L6.5,11.5 H10.5 L17.5,4.5 H21.5" fill="none" stroke="#124A52" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M2.5,15.5 L6.5,11.5 H10.5 L17.5,4.5 H21.5" fill="none" stroke="#5CC4D2" stroke-width="2" stroke-linejoin="round"/>
+    <g fill="#ffffff" stroke="#124A52">
+      <circle cx="6.5" cy="11.5" r="1.5"/>
+      <circle cx="14.5" cy="7.5" r="1.5"/>
+    </g>
+  </g>
+</svg>

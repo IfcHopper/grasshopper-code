@@ -24,6 +24,7 @@ How an IfcHopper release is made. What each release contains is in the [Release 
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-cut-bodies
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-added-parameters
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignments
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignment-views
    ```
 
    The [CI workflow](../.github/workflows/ci.yml) runs the build, the fixture fetch and the Core tests on every pull request and push to `main`, and compiles SampleBuilder and IconRenderer; it has no Rhino, so the SampleBuilder runs stay manual. SampleBuilder prints the path of the plugin it loaded; confirm it is `IfcHopper/bin/Release/<framework>`. Without `--configuration Release` it loads the Debug build, which may be stale. After packaging (step 4), repeat the checks against the extracted ZIP by setting `IFCHOPPER_PLUGIN_DIR` to its `IfcHopper/net8.0` (Rhino 8) or `IfcHopper/net10.0` (Rhino 9) folder; see [samples](../samples/README.md#regenerating).
@@ -71,3 +72,12 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
 - Docs: set `versions.current.label` to `v1.0` and update the beta wording (introduction notice, samples zip name).
 - When 1.1 development starts, freeze 1.0 in the docs with `npm run docusaurus docs:version 1.0`.
 - From 1.0 on, component inputs and outputs follow [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10).
+
+## Release 1.1
+
+Prepared: the alignment components, sample 18, the [1.1.0 release notes](RELEASE_NOTES.md#110-unreleased) and, on the `docs/alignments` branch of the docs site, the generated component pages and the [Work with alignments](https://github.com/IfcHopper/grasshopper-documentation/blob/docs/alignments/docs/getting-started/alignments.md) guide. Still to do when releasing:
+
+- Look at the Alignment Plan, Profile and 3D Views of sample 18 in the Rhino 8 and Rhino 9 windows (label overlap, colours, bake); the headless checks cannot see the viewport.
+- Merge `feature/alignment` into `main` through a PR, and `docs/alignments` into the docs site `main` only when publishing.
+- Version `1.1.0` (or `1.1.0-rc.1` first); regenerate all samples and run the checks above; replace the 1.1.0 Validation placeholder and drop "(unreleased)" from its heading.
+- Docs: freeze 1.1 with `npm run docusaurus docs:version 1.1`, add it to `versions` and make it `lastVersion` in `docusaurus.config.js`, and replace the samples zip with `ifchopper-samples-1.1.0.zip` and its link.

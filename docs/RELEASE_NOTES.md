@@ -1,18 +1,16 @@
 # Release notes
 
-## 1.0.0
+## 1.1.0 (unreleased)
 
-The first stable release of IfcHopper: create, read, edit and delete objects in IFC2X3, IFC4 and IFC4X3 files in Grasshopper. Definitions saved with 1.0 keep working in later versions, see [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10). Alignments are planned for 1.1, see the [release plan](DEVELOPMENT.md#release-plan).
+Alignments and linear referencing for IFC 4.3: read, create and edit `IfcAlignment` with its layouts and referents, place objects along an alignment with `IfcLinearPlacement`, and draw alignments in plan, profile and 3D. Requirements are unchanged from 1.0.0.
 
-Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+### Upgrading from 1.0.0
 
-### Upgrading from rc.1
+Definitions saved with 1.0.0 open with their wires and values. No component, input or output was removed, renamed or reordered, and component GUIDs are unchanged. New inputs and outputs were added at the end of components, as described in [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10): Alignments on **Project**, **Modify Project** and **Deconstruct Project**, and Linear Placement on **Deconstruct Object**, **Site**, **Facility**, **Facility Part** and **Space**. The Utilities panel is now panel 7 and Params panel 8.
 
-No component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with rc.1 open with their wires and values. When upgrading from a beta, read the upgrade notes of the versions in between as well.
+**Changed:** objects and sectioned solids placed on a curve with cant are now tilted by the cant and raised with the track centre, and objects along Bloss, cosine and sine transitions now have a placement. Read IFC gives other positions for them than 1.0.0 did.
 
-### Fixes and changes
-
-### Alignments (1.1)
+### Alignments
 
 - Alignments in IFC4X3 files can be read. **Deconstruct Project** has a new last output, Alignments. **Deconstruct Alignment** gives the curve, length, layouts, referents and child alignments; **Deconstruct Layout** lists the segments of a horizontal, vertical or cant layout; **Deconstruct Referent** gives the distance along and the station. The curve is a polycurve: straights are lines, level curves and vertical arcs on a straight are arcs, and transitions and curves with a gradient are NURBS curves within the document tolerance. With cant, its height is that of the track centre. Plan Curve is the horizontal curve only, in which all circular curves are arcs.
 - All IFC transition curves are evaluated: clothoid, cubic, Helmert, Bloss, cosine, sine and Viennese bend. Objects and sectioned solids placed along such curves were skipped or had no placement before.
@@ -26,13 +24,37 @@ No component, input or output was added, removed, renamed or reordered, and comp
 - **Move Model** moves models with alignments: objects placed along an alignment stay linked to it. Before, files with objects placed along an alignment were refused.
 - Alignments that a file stores in a site or facility instead of directly under the project are read too, with a warning.
 - IFC4 and IFC2X3 files have no alignments, so they are left out with a warning. The same goes for child alignments and for layouts with Helmert or Viennese bends or vertical clothoids in new files.
-- New sample **18 Alignment**: a railway alignment with stations, sleepers and signals along it, and a road alignment from Rhino curves.
+- **Alignment Plan View**, **Alignment Profile View** and **Alignment 3D View** draw an alignment in the viewport: the line coloured by segment type, stations from its referents (including jumps), segment types and radii, gradients and vertical curves with their PVI on a long section on any plane, the profile as a surface along the line in 3D, and the referents. Heights can be exaggerated. Bake adds the drawing with its text. The Distances output gives the labelled stations for **Linear Placement**. See [viewing alignments](ALIGNMENT.md#viewing-alignments-step-8).
+- New sample **18 Alignment**: a railway alignment with stations, sleepers and signals along it, its plan, profile and 3D views, and a road alignment from Rhino curves.
 - The new components are in their own panel, **6 - Alignment**. Utilities is now panel 7 and Params panel 8.
 - Definitions saved with an earlier version open without "Archive is corrupt" errors when a component has gained parameters.
 
 ### Other changes
 
 - **Move Model** no longer refuses files with objects that IfcHopper does not support, such as annotations, surface features and grids. They are not in the preview, but **Write IFC** moves them with the rest of the file, and Move Model tells how many there are.
+
+### Known issues
+
+- Objects placed on a grid (`IfcGridPlacement`) have no placement in the model. **Read IFC** warns about them, and a file with them cannot be moved or converted to another IFC version.
+- The net8.0 build ships System.Drawing.Common and System.Resources.Extensions 10.x; their effect on Rhino 8 for Mac is unverified. [#51](https://github.com/IfcHopper/grasshopper-code/issues/51)
+- Previews are not prepared again after undoing a preview change, and in hosts that raise no unit-change event; they are then computed on the first redraw.
+
+### Validation
+
+To be recorded when the release is made.
+
+## 1.0.0
+
+The first stable release of IfcHopper: create, read, edit and delete objects in IFC2X3, IFC4 and IFC4X3 files in Grasshopper. Definitions saved with 1.0 keep working in later versions, see [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10). Alignments are planned for 1.1, see the [release plan](DEVELOPMENT.md#release-plan).
+
+Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from rc.1
+
+No component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with rc.1 open with their wires and values. When upgrading from a beta, read the upgrade notes of the versions in between as well.
+
+### Fixes and changes
+
 - Files with objects placed on a grid (`IfcGridPlacement`) can be read, with a warning that these objects have no placement. Before, **Read IFC** failed.
 - Edits of property sets, classifications, attributes and child lists are no longer lost when another Modify component edits the same object after it without touching them. Before, the file was written without the first edit and without a message.
 - The IfcHopper tab in Grasshopper's toolbar shows the plugin icon when tab icons are enabled in Grasshopper's display settings. Before, the tab had no icon. [#142](https://github.com/IfcHopper/grasshopper-code/issues/142)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using IfcHopper.Core.Geometry;
 using Rhino.Geometry;
@@ -12,15 +13,24 @@ namespace IfcHopper
         public static PolyCurve ToRhino(AlignmentPath path, DocumentUnits units)
         {
             var result = new PolyCurve();
+            foreach (var (segment, curve) in Segments(path, units))
+                if (!result.AppendSegment(curve)) throw new InvalidOperationException($"The alignment curve cannot be built at {segment.StartDistance} m.");
+            return result;
+        }
+
+        /// <summary>
+        /// Each segment of the line in document units, within the document tolerance, with its curve. Parameters follow the distance along the
+        /// alignment in document units, as far as the type of curve allows.
+        /// </summary>
+        public static IEnumerable<(PathSegment Segment, Curve Curve)> Segments(AlignmentPath path, DocumentUnits units)
+        {
             foreach (var segment in path.Segments(units.ToleranceMetres))
             {
                 var curve = ToRhino(segment, units);
-                // Parameters follow the distance along the alignment, as far as the type of curve allows.
                 if (segment.EndDistance > segment.StartDistance)
                     curve.Domain = new Interval(units.FromMetres(segment.StartDistance), units.FromMetres(segment.EndDistance));
-                if (!result.AppendSegment(curve)) throw new InvalidOperationException($"The alignment curve cannot be built at {segment.StartDistance} m.");
+                yield return (segment, curve);
             }
-            return result;
         }
 
         private static Curve ToRhino(PathSegment segment, DocumentUnits units)

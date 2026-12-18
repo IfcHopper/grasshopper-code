@@ -9,6 +9,8 @@ Use Grasshopper's native **Custom Preview** component:
 - To display an object's stored IFC style, connect Deconstruct Object's Geometry and Colour outputs to Custom Preview. Colour uses each mesh's surface style first, then the assigned/inherited material colour. These outputs retain their matching order and null colour entries; filter or supply explicit fallback colours for unstyled meshes.
 - Hide the upstream object and deconstruct component previews when inspecting the custom result, so their standard shading does not overlap it.
 
+Alignments have their own drawing components, Alignment Plan View, Profile View and 3D View; see [viewing alignments](ALIGNMENT.md#viewing-alignments-step-8).
+
 Custom Preview's supplied material wins, including its transparency. This is why IFC colours are not baked into preview mesh vertices. IFC material/shader conversion creates a separate native Grasshopper material; it does not replace the material assigned to the source model.
 
 Baking an IFC element still preserves its stored IFC colours, including mesh parts and type/block styling. IFC export is unchanged. Baking Custom Preview itself uses that component's native behavior and is distinct from baking the IFC element.
