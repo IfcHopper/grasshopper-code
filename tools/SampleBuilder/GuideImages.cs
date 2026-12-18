@@ -164,7 +164,7 @@ namespace SampleBuilder
             var view3D = c.Ifc("Alignment 3D View", x3 + 240, Canvas.Below(profile, 40));
             c.Wire(track, view3D, "Alignment");
             c.Wire(interval, view3D, "Interval");
-            c.Wire(scale, view3D, "Vertical Scale");
+            // The 3D view stays at true scale: only the profile exaggerates heights.
 
             Solve(c, path);
             CheckLayout(c.Document);

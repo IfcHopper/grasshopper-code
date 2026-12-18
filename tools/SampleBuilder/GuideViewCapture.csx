@@ -12,7 +12,9 @@ using Rhino.Display;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-var SITE = @"C:\dev\IfcHopper\grasshopper-documentation";
+var SITE = @"C:\path\to\grasshopper-documentation";
+string ONLY = null; // "plan", "profile" or "3d" to capture one view
+if (!File.Exists(Path.Combine(SITE, "docusaurus.config.js"))) throw new InvalidOperationException("Set SITE to the clone of the documentation site.");
 var doc = __rhino_doc__;
 var all = new ObjectEnumeratorSettings { HiddenObjects = true, LockedObjects = true };
 var folder = Path.Combine(Path.GetTempPath(), "ifchopper-guide-views");
@@ -21,6 +23,7 @@ Vector3d V(string s) { var p = s.Split(',').Select(t => double.Parse(t, CultureI
 foreach (var name in new[] { "plan", "profile", "3d" })
 {
     foreach (var o in doc.Objects.GetObjectList(all).ToList()) { doc.Objects.Show(o, true); doc.Objects.Delete(o, true); }
+    if (ONLY != null && name != ONLY) continue;
     if (!doc.Import(Path.Combine(folder, name + ".3dm"))) throw new InvalidOperationException($"Could not import {name}.3dm; run SampleBuilder --guide-images first.");
     var objs = doc.Objects.GetObjectList(all).ToList();
 
@@ -101,9 +104,10 @@ foreach (var name in new[] { "plan", "profile", "3d" })
         if (name == "3d")
         {
             // From the south and above, so the line runs across the image and the surface down to the datum shows.
-            vp.SetCameraLocations(box.Center, box.Center + new Vector3d(-80, -480, 230));
+            vp.SetCameraLocations(box.Center, box.Center + new Vector3d(0, -480, 180));
             vp.ZoomBoundingBox(box);
-            vp.Magnify(1.05, false);
+            // Room for the text that faces the screen, which the box holds only by its anchor.
+            vp.Magnify(0.9, false);
         }
         else
         {
