@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION ((''), '2;1');
-FILE_NAME ('11 Openings.ifc', '2026-12-17T17:34:40', (''), (''), 'xbim Toolkit v6.1.605.0', 'IfcHopper', '');
+FILE_NAME ('11 Openings.ifc', '2026-12-19T21:36:10', (''), (''), 'xbim Toolkit v6.1.605.0', 'IfcHopper', '');
 FILE_SCHEMA (('IFC4X3_ADD2'));
 ENDSEC;
 DATA;
