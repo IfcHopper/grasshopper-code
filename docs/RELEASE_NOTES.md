@@ -1,5 +1,27 @@
 # Release notes
 
+## 1.0.2
+
+Adds **Colour Preview**, to see IFC objects in their colours without deconstructing them. Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from 1.0.1
+
+One component was added; no existing component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with 1.0.1 or 1.0.0 open with their wires and values. A definition that uses **Colour Preview** needs 1.0.2 or later.
+
+### New
+
+- **Colour Preview** (Utilities) shows IFC objects in their colours from the file, without deconstructing them: each mesh in its surface style, else in its element's material colour, with transparency; a **Fallback** colour for meshes with neither. Connect elements, spatial objects or the project, e.g. Find Objects' Elements. It draws the meshes of the standard previews, which are computed once per element and shared, so showing colours copies no geometry. Baking it bakes the elements with their colours. Sample 06 uses it. See [Explicit colour preview](PREVIEW.md#colour-preview).
+
+### Known issues
+
+The known issues of 1.0.1 still apply.
+
+### Validation
+
+- Release (2026-12-19), Windows x64, SDK 10.0.401: the Release build had no warnings; all 367 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate, class-colour and new colour-preview checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.2.26342.13001 (.NET 10). The colour-preview check covers style, material and Fallback colours, parts, elements below spatial objects, duplicates, warnings, baking and doing no work while hidden. The saved-sample, input, runtime-message and colour-preview checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
+- In the Rhino 9.2 window (.NET 10), a development build of the same code showed the 1.6 GB city model through **Colour Preview** connected to the project: all 252,464 elements in 5,072 colours, without messages; the whole solve took 361 s.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
+
 ## 1.0.1
 
 Faster loading and much less memory for large tessellated models. Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.

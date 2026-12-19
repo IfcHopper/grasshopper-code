@@ -9,7 +9,7 @@ Grasshopper definitions, one per workflow. Open them in Grasshopper 1 in Rhino 8
 | 03 Units, contexts and georeference | A millimetre file with subcontexts, true north and a map conversion, read back. |
 | 04 Infrastructure | Road, bridge, railway and marine facility with typed facility parts (nested) and their elements. |
 | 05 Spaces | Spaces in a storey and on the site, a partial space, furniture in a space, Pset_SpaceCommon. |
-| 06 Geometry and colour | Brep, mesh and extrusion geometry, colours with transparency, an element assembly. |
+| 06 Geometry and colour | Brep, mesh and extrusion geometry, colours with transparency, an element assembly, Colour Preview. |
 | 07 Types and blocks | Three columns and two chairs placed from element types. Storey Elements is flattened to collect both branches into one IFC. Open `07 Types and blocks.3dm` first. |
 | 08 Materials | Materials with a property set, a layer set and a constituent set; an object showing its type's material. |
 | 09 Property and quantity sets | Standard and custom property sets, a quantity set, deconstructing them, replacing and deleting sets on Modify Object. |

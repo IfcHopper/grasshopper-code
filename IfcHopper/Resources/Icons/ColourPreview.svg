@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Colour Preview: an element box shaded in two IFC colours, as it shows in the viewport. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F2626B"/><stop offset="1" stop-color="#C01E2A"/></linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7A3A8"/><stop offset="1" stop-color="#F2626B"/></linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5CC4D2"/><stop offset="1" stop-color="#238595"/></linearGradient>
+  </defs>
+  <path d="M3.5 8.5h11v11h-11z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M3.5 8.5l5-5h11l-5 5z" fill="url(#top)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M14.5 8.5l5-5v11l-5 5z" fill="url(#teal)" stroke="#124A52" stroke-linejoin="round"/>
+  <path d="M4.5 9.5h9" fill="none" stroke="#FFFFFF" stroke-opacity=".7"/>
+</svg>
