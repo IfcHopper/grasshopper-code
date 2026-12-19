@@ -43,7 +43,7 @@ Targets: GH1 in Rhino 8.20+ (.NET 8 or .NET 10, depending on the host runtime) a
 - [Release notes](docs/RELEASE_NOTES.md): changes per version and testing limits.
 - [Compact parameters](docs/ADVANCED_INPUTS.md): use the bottom arrow to show advanced inputs and Deconstruct outputs.
 - [Large coordinates](docs/LARGE_COORDINATES.md): precision protection, coordinate warnings and synthetic test files.
-- [Explicit colour preview](docs/PREVIEW.md): standard shading by default; use native Custom Preview with geometry and materials for colour.
+- [Explicit colour preview](docs/PREVIEW.md): standard shading by default; Colour Preview shows the IFC colours, native Custom Preview any colours you choose.
 - [Class Colours](docs/CLASS_COLOURS.md): stable colours by IFC class, exact overrides and `*` for all other classes.
 - [Find Objects expressions](docs/FIND_OBJECTS.md): regex inclusion/exclusion and migration from beta wildcards.
 - [Packaging and publishing](tools/Package/README.md): local food4Rhino ZIP and Yak builds, release checks, and the two publishing routes. Generated packages remain ignored; building does not publish them.

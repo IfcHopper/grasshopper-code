@@ -1,5 +1,25 @@
 # Release notes
 
+## 1.0.2
+
+Adds **Colour Preview**, to see IFC objects in their colours without deconstructing them. Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from 1.0.1
+
+One component was added; no existing component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with 1.0.1 or 1.0.0 open with their wires and values. A definition that uses **Colour Preview** needs 1.0.2 or later.
+
+### New
+
+- **Colour Preview** (Utilities) shows IFC objects in their colours from the file, without deconstructing them: each mesh in its surface style, else in its element's material colour, with transparency; a **Fallback** colour for meshes with neither. Connect elements, spatial objects or the project, e.g. Find Objects' Elements. It draws the meshes of the standard previews, which are computed once per element and shared, so showing colours copies no geometry. Baking it bakes the elements with their colours. Sample 06 uses it. See [Explicit colour preview](PREVIEW.md#colour-preview).
+
+### Known issues
+
+The known issues of 1.0.1 still apply.
+
+### Validation
+
+VALIDATION_PLACEHOLDER
+
 ## 1.0.1
 
 Faster loading and much less memory for large tessellated models. Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
