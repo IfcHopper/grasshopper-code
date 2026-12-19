@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using IfcHopper.Core.Backends.Xbim;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
 using Xbim.Common;
@@ -105,6 +106,38 @@ namespace IfcHopper.Tests
             Assert.Equal(Red, Assert.Single(GeometryReadTests.ReadElement(recoloured).Geometry).Colour);
         }
 
+
+        [Fact]
+        public void StyleIndex_MatchesStyledByItemInFileOrder()
+        {
+            var path = GeometryReadTests.WriteWithBody(ifc =>
+            {
+                IfcExtrudedAreaSolid Box(double x) => GeometryReadTests.Extruded(ifc, ifc.Instances.New<IfcRectangleProfileDef>(p =>
+                {
+                    p.ProfileType = IfcProfileTypeEnum.AREA;
+                    p.XDim = 1000;
+                    p.YDim = 1000 + x;
+                }), 1000);
+                var twice = Box(0);
+                Style(ifc, twice, 1, 0, 0);
+                Style(ifc, twice, 0, 0, 1);
+                var unstyled = Box(100);
+                // A styled item without an item is valid IFC (IfcStyledItem.Item is optional) and styles nothing.
+                Style(ifc, null, 0, 1, 0);
+                return new IfcRepresentationItem[] { twice, unstyled };
+            });
+
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                var index = new XbimGeometryReader.StyleIndex(ifc);
+                var items = ifc.Instances.OfType<Xbim.Ifc4.Interfaces.IIfcRepresentationItem>().ToList();
+                Assert.NotEmpty(items);
+                foreach (var item in items)
+                    Assert.Equal(item.StyledByItem.Select(s => s.EntityLabel), index.Of(item).Select(s => s.EntityLabel));
+            }
+            // The first style of an item gives its colour, as when the inverse was read directly.
+            Assert.Equal(new[] { new Colour(1, 0, 0), null }, GeometryReadTests.ReadElement(path).Geometry.Select(m => m.Colour));
+        }
 
         private static int FaceSetLabel(string path)
         {

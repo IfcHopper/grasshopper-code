@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+### Fixes and changes
+
+- Geometry of models with very many styled meshes loads in seconds. Before, finding each mesh's colour searched every style in the file, so the time grew with the square of the number of meshes: a 1.6 GB city model with 252,000 meshes, each with its own style, needed about an hour before any element had geometry, and its previews seemed not to load. It now loads all of them in about 35 s outside Rhino.
+
 ## 1.0.0
 
 The first stable release of IfcHopper: create, read, edit and delete objects in IFC2X3, IFC4 and IFC4X3 files in Grasshopper. Definitions saved with 1.0 keep working in later versions, see [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10). Alignments are planned for 1.1, see the [release plan](DEVELOPMENT.md#release-plan).
