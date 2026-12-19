@@ -17,7 +17,7 @@ namespace IfcHopper.Components
 
         public ReadIfcComponent()
           : base("Read IFC", "ReadIFC",
-              "Reads an IFC file into an IfcHopper model. Only the project is converted; deconstruct components load the rest on demand. Lengths are converted to Rhino units. Omitted products are reported by IFC class and count, including invalid abstract product instances. Large stored coordinates and local placements produce a warning; meshes retain double precision without relocating the model.",
+              "Reads an IFC file into an IfcHopper model. Only the project is converted; deconstruct components load the rest on demand, and geometry is read from the file when it is first needed, so keep the file unchanged until then or recompute. Lengths are converted to Rhino units. Omitted products are reported by IFC class and count, including invalid abstract product instances. Large stored coordinates and local placements produce a warning; meshes retain double precision without relocating the model.",
               ComponentCategory.Tab, ComponentCategory.File)
         {
         }

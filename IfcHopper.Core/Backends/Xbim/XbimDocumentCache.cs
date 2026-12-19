@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using Xbim.Common;
+using Xbim.Common.Step21;
+using Xbim.IO;
 using Xbim.IO.Memory;
 
 namespace IfcHopper.Core.Backends.Xbim
@@ -87,6 +90,13 @@ namespace IfcHopper.Core.Backends.Xbim
             return entry.Path;
         }
 
+        /// <summary>
+        /// The point lists a cached model was parsed without, read from its source file on demand; null for a model that was not
+        /// opened by this cache, such as the full copy that in-place writes parse, or a model whose schema has no 3D point lists.
+        /// </summary>
+        public static XbimRawEntities RawEntitiesOf(IModel model) =>
+            model is MemoryModel memory && Sources.TryGetValue(memory, out var entry) ? entry.RawEntities : null;
+
         /// <summary>Runs read-time screening once per cached model, retrying on a later read if screening fails.</summary>
         public static IReadOnlyList<string> ReadWarnings(MemoryModel model, Func<string, string[]> screen)
         {
@@ -105,22 +115,46 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Parses a file, turning parser failures into <see cref="InvalidDataException"/> that names the file. File access errors
-        /// (locked, no permission) keep their own exception types.
+        /// Parses a file without its 3D point lists (<see cref="XbimRawEntities.SkippedTypes"/>) and locates those in the file, turning
+        /// parser failures into <see cref="InvalidDataException"/> that names the file. File access errors (locked, no permission)
+        /// keep their own exception types.
         /// </summary>
-        private static MemoryModel Parse(FileInfo info)
+        /// <remarks>
+        /// Skipping the point lists is what lets large tessellated models fit in memory; the geometry reader reads each list from
+        /// the file when its element's geometry is first asked for, so the file must stay unchanged until then. The arguments
+        /// other than the skipped types are those of <see cref="MemoryModel.OpenRead(string)"/> for STEP files (Xbim.IO.MemoryModel
+        /// 6.1.605). Skipping a type also clears every reference to it: owners are recorded by the scan, see
+        /// <see cref="XbimRawEntities"/>.
+        /// </remarks>
+        private static (MemoryModel Model, XbimRawEntities Raw) Parse(FileInfo info)
         {
             // xBIM reads a truncated STEP file without an error, as the entities before the cut (#54): an interrupted copy or
             // export would then look like a valid, smaller model. ISO 10303-21 files end with END-ISO-10303-21;, so check it first.
             using (var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 CheckStepTerminator(stream, info.Name);
+            // As MemoryModel.OpenRead for a name without .ifc or .stp; .ifcxml and .ifczip have already failed the terminator check.
+            if (!info.FullName.IsStepTextFile()) throw new FileLoadException($"File is an invalid model format: {info.FullName}");
+            MemoryModel model;
             try
             {
-                return MemoryModel.OpenRead(info.FullName);
+                using (var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    model = MemoryModel.OpenReadStep21(stream, null, XbimRawEntities.SkippedTypes, false, true);
             }
             catch (Exception e) when (!(e is IOException) && !(e is UnauthorizedAccessException))
             {
                 throw new InvalidDataException($"'{info.Name}' is not a readable IFC file: {e.Message}", e);
+            }
+
+            try
+            {
+                // IFC2X3 has no point lists.
+                var raw = model.SchemaVersion == XbimSchemaVersion.Ifc2X3 ? null : XbimRawEntities.Scan(info.FullName, info.LastWriteTimeUtc, info.Length);
+                return (model, raw);
+            }
+            catch
+            {
+                model.Dispose();
+                throw;
             }
         }
 
@@ -152,12 +186,14 @@ namespace IfcHopper.Core.Backends.Xbim
             public DateTime LastWrite { get; }
             public long Length { get; }
             public IReadOnlyList<string> Warnings { get; set; }
+            public XbimRawEntities RawEntities { get; }
 
-            public Entry(string path, DateTime lastWrite, long length)
+            public Entry(string path, DateTime lastWrite, long length, XbimRawEntities rawEntities)
             {
                 Path = path;
                 LastWrite = lastWrite;
                 Length = length;
+                RawEntities = rawEntities;
             }
         }
 
@@ -176,14 +212,14 @@ namespace IfcHopper.Core.Backends.Xbim
                 Length = info.Length;
                 Model = new Lazy<MemoryModel>(() =>
                 {
-                    var model = Parse(info);
+                    var (model, raw) = Parse(info);
                     info.Refresh();
                     if (!info.Exists || info.LastWriteTimeUtc != LastWrite || info.Length != Length)
                     {
                         model.Dispose();
                         throw new IOException("The IFC file changed while it was being read. Read the file again.");
                     }
-                    Sources.Add(model, new Entry(Path, LastWrite, Length));
+                    Sources.Add(model, new Entry(Path, LastWrite, Length, raw));
                     return model;
                 });
             }

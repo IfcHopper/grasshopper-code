@@ -21,6 +21,8 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly XbimAlignments _alignments = new XbimAlignments();
         private readonly XbimGeometryReader.FacetCache _mappedFacets = new XbimGeometryReader.FacetCache();
         private readonly XbimGeometryReader.StyleIndex _styles;
+        // Point lists of a cached read model, read from its file on demand; null for a full model (in-place writes).
+        private readonly XbimRawEntities _raw;
         private readonly XbimMaterials _materials;
         private readonly XbimPropertySets _propertySets;
         private readonly XbimClassifications _classifications = new XbimClassifications();
@@ -34,6 +36,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var project = model.Instances.FirstOrDefault<IIfcProject>();
             _schema = schema;
             _styles = new XbimGeometryReader.StyleIndex(model);
+            _raw = XbimDocumentCache.RawEntitiesOf(model);
             _propertySets = new XbimPropertySets(_toMetres, project == null ? null : ReadUnits(project), schema);
             _materials = new XbimMaterials(_toMetres, _propertySets);
         }
@@ -188,7 +191,7 @@ namespace IfcHopper.Core.Backends.Xbim
             element.LoadOpenings(() => entity.HasOpenings.Select(r => r.RelatedOpeningElement).Where(o => o != null).Select(o => (Opening)LoadElement(o)));
             if (element is Opening opening && entity is IIfcOpeningElement ifcOpening)
                 opening.LoadFills(() => ifcOpening.HasFillings.Select(r => r.RelatedBuildingElement).Where(e => e != null).Select(LoadElement));
-            element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles).Read(entity));
+            element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles, _raw).Read(entity));
             element.LoadMaterial(() => _materials.Associated(entity));
             element.Tag = entity.Tag;
             element.LoadAttributes(() => ReadAttributes(entity));
@@ -196,7 +199,7 @@ namespace IfcHopper.Core.Backends.Xbim
             if (typeEntity != null)
             {
                 element.LoadType(() => LoadType(typeEntity));
-                element.LoadTypeTransform(() => new XbimGeometryReader(_toMetres, _alignments, new List<string>(), _mappedFacets, _styles).InstanceTransform(entity, typeEntity));
+                element.LoadTypeTransform(() => new XbimGeometryReader(_toMetres, _alignments, new List<string>(), _mappedFacets, _styles, _raw).InstanceTransform(entity, typeEntity));
             }
             return LoadChildren(element, entity);
         }
@@ -227,7 +230,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             var type = Init(new ElementType(entity.Name, entity.ExpressType.Name, _schema), entity);
             if (type.HasPredefinedType) ReadPredefinedType(type, entity, (entity as IIfcElementType)?.ElementType);
-            type.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles).Read(entity));
+            type.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles, _raw).Read(entity));
             type.LoadMaterial(() => _materials.Associated(entity));
             type.Tag = entity.Tag;
             type.LoadAttributes(() => ReadAttributes(entity));

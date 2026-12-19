@@ -190,11 +190,9 @@ namespace IfcHopper.Core.Backends.Xbim
             return (point == null || (preference == IfcTrimmingPreference.PARAMETER && parameter.HasValue) ? null : Point(point), parameter ?? 0);
         }
 
-        private static List<double[]> IndexedPolyCurve(IIfcIndexedPolyCurve curve)
+        private List<double[]> IndexedPolyCurve(IIfcIndexedPolyCurve curve)
         {
-            var coordinates = curve.Points is IIfcCartesianPointList3D list3D
-                ? list3D.CoordList.Select(Coordinates).ToList()
-                : ((IIfcCartesianPointList2D)curve.Points).CoordList.Select(Coordinates).ToList();
+            var coordinates = PointsOf(curve, curve.Points);
             if (curve.Segments == null || curve.Segments.Count == 0) return coordinates;
 
             var points = new List<double[]>();

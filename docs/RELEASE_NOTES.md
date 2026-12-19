@@ -5,6 +5,7 @@
 ### Fixes and changes
 
 - Geometry of models with very many styled meshes loads in seconds. Before, finding each mesh's colour searched every style in the file, so the time grew with the square of the number of meshes: a 1.6 GB city model with 252,000 meshes, each with its own style, needed about an hour before any element had geometry, and its previews seemed not to load. It now loads all of them in about 35 s outside Rhino.
+- **Read IFC** needs much less memory for tessellated models, and reads them faster. The point coordinates of meshes (`IfcCartesianPointList3D`), most of the data of such files, are no longer loaded with the file: each element's coordinates are read from the file when its geometry is first needed. The geometry is the same as before. Measured outside Rhino on the 1.6 GB city model: **Read IFC** takes 56 s instead of 79 s and keeps 5.9 GB instead of 12.5 GB; with every element's geometry loaded, the process peaks at 12.2 GB instead of 18.7 GB. **Keep the file unchanged after Read IFC**: if it is changed, moved or deleted, previews of elements not shown yet warn that the file must be read again, and anything else that needs their geometry (deconstructing it, writing the model to a new file) fails with the same message; recompute **Read IFC** to fix it. Writing back in place already required an unchanged file.
 
 ## 1.0.0
 

@@ -35,15 +35,22 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly ICollection<string> _skipped;
         private readonly FacetCache _mappedFacets;
         private readonly StyleIndex _styles;
+        private readonly XbimRawEntities _raw;
         private readonly HashSet<IIfcMappedItem> _mapping = new HashSet<IIfcMappedItem>();
 
-        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles)
+        /// <param name="raw">The point lists the model was parsed without (<see cref="XbimDocumentCache.RawEntitiesOf"/>); null for a full model.</param>
+        /// <remarks>
+        /// With <paramref name="raw"/>, reading face sets and indexed poly curves reads the file; a changed source file then throws
+        /// <see cref="XbimSourceChangedException"/> from <see cref="Read(IIfcProduct)"/> and <see cref="Read(IIfcTypeProduct)"/>.
+        /// </remarks>
+        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles, XbimRawEntities raw = null)
         {
             _toMetres = toMetres;
             _alignments = alignments;
             _skipped = skipped;
             _mappedFacets = mappedFacets ?? throw new ArgumentNullException(nameof(mappedFacets));
             _styles = styles ?? throw new ArgumentNullException(nameof(styles));
+            _raw = raw;
         }
 
         public List<MeshGeometry> Read(IIfcProduct product)
@@ -187,7 +194,8 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 _skipped.Add(e.Message == item.ExpressType.Name ? e.Message : $"{item.ExpressType.Name} ({e.Message})");
             }
-            catch (Exception e)
+            // Failing to read the source file (changed since it was read, locked) is not a problem of this item: let the caller report it.
+            catch (Exception e) when (!(e is IOException) && !(e is UnauthorizedAccessException))
             {
                 _skipped.Add($"{item.ExpressType.Name} #{item.EntityLabel} ({e.GetType().Name})");
             }
@@ -291,19 +299,34 @@ namespace IfcHopper.Core.Backends.Xbim
             return world.IsClosed && world.SignedVolume() < 0 ? world.Flip() : world;
         }
 
-        private static LocalMesh TriangulatedFaceSet(IIfcTriangulatedFaceSet faceSet)
+        /// <summary>
+        /// Points of the point list of <paramref name="owner"/> (padded to three coordinates, file units): from the model, or from the
+        /// file when the model was parsed without 3D point lists (then <paramref name="points"/> is null).
+        /// </summary>
+        private List<double[]> PointsOf(IPersistEntity owner, IIfcCartesianPointList points)
+        {
+            switch (points)
+            {
+                case IIfcCartesianPointList3D list: return list.CoordList.Select(Coordinates).ToList();
+                case IIfcCartesianPointList2D list: return list.CoordList.Select(Coordinates).ToList();
+                case null: return _raw?.CoordinatesOf(owner.EntityLabel) ?? throw new InvalidDataException("Missing point list.");
+                default: throw Unsupported(points);
+            }
+        }
+
+        private LocalMesh TriangulatedFaceSet(IIfcTriangulatedFaceSet faceSet)
         {
             var mesh = new LocalMesh { Closed = faceSet.Closed == true };
-            mesh.Vertices.AddRange(faceSet.Coordinates.CoordList.Select(Coordinates));
+            mesh.Vertices.AddRange(PointsOf(faceSet, faceSet.Coordinates));
             var map = PointIndexMap(faceSet.PnIndex);
             foreach (var triangle in faceSet.CoordIndex) mesh.AddFace(triangle.Select(i => map(Int(i))).ToList());
             return mesh;
         }
 
-        private static LocalMesh PolygonalFaceSet(IIfcPolygonalFaceSet faceSet)
+        private LocalMesh PolygonalFaceSet(IIfcPolygonalFaceSet faceSet)
         {
             var mesh = new LocalMesh { Closed = faceSet.Closed == true };
-            mesh.Vertices.AddRange(faceSet.Coordinates.CoordList.Select(Coordinates));
+            mesh.Vertices.AddRange(PointsOf(faceSet, faceSet.Coordinates));
             var map = PointIndexMap(faceSet.PnIndex);
             foreach (var face in faceSet.Faces)
             {
