@@ -18,7 +18,9 @@ The known issues of 1.0.1 still apply.
 
 ### Validation
 
-VALIDATION_PLACEHOLDER
+- Release (2026-12-19), Windows x64, SDK 10.0.401: the Release build had no warnings; all 367 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate, class-colour and new colour-preview checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.2.26342.13001 (.NET 10). The colour-preview check covers style, material and Fallback colours, parts, elements below spatial objects, duplicates, warnings, baking and doing no work while hidden. The saved-sample, input, runtime-message and colour-preview checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
+- In the Rhino 9.2 window (.NET 10), a development build of the same code showed the 1.6 GB city model through **Colour Preview** connected to the project: all 252,464 elements in 5,072 colours, without messages; the whole solve took 361 s.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.0.1
 
