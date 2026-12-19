@@ -21,9 +21,11 @@ namespace IfcHopper.Core.Backends.Xbim
             // A map conversion's Eastings/Northings are not geometry coordinates and do
             // not trigger this warning. Raw coordinates can belong to unused representations;
             // screening them is intentionally conservative and does not force lazy geometry.
+            // A cached read model has no 3D point lists (see XbimDocumentCache.Parse): those are screened in the file.
             var large = model.Instances.OfType<IIfcCartesianPoint>().Any(p => Large(p.Coordinates.Select(v => (double)v)))
                 || model.Instances.OfType<IIfcCartesianPointList3D>().Any(p => p.CoordList.Any(row => Large(row.Select(v => (double)v))))
-                || model.Instances.OfType<IIfcCartesianPointList2D>().Any(p => p.CoordList.Any(row => Large(row.Select(v => (double)v))));
+                || model.Instances.OfType<IIfcCartesianPointList2D>().Any(p => p.CoordList.Any(row => Large(row.Select(v => (double)v))))
+                || XbimDocumentCache.RawEntitiesOf(model)?.HasLargeCoordinates(scale, LargeCoordinateMetres) == true;
             if (!large)
             {
                 // Individually small relative translations can add up to a large world
