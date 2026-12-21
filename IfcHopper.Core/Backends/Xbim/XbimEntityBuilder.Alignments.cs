@@ -92,8 +92,7 @@ namespace IfcHopper.Core.Backends.Xbim
             // Axis and RefDirection are always written, as directions in the coordinate system of PlacementRelTo (as IfcOpenShell reads them; see
             // XbimAlignments.RelativeAxes): without them, readers differ on whether objects tilt with the gradient of the curve.
             var frame = _curves.Frame(axis, axes);
-            axis.Axis = (IfcDirection)NewDirection(frame.Z);
-            axis.RefDirection = (IfcDirection)NewDirection(frame.X);
+            SetDirections(axis, frame);
             return _ifc.Instances.New<IfcLinearPlacement>(p =>
             {
                 p.PlacementRelTo = alignment.ObjectPlacement;
@@ -110,9 +109,15 @@ namespace IfcHopper.Core.Backends.Xbim
         internal void SetAxes(IfcLinearPlacement placement, Placement relativeAxes)
         {
             var axis = placement.RelativePlacement;
-            var frame = _curves.Frame(axis, relativeAxes);
-            axis.Axis = (IfcDirection)NewDirection(frame.Z);
-            axis.RefDirection = (IfcDirection)NewDirection(frame.X);
+            SetDirections(axis, _curves.Frame(axis, relativeAxes));
+        }
+
+        private void SetDirections(IfcAxis2PlacementLinear axis, Geometry.Affine frame)
+        {
+            // Adding 0 turns -0 into 0, so an upright object reads (0.,0.,1.) rather than (-0.,0.,1.).
+            double[] Plain(double[] v) => v.Select(c => c + 0.0).ToArray();
+            axis.Axis = (IfcDirection)NewDirection(Plain(frame.Z));
+            axis.RefDirection = (IfcDirection)NewDirection(Plain(frame.X));
         }
 
         /// <summary>World placement that a linear placement has now, in metres.</summary>

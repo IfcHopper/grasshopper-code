@@ -23,6 +23,7 @@ namespace SampleBuilder
     {
         private const string Name = "getting-started-alignment";
         private const string IfcFile = "Getting started - alignment.ifc";
+        private const string RoadIfcFile = "Getting started - road.ifc";
         private const float Zoom = 1.5f;
 
         public static int Run(string site)
@@ -40,8 +41,10 @@ namespace SampleBuilder
                 var doc = Builder.RhinoDocument();
                 Create(Path.Combine(work, Name + ".gh"), images, doc);
                 Edit(Path.Combine(work, Name + "-edit.gh"), images);
-                foreach (var file in new[] { Name + ".gh", Name + "-edit.gh" }) File.Copy(Path.Combine(work, file), Path.Combine(files, file), true);
+                Road(Path.Combine(work, Name + "-road.gh"), images);
+                foreach (var file in new[] { Name + ".gh", Name + "-edit.gh", Name + "-road.gh" }) File.Copy(Path.Combine(work, file), Path.Combine(files, file), true);
                 File.Copy(Path.Combine(work, IfcFile), Path.Combine(files, Name + ".ifc"), true);
+                File.Copy(Path.Combine(work, RoadIfcFile), Path.Combine(files, Name + "-road.ifc"), true);
                 // The IFC text in the guide is taken from these.
                 var text = Path.Combine(Path.GetTempPath(), "ifchopper-guide-text");
                 Directory.CreateDirectory(text);
@@ -213,6 +216,119 @@ namespace SampleBuilder
             Solve(c, path);
             CheckLayout(c.Document);
             Capture(c.Document, c.Document.Objects.ToList(), Path.Combine(images, "alignment-5-edit.png"));
+            Save(c, path);
+        }
+
+        /// <summary>
+        /// The definition of a road: a sketched line fitted with a layout, heights to the end of it, width and superelevation events with the edges
+        /// they give, a footpath at an offset, and a Road facility that references the alignment.
+        /// </summary>
+        private static void Road(string path, string images)
+        {
+            var c = new Canvas(expandAdvancedInputs: false);
+            // Row 1: the sketched line, fitted, and heights from vertices that end at the end of the fitted plan.
+            var sketch = c.Native("Interpolate", 0, 0);
+            Canvas.Set(sketch, "Vertices", new Point3d(0, 0, 0), new Point3d(120, 35, 0), new Point3d(260, -30, 0), new Point3d(400, 10, 0));
+            var tolerance = Text(c, 0, Canvas.Below(sketch, 40), "Tolerance", "0.05", 120);
+            var fitted = c.Ifc("Horizontal Layout from Curve", Canvas.RightOf(sketch, 80), 0);
+            c.Wire(sketch, fitted, "Curve");
+            c.Wire(tolerance, fitted, "Tolerance");
+            var plan = c.Ifc("Alignment", Canvas.RightOf(fitted, 80), 0);
+            c.Wire(fitted, plan, "Horizontal", "Layout");
+            var length = c.Ifc("Deconstruct Alignment", Canvas.RightOf(plan, 60), 0);
+            c.Wire(plan, length, "Alignment");
+            var xh = Canvas.RightOf(length, 80);
+            var stations = Text(c, xh, 0, "Stations", "0\n200", 120);
+            var end = c.Native("Merge", xh, Canvas.Below(stations, 30));
+            c.Wire(stations, end, "Data 1");
+            c.Wire(length, end, "Data 2", "Length");
+            var heights = Text(c, xh + 160, 0, "Heights", "20\n24\n22", 120);
+            var radii = Text(c, xh + 160, Canvas.Below(heights, 30), "Radii", "2000", 120);
+            var vertical = c.Ifc("Vertical Layout from Vertices", xh + 320, 0);
+            c.Wire(end, vertical, "Stations");
+            c.Wire(heights, vertical, "Heights");
+            c.Wire(radii, vertical, "Radii");
+            var line = new IGH_DocumentObject[] { sketch, tolerance, fitted, plan, length, stations, end, heights, radii, vertical };
+
+            // Row 2: widths and cross slopes as events, the edges they give, and a footpath at an offset.
+            var ey = line.Max(o => o.Attributes.Bounds.Bottom) + 80;
+            var widthNames = Text(c, 0, ey, "Name", "Width 1\nWidth 2\nWidth 3", 120);
+            var widthAt = Text(c, 140, ey, "Distance", "0\n150\n300", 120);
+            var widthValues = Text(c, 280, ey, "Width", "3.5\n4.5\n3.5", 120);
+            var widths = c.Ifc("Width Event", 440, ey);
+            c.Wire(widthNames, widths, "Name");
+            c.Wire(widthAt, widths, "Distance");
+            c.Wire(widthValues, widths, "Width");
+            var sy = Math.Max(Canvas.Below(widthNames, 40), Canvas.Below(widths, 40));
+            var slopeNames = Text(c, 0, sy, "Name", "Crown\nCurve left\nCurve right", 120);
+            var slopeAt = Text(c, 140, sy, "Distance", "0\n120\n120", 120);
+            var slopeSides = Text(c, 280, sy, "Side", "BOTH\nLEFT\nRIGHT", 120);
+            var slopeValues = Text(c, 420, sy, "Superelevation", "-0.025\n0.03\n-0.03", 120);
+            var slopes = c.Ifc("Superelevation Event", 580, sy);
+            c.Wire(slopeNames, slopes, "Name");
+            c.Wire(slopeAt, slopes, "Distance");
+            c.Wire(slopeSides, slopes, "Side");
+            c.Wire(slopeValues, slopes, "Superelevation");
+            var events = c.Native("Merge", Canvas.RightOf(slopes, 60), ey);
+            c.Wire(widths, events, "Data 1");
+            c.Wire(slopes, events, "Data 2");
+            var edges = c.Ifc("Road Edges", Canvas.RightOf(events, 60), ey);
+            c.Wire(events, edges, "Referents");
+            var xo = Canvas.RightOf(edges, 80);
+            var pathName = Text(c, xo, ey, "Name", "Footpath", 160);
+            var pathLateral = Text(c, xo, Canvas.Below(pathName, 20), "Lateral", "7", 160);
+            var pathVertical = Text(c, xo, Canvas.Below(pathLateral, 20), "Vertical", "0.15", 160);
+            var footpath = c.Ifc("Offset Alignment", xo + 200, ey);
+            c.Wire(pathName, footpath, "Name");
+            c.Wire(pathLateral, footpath, "Lateral");
+            c.Wire(pathVertical, footpath, "Vertical");
+            var sides = new IGH_DocumentObject[] { widthNames, widthAt, widthValues, widths, slopeNames, slopeAt, slopeSides, slopeValues, slopes, events, edges,
+                pathName, pathLateral, pathVertical, footpath };
+
+            // Row 3: the road alignment, the Road facility that references it, and the file.
+            var ry = sides.Max(o => o.Attributes.Bounds.Bottom) + 80;
+            var roadName = Text(c, 0, ry, "Name", "Road", 120);
+            var roadType = Text(c, 0, Canvas.Below(roadName, 20), "Type", "Road", 120);
+            var road = c.Ifc("Alignment", 200, ry);
+            c.Wire(roadName, road, "Name");
+            c.Wire(roadType, road, "Type");
+            c.Wire(fitted, road, "Horizontal", "Layout");
+            c.Wire(vertical, road, "Vertical", "Layout");
+            c.Wire(events, road, "Referents");
+            c.Wire(edges, road, "Alignments", "Left");
+            c.Wire(edges, road, "Alignments", "Right");
+            c.Wire(footpath, road, "Alignments");
+            var facilityName = Text(c, Canvas.RightOf(road, 80), Canvas.Below(roadType, 20), "Name", "Road", 120);
+            var facility = c.Ifc("Road", Canvas.RightOf(facilityName, 60), ry);
+            Canvas.ShowAdvanced(facility);
+            foreach (var param in ((GH_Component)facility).Params.Input.Concat(((GH_Component)facility).Params.Output)) param.NickName = param.Name;
+            c.Wire(facilityName, facility, "Name");
+            c.Wire(road, facility, "Alignments");
+            var site = c.Ifc("Site", Canvas.RightOf(facility, 80), ry);
+            c.Wire(facility, site, "Facilities");
+            var project = c.Ifc("Project", Canvas.RightOf(site, 80), ry);
+            c.Wire(site, project, "Sites");
+            c.Wire(road, project, "Alignments");
+            var model = c.Ifc("Model", Canvas.RightOf(project, 80), ry);
+            c.Wire(project, model, "Project");
+            var xw = Canvas.RightOf(model, 80);
+            var file = Text(c, xw, ry + 100, "File name", RoadIfcFile, 260);
+            var folder = Text(c, xw, ry + 170, "Directory", ".", 260);
+            var schema = Text(c, xw, ry + 240, "Schema", "IFC4X3", 260);
+            var toggle = c.Toggle("Write", true, xw + 60, ry + 320);
+            var write = c.Ifc("Write IFC", xw + 340, ry);
+            c.Wire(model, write, "Model");
+            c.Wire(file, write, "Name");
+            c.Wire(folder, write, "Directory");
+            c.Wire(schema, write, "Schema");
+            c.Wire(toggle, write, "Write");
+            var facilities = new IGH_DocumentObject[] { roadName, roadType, road, facilityName, facility, site, project, model, file, folder, schema, toggle, write };
+
+            Solve(c, path);
+            CheckLayout(c.Document);
+            Capture(c.Document, line, Path.Combine(images, "alignment-6-fit.png"));
+            Capture(c.Document, sides, Path.Combine(images, "alignment-7-events.png"));
+            Capture(c.Document, facilities, Path.Combine(images, "alignment-8-facility.png"));
             Save(c, path);
         }
 
