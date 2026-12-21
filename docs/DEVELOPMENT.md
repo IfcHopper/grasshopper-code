@@ -97,12 +97,12 @@ The gaps are scheduled in the [Release plan](#release-plan).
 
 ## Release plan
 
-**1.0** is the current feature set (see [Data flow](#data-flow) and [IFC 4.3 coverage](#ifc-43-coverage)). Later releases close the gaps in this order, most important for IFC 4.3 first:
+**1.1** is the current feature set (see [Data flow](#data-flow) and [IFC 4.3 coverage](#ifc-43-coverage)). Later releases close the gaps in this order, most important for IFC 4.3 first:
 
 | Release | Theme | Scope |
 | --- | --- | --- |
-| 1.0 | Current release | Everything listed as implemented in [IFC 4.3 coverage](#ifc-43-coverage) |
-| 1.1 | Alignment and linear referencing | `IfcAlignment` as objects (horizontal, vertical, cant layouts and segments, `IfcRelNests`), read and authored from Rhino curves; writing `IfcLinearPlacement`; referents and stationing (`IfcReferent`, `IfcRelPositions`); cant; cosine, sine and polynomial spirals; facilities that reference alignments; offset alignments (`IfcOffsetCurveByDistances`); width and superelevation events; layouts fitted to freeform curves |
+| 1.0 | First stable release | Everything listed as implemented in [IFC 4.3 coverage](#ifc-43-coverage) |
+| 1.1 | Current release: alignment and linear referencing | `IfcAlignment` as objects (horizontal, vertical, cant layouts and segments, `IfcRelNests`), read and authored from Rhino curves; writing `IfcLinearPlacement`; referents and stationing (`IfcReferent`, `IfcRelPositions`); cant; cosine, sine and polynomial spirals; facilities that reference alignments; offset alignments (`IfcOffsetCurveByDistances`); width and superelevation events; layouts fitted to freeform curves |
 | 1.2 | Parametric geometry write | Extrusions and swept solids (e.g. cross sections along an alignment, `IfcSectionedSolidHorizontal`); Axis, FootPrint and Box representations |
 | 1.3 | Geometry read and presentation | Other booleans, polygonal bounded half spaces, revolved and swept solids, advanced Breps and NURBS, `IfcSectionedSolid`/`IfcSectionedSurface`, alignment-based solids, profile fillet radii; transparency, presentation layers, curve and fill styles |
 | 1.4 | Groups, systems and connectivity | `IfcGroup`, `IfcZone`, `IfcSystem`, `IfcDistributionSystem`, `IfcBuildingSystem` (`IfcRelAssignsToGroup`, `IfcRelServicesBuildings`); `IfcRelConnectsElements`, `IfcRelConnectsPathElements`, `IfcRelSpaceBoundary`, ports; `IfcRelProjectsElement`, `IfcRelInterferesElements`, `IfcRelAdheresToElement` |
