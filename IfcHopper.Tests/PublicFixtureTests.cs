@@ -26,6 +26,7 @@ namespace IfcHopper.Tests
         [InlineData("wall-extruded-solid.ifc")]
         [InlineData("mapped-shape-with-transformation.ifc")]
         [InlineData("linear-placement-of-signal.ifc")]
+        [InlineData("segmented-reference-curve.ifc")]
         public void PublicModel_UnchangedWritePreservesEntitiesAndIdentity(string file)
         {
             var source = TestFiles.PublicFixture(file);
@@ -53,8 +54,8 @@ namespace IfcHopper.Tests
         /// The signals are placed by IfcLinearPlacement along the gradient curve of the track alignment (lines, circular arcs and
         /// clothoids, with a vertical profile), at a distance along with lateral and vertical offsets (#53). The expected values
         /// are the file's own IfcLinearPlacement.CartesianPosition (#6303, #6307), computed by the authoring tool, so they check
-        /// the curve evaluation, offsets and frames independently of IfcHopper's code. The reader ignores cant; the positions
-        /// still match within 1 mm here.
+        /// the curve evaluation, offsets and frames independently of IfcHopper's code. They are placed on the gradient curve,
+        /// so the cant of the alignment does not tilt them.
         /// </summary>
         [Theory]
         [InlineData("Route Indicator_01", 452600.861459492, 4539527.81761349, 7.50000000000003, 0.939398720423267, 0.342826550995001)]

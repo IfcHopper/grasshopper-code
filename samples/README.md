@@ -21,6 +21,8 @@ Grasshopper definitions, one per workflow. Open them in Grasshopper 1 in Rhino 8
 | 15 Find and summarise | Model Info (classes, counts, tree) and Find Objects by class, name regex (including exclusion), openings and property filters. |
 | 16 Move model near origin | Translate a synthetic survey model by X/Y while adjusting its georeference to preserve projected map positions; inspect and write the result. |
 | 17 Class colours | Native Custom Preview with stable colours by class, a partial wall override and `*` for all other classes. Writes no IFC. |
+| 18 Alignment | A railway alignment from lists (clothoids, parabola, cant, stations every 100 m) with sleepers and signals placed along it, its plan, profile and 3D views, a cable trough as an offset alignment, a railway that references its track, and a road alignment from Rhino curves. |
+| 19 Alignment from Vertices | A road set out in the order a designer works: straights between vertices with a radius and clothoids at each, the plan draped over a terrain mesh for the existing ground, then gradients between vertical vertices with a parabola at each; the long section over the ground; widths and cross slopes as events, and the edges of the road from them; a sketched path fitted with lines, arcs and clothoids. |
 
 Samples that write a file write it to `ifc/` next to the definition. The Write toggle is saved off, so set it to true to write. The files in `ifc/` are the samples' own output, committed so that samples 02, 13 and 15 have a file to read. Relative paths in Read IFC, Read IFC Header and the Directory of Write IFC are taken from the folder of the saved definition.
 
@@ -38,9 +40,13 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows              # all sa
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- 7 11      # samples 07 and 11
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --describe     # inputs and outputs of the IfcHopper components
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --docs ../grasshopper-documentation   # component pages of the docs site
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --guide-images ../grasshopper-documentation   # definitions, IFC file and canvas images of the Work with alignments guide; its view images then come from tools/SampleBuilder/GuideViewCapture.csx in Rhino 9 (docs/RELEASING.md)
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --find Block   # Grasshopper components by name
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs # compact input layout, persistence and undo regressions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-goo # goo duplication, archive roundtrips and bake document units
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-added-parameters # definitions saved before a component got new parameters open without errors
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-alignments # alignments, layouts, referents and linear placements of the public alignment fixtures, and created, modified and deleted alignments, in metres and millimetres
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-alignment-views # Alignment Plan, Profile and 3D View on the signal fixture: stations, profile planes, preview bounds, repeated solves, bakes and invalid inputs, in metres and millimetres
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-saved-samples # open the checked-in Grasshopper definitions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-large-coordinates # synthetic survey IFCs, definitions and precision checks
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-custom-preview # native material override, plain geometry and bake-style regressions

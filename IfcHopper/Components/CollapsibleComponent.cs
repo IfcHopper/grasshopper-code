@@ -23,7 +23,7 @@ namespace IfcHopper.Components
         private static readonly HashSet<string> AdvancedOutputNames = new HashSet<string>(AdvancedNames, StringComparer.Ordinal)
         {
             "Author", "Organization", "Source", "Geodetic Datum", "Vertical Datum", "Map Zone",
-            "Identifiers", "Target Views", "From Type", "Method", "Formulas"
+            "Identifiers", "Target Views", "From Type", "Method", "Formulas", "Linear Placement"
         };
 
         // A side with this many parameters or fewer always shows them all: hiding rows there saves

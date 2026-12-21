@@ -9,6 +9,8 @@ using Xbim.Common.Configuration;
 using Xbim.Common.Model;
 using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
+using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
+using IfcLinearPlacement = Xbim.Ifc4x3.GeometricConstraintResource.IfcLinearPlacement;
 using Xbim.IO.Parser;
 using Xbim.IO.Step21.Parser;
 
@@ -85,7 +87,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 SourcePath = Path.GetFullPath(path),
                 SourceSchemas = Array.AsReadOnly(model.Header.FileSchema.Schemas.ToArray()),
                 ReadWarnings = XbimDocumentCache.ReadWarnings(model, source => XbimCoordinateChecks.Warnings(model)
-                    .Concat(ProductWarnings(project)).Concat(XbimAbstractProductChecks.Warnings(model, source))
+                    .Concat(AlignmentWarnings(project)).Concat(ProductWarnings(project)).Concat(XbimAbstractProductChecks.Warnings(model, source))
                     .Concat(loader.PlacementWarnings(model.Instances.OfType<IIfcProduct>())).ToArray()),
                 Author = fileName.AuthorName.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 Organization = fileName.Organization.FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
@@ -109,57 +111,85 @@ namespace IfcHopper.Core.Backends.Xbim
             var conversions = project.Model.Instances.OfType<IIfcMapConversion>().ToList();
             if (conversions.Count > 1 || conversions.Any(c => c.ExpressType.Name != "IfcMapConversion"))
                 return new[] { "Whole-model translation supports one uniform IfcMapConversion; multiple or scaled map conversions are not supported." };
-            var reached = new HashSet<IIfcObjectDefinition>();
-            var pending = new Stack<IIfcObjectDefinition>();
-            pending.Push(project);
-            while (pending.Count > 0)
-            {
-                var item = pending.Pop();
-                if (!reached.Add(item))
-                    return new[] { $"'{item.Name}' occurs more than once in the source hierarchy. Whole-model translation requires a tree without cycles or repeated children." };
-                foreach (var child in XbimModelLoader.MappedChildren(item)) pending.Push(child);
-                if (item is IIfcElement element)
-                    foreach (var relation in element.HasOpenings)
-                        if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
-            }
+            if (!XbimModelLoader.TryReachMapped(project, out var reached, out var alignments, out var repeated))
+                return new[] { $"'{repeated.Name}' occurs more than once in the source hierarchy. Whole-model translation requires a tree without cycles or repeated children." };
+            var factors = project.Model.ModelFactors;
+            var reader = new XbimAlignmentReader(factors.LengthToMetresConversionFactor, factors.AngleToRadiansConversionFactor, new XbimAlignments());
             var issues = new List<string>();
-            var usedPlacements = new HashSet<IIfcObjectPlacement>();
+            var usedPlacements = new Dictionary<IIfcObjectPlacement, IIfcObjectDefinition>();
             foreach (var product in project.Model.Instances.OfType<IIfcProduct>())
             {
-                if (!reached.Contains(product))
-                {
-                    issues.Add($"{product.ExpressType.Name} '{product.Name}' is outside the supported project tree. Whole-model translation is not supported for this file.");
-                    break;
-                }
+                var mapped = reached.Contains(product);
                 var chain = new HashSet<IIfcObjectPlacement>();
                 var placement = product.ObjectPlacement;
+                // Alignments and their parts may have none: they are then in world coordinates and get one when needed.
+                // Writing moves unmapped products as well.
+                if (placement == null && (!mapped || alignments.ContainsKey(product))) continue;
                 if (placement == null)
                 {
                     issues.Add($"{product.ExpressType.Name} '{product.Name}' has no placement. Whole-model translation requires local placements.");
                     break;
                 }
-                if (!usedPlacements.Add(placement))
+                // Where an unmapped product is along a curve does not matter: only the coordinate system it is placed in moves.
+                if (mapped)
                 {
-                    issues.Add($"'{product.Name}' shares its placement entity with another product. Whole-model translation of shared placements is not supported.");
-                    break;
+                    var owner = alignments.TryGetValue(product, out var line) ? line : product;
+                    if (!usedPlacements.TryGetValue(placement, out var user)) usedPlacements.Add(placement, owner);
+                    else if (user != owner || !(owner is IfcAlignment))
+                    {
+                        issues.Add($"'{product.Name}' shares its placement entity with another product. Whole-model translation of shared placements is not supported.");
+                        break;
+                    }
+                    if (placement is IfcLinearPlacement linear && !IsLinked(linear))
+                    {
+                        issues.Add($"{product.ExpressType.Name} '{product.Name}' is placed along a curve, but not by a distance along the line of an alignment. Whole-model translation cannot move it without losing that link.");
+                        break;
+                    }
                 }
-                while (placement is IIfcLocalPlacement local && chain.Add(placement)) placement = local.PlacementRelTo;
+                while ((placement is IIfcLocalPlacement || placement is IfcLinearPlacement) && chain.Add(placement))
+                    placement = placement is IIfcLocalPlacement local ? local.PlacementRelTo : ((IfcLinearPlacement)placement).PlacementRelTo;
                 if (placement != null)
                 {
-                    issues.Add($"{product.ExpressType.Name} '{product.Name}' uses a non-local or cyclic placement chain. Whole-model translation requires local placements.");
+                    issues.Add($"{product.ExpressType.Name} '{product.Name}' uses a cyclic or unsupported placement chain. Whole-model translation requires local placements or placements along an alignment.");
                     break;
                 }
             }
             return issues;
+
+            bool IsLinked(IfcLinearPlacement placement)
+            {
+                try { return reader.Linear(placement, a => null) != null; }
+                // Reported with its reason when the object is moved.
+                catch (System.Exception error) when (error is System.NotSupportedException || error is InvalidDataException || error is System.ArgumentException) { return true; }
+            }
         }
+
+        /// <inheritdoc />
+        public IReadOnlyDictionary<string, int> GetUnmappedProducts(IfcHopperModel model) =>
+            (model.Project.Source is IIfcProject project ? XbimModelLoader.UnmappedProducts(project) : Enumerable.Empty<IIfcProduct>())
+                .GroupBy(p => p.ExpressType.Name).OrderBy(g => g.Key, System.StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count());
 
         /// <summary>The aggregating object, or for elements the containing spatial structure.</summary>
         private static IIfcObjectDefinition Parent(IIfcObjectDefinition entity) =>
             (entity as IIfcFeatureElementSubtraction)?.VoidsElements?.RelatingBuildingElement ??
+            (entity is IfcAlignment alignment && XbimModelLoader.IsMisplaced(alignment) ? FindProject(entity.Model) : null) ??
             (IIfcObjectDefinition)entity.Decomposes.FirstOrDefault()?.RelatingObject ??
             (entity as IIfcElement)?.ContainedInStructure.FirstOrDefault()?.RelatingStructure;
 
         private static IIfcProject FindProject(IModel model) => model.Instances.FirstOrDefault<IIfcProject>();
+
+        private static IEnumerable<string> AlignmentWarnings(IIfcProject project)
+        {
+            var misplaced = XbimModelLoader.MisplacedAlignments(project).ToList();
+            if (misplaced.Count == 0) yield break;
+            string Where(IfcAlignment alignment)
+            {
+                var parent = alignment.ContainedInStructure.Select(r => r.RelatingStructure as IIfcRoot).Concat(alignment.Decomposes.Select(r => r.RelatingObject)).FirstOrDefault(p => p != null);
+                return parent == null ? $"'{alignment.Name}' (no parent)" : $"'{alignment.Name}' (in {parent.ExpressType.Name} '{parent.Name}')";
+            }
+            yield return $"IfcAlignment: {misplaced.Count} alignment(s) are not aggregated to the project, as IFC 4.3 requires: " +
+                string.Join(", ", misplaced.Take(5).Select(Where)) + (misplaced.Count > 5 ? ", …" : "") + ". They are read as alignments of the project.";
+        }
 
         // Inspect backend relationships only: do not materialize the lazy Core tree or geometry.
         private static IEnumerable<string> ProductWarnings(IIfcProject project)
@@ -172,9 +202,17 @@ namespace IfcHopper.Core.Backends.Xbim
                 var entity = pending.Pop();
                 if (!reached.Add(entity)) continue;
                 foreach (var child in XbimModelLoader.MappedChildren(entity)) pending.Push(child);
+                if (entity is IfcAlignment) ReachNested(entity);
                 if (entity is IIfcElement element)
                     foreach (var relation in element.HasOpenings)
                         if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
+            }
+
+            // Layouts, segments and referents belong to their alignment; they are not children in the tree.
+            void ReachNested(IIfcObjectDefinition parent)
+            {
+                foreach (var nested in parent.IsNestedBy.SelectMany(r => r.RelatedObjects))
+                    if (reached.Add(nested)) ReachNested(nested);
             }
 
             foreach (var group in project.Model.Instances.OfType<IIfcProduct>().Where(p => !reached.Contains(p))

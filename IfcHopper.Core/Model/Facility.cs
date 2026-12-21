@@ -16,8 +16,25 @@ namespace IfcHopper.Core.Model
     }
 
     /// <summary>A facility on a site, written as IfcFacility or one of its subtypes.</summary>
-    public class Facility : TypedModelObject
+    public class Facility : TypedModelObject, IReferencesAlignments
     {
+        private LazyList<Alignment> _referencedAlignments = new LazyList<Alignment>();
+
+        /// <inheritdoc/>
+        /// <remarks>E.g. the alignments of the tracks of a railway. Writing fails when one is not in the model; one that is not written, e.g. to IFC4, is left out with a warning.</remarks>
+        public List<Alignment> ReferencedAlignments => _referencedAlignments.Value;
+
+        /// <inheritdoc/>
+        public bool ReferencedAlignmentsLoaded => _referencedAlignments.IsLoaded;
+
+        internal void LoadReferencedAlignments(Func<IEnumerable<Alignment>> loader) => _referencedAlignments.SetLoader(loader);
+
+        protected override void CopyChildren()
+        {
+            base.CopyChildren();
+            _referencedAlignments = LazyList<Alignment>.CopyOf(_referencedAlignments);
+        }
+
         public FacilityType Type { get; }
 
         /// <summary>IFC entity name, e.g. "IfcRoad".</summary>

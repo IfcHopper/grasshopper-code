@@ -10,7 +10,7 @@ Viewport display, other Grasshopper components and mesh booleans can still be in
 
 ## Move Model
 
-Find **Move Model** in **IfcHopper > 6 - Utilities**. Connect `Read IFC > Move Model > Find Objects` to inspect the translated elements, or connect the output to Write IFC to save explicitly. The inputs are Model, X, Y and Keep Map Location. X and Y are signed offsets in Rhino document units; they default to zero. Keep Map Location defaults to true. The component outputs a copy and leaves upstream object values and the source file unchanged. Repeated solves apply the offset to the input model once; chaining two Move Model components adds their offsets.
+Find **Move Model** in **IfcHopper > 7 - Utilities**. Connect `Read IFC > Move Model > Find Objects` to inspect the translated elements, or connect the output to Write IFC to save explicitly. The inputs are Model, X, Y and Keep Map Location. X and Y are signed offsets in Rhino document units; they default to zero. Keep Map Location defaults to true. The component outputs a copy and leaves upstream object values and the source file unchanged. Repeated solves apply the offset to the input model once; chaining two Move Model components adds their offsets.
 
 Three coordinate concepts matter:
 
@@ -32,7 +32,11 @@ For a rotated/scaled CRS, compensation uses `new offset = old offset - scale × 
 
 Spatial objects, element parts, openings and their filling elements move together. Type definitions stay in type-local coordinates; instance transforms move with their occurrences. Object GlobalIds and source links are preserved. The operation traverses/copies the object hierarchy but leaves body geometry lazy until used. In-place writing retains supported original representations, including mapped instances, instead of requiring a schema rebuild.
 
-Imported files are rejected if some products lie outside the supported project tree, placements are absent/non-local/cyclic/shared, the hierarchy repeats children, or the file uses multiple or non-uniform map conversions. This avoids silently translating only part of an IFC. Export/restructure these cases in the authoring application first. IFC2X3 georeferencing uses the existing `ePSet_MapConversion`/`ePSet_ProjectedCRS` convention; replacement sets receive new property-set identities while product identities remain unchanged.
+Alignments move by their placement, and objects placed along them stay linked to them. The coordinates inside layouts and curves do not change, so an alignment whose layout itself holds survey coordinates keeps those in the file; see [Moving models](ALIGNMENT.md#moving-models-step-7).
+
+Products that IfcHopper does not support, e.g. annotations, surface features and grids, are not in the model or the preview, but they stay in the file and move with it. Most are placed relative to an object or alignment that moves, and follow it; Write IFC moves the others, such as those in world coordinates. Move Model tells how many there are. Converting to another IFC version leaves them out.
+
+Imported files are rejected if placements of supported objects are absent, shared or follow a curve that is not the line of an alignment, any placement is cyclic or on a grid, the hierarchy repeats children, or the file uses multiple or non-uniform map conversions. This avoids silently translating only part of an IFC. Export/restructure these cases in the authoring application first. IFC2X3 georeferencing uses the existing `ePSet_MapConversion`/`ePSet_ProjectedCRS` convention; replacement sets receive new property-set identities while product identities remain unchanged.
 
 The large-coordinate screening remains conservative after translation: in-place exports can retain unused old coordinates or large representation-local coordinates whose placement cancels them. A warning on reread is not an evaluated bound of the translated model.
 

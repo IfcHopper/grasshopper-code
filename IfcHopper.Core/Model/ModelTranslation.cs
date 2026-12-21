@@ -9,7 +9,7 @@ namespace IfcHopper.Core.Model
     public static class ModelTranslation
     {
         /// <summary>Creates a translated copy without modifying upstream object values or the source file.</summary>
-        /// <param name="model">Model to copy, including its project, child objects, parts, openings and fills.</param>
+        /// <param name="model">Model to copy, including its project, alignments, child objects, parts, openings and fills.</param>
         /// <param name="x">Translation along model world X, in metres; negative values move toward negative X.</param>
         /// <param name="y">Translation along model world Y, in metres; Z, orientation and storey elevations are unchanged.</param>
         /// <param name="keepMapLocation">Compensate an existing map conversion so projected positions remain unchanged. Without one, no CRS is inferred.</param>
@@ -19,7 +19,9 @@ namespace IfcHopper.Core.Model
         /// <exception cref="NotSupportedException">The source contains products or placements that cannot all be translated safely.</exception>
         /// <remarks>
         /// Traverses and copies the object tree, openings and fills, but keeps body/type geometry lazy. Property data, materials and type definitions
-        /// retain their existing sharing contracts. Geometry is translated on first access. The returned tree is independently editable through the
+        /// retain their existing sharing contracts. Alignments move with their placement: layouts and curves keep their coordinates, and objects
+        /// placed along an alignment stay linked to it. Products of the source file that are not in the model are moved when it is
+        /// written to the source format. Geometry is translated on first access. The returned tree is independently editable through the
         /// normal copy-based edit APIs; this operation does not make shared metadata deeply immutable. Use on the owning model thread, not concurrently
         /// with mutation. Read-time warnings are preserved as source diagnostics, not recomputed bounds. Writing still requires an explicit writer action.
         /// </remarks>
@@ -38,6 +40,8 @@ namespace IfcHopper.Core.Model
             var adjusted = keepMapLocation && geo != null ? AdjustMapConversion(geo, x, y) : geo;
             var project = (Project)TranslateTree(model.Project, x, y);
             project.Georeference = adjusted;
+            var earlier = project.Translation?.Origin ?? new double[3];
+            project.Translation = Placement.Translation(earlier[0] + x, earlier[1] + y, 0);
             return model.CopyWithProject(project);
         }
 
@@ -70,6 +74,20 @@ namespace IfcHopper.Core.Model
             var active = new HashSet<ModelObject>();
             var from = Placement.World;
             var to = Placement.Translation(x, y, 0);
+            var alignments = new Dictionary<string, Alignment>(StringComparer.Ordinal);
+            // An object along an alignment stays linked to it: the copy of the alignment is looked up on first use, when all are copied.
+            Placement Translated(Placement original)
+            {
+                var moved = new Placement(new[] { original.Origin[0] + x, original.Origin[1] + y, original.Origin[2] }, original.XAxis, original.ZAxis);
+                var linear = original.Linear;
+                return linear == null ? moved : moved.WithLinear(linear.On(() =>
+                {
+                    if (linear.AlignmentId != null && alignments.TryGetValue(linear.AlignmentId, out var alignment)) return alignment;
+                    var copy = (Alignment)linear.Alignment.Copy();
+                    copy.Placement = Translated(copy.Placement ?? Placement.World);
+                    return copy;
+                }));
+            }
             ModelObject Visit(ModelObject node, bool projectChild = false)
             {
                 if (active.Contains(node)) throw new NotSupportedException($"'{node.Name}' forms a cycle in the model hierarchy or opening relationships.");
@@ -85,9 +103,20 @@ namespace IfcHopper.Core.Model
                     {
                         if (!IsFinite(original.Origin[0] + x) || !IsFinite(original.Origin[1] + y))
                             throw new ArgumentException($"The translated placement of '{node.Name}' overflows. Use smaller offsets.");
-                        copy.Placement = new Placement(new[] { original.Origin[0] + x, original.Origin[1] + y, original.Origin[2] }, original.XAxis, original.ZAxis);
+                        copy.Placement = Translated(original);
                     }
-                    else if (projectChild) copy.Placement = to;
+                    else if (projectChild || node is Alignment) copy.Placement = to;
+                }
+                if (copy is Alignment alignment)
+                {
+                    if (alignment.GlobalId != null) alignments[alignment.GlobalId] = alignment;
+                    for (int i = 0; i < alignment.Referents.Count; i++)
+                    {
+                        var referent = (Referent)alignment.Referents[i].Copy();
+                        referent.CheckPlacement();
+                        if (referent.Placement != null) referent.Placement = Translated(referent.Placement);
+                        alignment.Referents[i] = referent;
+                    }
                 }
                 if (copy is Element element && node is Element originalElement)
                 {

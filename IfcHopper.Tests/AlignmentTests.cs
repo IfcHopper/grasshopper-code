@@ -12,7 +12,7 @@ namespace IfcHopper.Tests
         {
             var origin = new[] { 0.0, 0.0 };
             Assert.Throws<ArgumentOutOfRangeException>(() => new CircleCurve(origin, 0, 0));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new ClothoidCurve(origin, 0, 0));
+            Assert.Throws<ArgumentException>(() => SpiralCurve.Polynomial(origin, 0, null, 0));
             Assert.Throws<ArgumentException>(() => new PolynomialCurve(origin, 0, Array.Empty<double>(), new[] { 0.0 }));
         }
 
@@ -33,13 +33,13 @@ namespace IfcHopper.Tests
         public void Clothoid_MatchesSeriesExpansion()
         {
             double a = 100, l = 50;
-            var segment = new CurveSegment2D(new ClothoidCurve(new[] { 0.0, 0 }, 0, a), 0, l, new[] { 0.0, 0 }, 0);
+            var segment = new CurveSegment2D(SpiralCurve.Polynomial(new[] { 0.0, 0 }, 0, null, a), 0, l, new[] { 0.0, 0 }, 0);
             var (point, angle) = segment.At(l);
             Assert.Equal(l - Math.Pow(l, 5) / (40 * Math.Pow(a, 4)) + Math.Pow(l, 9) / (3456 * Math.Pow(a, 8)), point[0], 1e-6);
             Assert.Equal(Math.Pow(l, 3) / (6 * a * a) - Math.Pow(l, 7) / (336 * Math.Pow(a, 6)) + Math.Pow(l, 11) / (42240 * Math.Pow(a, 10)), point[1], 1e-6);
             Assert.Equal(l * l / (2 * a * a), angle, 12);
 
-            var right = new CurveSegment2D(new ClothoidCurve(new[] { 0.0, 0 }, 0, -a), 0, l, new[] { 0.0, 0 }, 0);
+            var right = new CurveSegment2D(SpiralCurve.Polynomial(new[] { 0.0, 0 }, 0, null, -a), 0, l, new[] { 0.0, 0 }, 0);
             Assert.Equal(-point[1], right.At(l).Point[1], 9);
         }
 

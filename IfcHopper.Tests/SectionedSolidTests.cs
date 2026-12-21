@@ -29,7 +29,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void SectionedSolid_OnLineAndClothoid_FollowsTheDirectrix()
         {
-            var wall = ReadWall(WriteSectionedSolid(spiral: false));
+            var wall = ReadWall(WriteSectionedSolid());
 
             Assert.Empty(wall.SkippedGeometry);
             var vertices = Assert.Single(wall.Geometry).Vertices;
@@ -51,14 +51,36 @@ namespace IfcHopper.Tests
             Assert.All(vertices, v => Assert.InRange(v[2], -1e-9, 1 + 1e-9));
         }
 
-        /// <summary>An IfcSineSpiral segment is not supported: the item is listed as skipped, not read wrongly or silently dropped.</summary>
+        /// <summary>
+        /// The same solid along a curve with cant: the section tilts around the line, up to 0.1 rad with the right side higher, and the line
+        /// rises by 0.05 m over the clothoid.
+        /// </summary>
         [Fact]
-        public void SectionedSolid_OnUnsupportedSpiral_IsListedAsSkipped()
+        public void SectionedSolid_OnCant_IsTilted()
         {
-            var wall = ReadWall(WriteSectionedSolid(spiral: true));
+            var wall = ReadWall(WriteSectionedSolid(cant: true));
+
+            Assert.Empty(wall.SkippedGeometry);
+            var vertices = Assert.Single(wall.Geometry).Vertices;
+            AssertHasVertex(vertices, 0, -1, 0);
+
+            double l = ClothoidLength, a = ClothoidConstant;
+            double x = LineLength + l - Math.Pow(l, 5) / (40 * Math.Pow(a, 4)) + Math.Pow(l, 9) / (3456 * Math.Pow(a, 8));
+            double y = Math.Pow(l, 3) / (6 * a * a) - Math.Pow(l, 7) / (336 * Math.Pow(a, 6)) + Math.Pow(l, 11) / (42240 * Math.Pow(a, 10));
+            double angle = l * l / (2 * a * a), cos = Math.Cos(0.1), sin = Math.Sin(0.1);
+            // Bottom right and top right corners: (-1, 0) and (-1, 1) in (left, up), turned towards the left.
+            foreach (var (left, up) in new[] { (-cos, sin), (-cos + sin, sin + cos) })
+                AssertHasVertex(vertices, x - left * Math.Sin(angle), y + left * Math.Cos(angle), 0.05 + up);
+        }
+
+        /// <summary>A segment on an unsupported curve: the item is listed as skipped, not read wrongly or silently dropped.</summary>
+        [Fact]
+        public void SectionedSolid_OnUnsupportedCurve_IsListedAsSkipped()
+        {
+            var wall = ReadWall(WriteSectionedSolid(unsupported: true));
 
             Assert.Empty(wall.Geometry);
-            Assert.Contains(wall.SkippedGeometry, s => s.Contains("IfcSectionedSolidHorizontal") && s.Contains("IfcSineSpiral"));
+            Assert.Contains(wall.SkippedGeometry, s => s.Contains("IfcSectionedSolidHorizontal") && s.Contains("IfcEllipse"));
         }
 
         private static Element ReadWall(string path) =>
@@ -72,9 +94,9 @@ namespace IfcHopper.Tests
 
         /// <summary>
         /// Writes a metre IFC4X3 file with one wall at the world origin, then replaces its body item with a sectioned solid whose
-        /// directrix is a line followed by a clothoid, or by a sine spiral when <paramref name="spiral"/> is set.
+        /// directrix is a line followed by a clothoid, or by an ellipse when <paramref name="unsupported"/> is set, optionally with cant.
         /// </summary>
-        private static string WriteSectionedSolid(bool spiral)
+        private static string WriteSectionedSolid(bool unsupported = false, bool cant = false)
         {
             var wall = new Element("Swept wall", "IfcWall") { Placement = Placement.World };
             wall.Geometry.Add(new MeshGeometry(new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 0.0, 1, 0 } }, new[] { new[] { 0, 1, 2 } }, false));
@@ -110,11 +132,42 @@ namespace IfcHopper.Tests
                         s.Placement = Plane(LineLength, 0);
                         s.SegmentStart = new IfcLengthMeasure(0);
                         s.SegmentLength = new IfcLengthMeasure(ClothoidLength);
-                        s.ParentCurve = spiral
-                            ? (IfcCurve)i.New<IfcSineSpiral>(c => { c.Position = Plane(0, 0); c.SineTerm = 50; })
+                        s.ParentCurve = unsupported
+                            ? (IfcCurve)i.New<IfcEllipse>(c => { c.Position = Plane(0, 0); c.SemiAxis1 = 50; c.SemiAxis2 = 40; })
                             : i.New<IfcClothoid>(c => { c.Position = Plane(0, 0); c.ClothoidConstant = ClothoidConstant; });
                     });
-                    var directrix = i.New<IfcCompositeCurve>(c => { c.Segments.Add(line); c.Segments.Add(second); c.SelfIntersect = false; });
+                    IfcBoundedCurve directrix = i.New<IfcCompositeCurve>(c => { c.Segments.Add(line); c.Segments.Add(second); c.SelfIntersect = false; });
+                    if (cant)
+                    {
+                        IfcDirection Direction3(params double[] values) => i.New<IfcDirection>(d => d.DirectionRatios.AddRange(values.Select(v => new IfcReal(v))));
+                        IfcAxis2Placement3D Cant(double distance, double height, double tilt) => i.New<IfcAxis2Placement3D>(p =>
+                        {
+                            p.Location = i.New<IfcCartesianPoint>(q => q.Coordinates.AddRange(new IfcLengthMeasure[] { distance, height, 0 }));
+                            p.Axis = Direction3(0, Math.Sin(tilt), Math.Cos(tilt));
+                            p.RefDirection = Direction3(1, 0, 0);
+                        });
+                        var baseCurve = directrix;
+                        directrix = i.New<IfcSegmentedReferenceCurve>(c =>
+                        {
+                            c.BaseCurve = baseCurve;
+                            c.SelfIntersect = false;
+                            c.Segments.Add(i.New<IfcCurveSegment>(s =>
+                            {
+                                s.Placement = Cant(0, 0, 0);
+                                s.SegmentStart = new IfcLengthMeasure(0);
+                                s.SegmentLength = new IfcLengthMeasure(LineLength);
+                                s.ParentCurve = line.ParentCurve;
+                            }));
+                            c.Segments.Add(i.New<IfcCurveSegment>(s =>
+                            {
+                                s.Placement = Cant(LineLength, 0, 0);
+                                s.SegmentStart = new IfcLengthMeasure(0);
+                                s.SegmentLength = new IfcLengthMeasure(ClothoidLength);
+                                s.ParentCurve = second.ParentCurve;
+                            }));
+                            c.EndPoint = Cant(LineLength + ClothoidLength, 0.05, 0.1);
+                        });
+                    }
 
                     IfcAxis2PlacementLinear Station(double distance) => i.New<IfcAxis2PlacementLinear>(p =>
                         p.Location = i.New<IfcPointByDistanceExpression>(e => { e.DistanceAlong = new IfcLengthMeasure(distance); e.BasisCurve = directrix; }));

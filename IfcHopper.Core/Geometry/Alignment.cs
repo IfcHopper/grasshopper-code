@@ -12,8 +12,25 @@ namespace IfcHopper.Core.Geometry
         /// <summary>Tangent direction in radians.</summary>
         public abstract double Angle(double u);
 
-        /// <summary>Smallest radius of curvature for u in [u0, u1]; infinity when straight.</summary>
-        public abstract double MinRadius(double u0, double u1);
+        /// <summary>Curvature: positive turning left as u grows, 0 when straight.</summary>
+        public abstract double Curvature(double u);
+
+        /// <summary>Vector from the point at <paramref name="u0"/> to the point at <paramref name="u1"/>.</summary>
+        public virtual double[] Displacement(double u0, double u1)
+        {
+            double[] a = Point(u0), b = Point(u1);
+            return new[] { b[0] - a[0], b[1] - a[1] };
+        }
+
+        /// <summary>Smallest radius of curvature for u in [u0, u1], from samples including both ends; infinity when straight.</summary>
+        public virtual double MinRadius(double u0, double u1) => MinRadius(u0, u1, 32);
+
+        protected double MinRadius(double u0, double u1, int samples)
+        {
+            double curvature = 0;
+            for (int i = 0; i <= samples; i++) curvature = Math.Max(curvature, Math.Abs(Curvature(u0 + (u1 - u0) * i / samples)));
+            return curvature > 0 ? 1 / curvature : double.PositiveInfinity;
+        }
 
         protected static double[] Rotate(double[] v, double angle) =>
             new[] { v[0] * Math.Cos(angle) - v[1] * Math.Sin(angle), v[0] * Math.Sin(angle) + v[1] * Math.Cos(angle) };
@@ -32,6 +49,7 @@ namespace IfcHopper.Core.Geometry
 
         public override double[] Point(double u) => new[] { _origin[0] + u * Math.Cos(_angle), _origin[1] + u * Math.Sin(_angle) };
         public override double Angle(double u) => _angle;
+        public override double Curvature(double u) => 0;
         public override double MinRadius(double u0, double u1) => double.PositiveInfinity;
     }
 
@@ -57,50 +75,8 @@ namespace IfcHopper.Core.Geometry
         }
 
         public override double Angle(double u) => _refAngle + u / _radius + Math.PI / 2;
+        public override double Curvature(double u) => 1 / _radius;
         public override double MinRadius(double u0, double u1) => _radius;
-    }
-
-    /// <summary>Clothoid with curvature u / (A·|A|): zero at u = 0, turning left for positive A.</summary>
-    internal sealed class ClothoidCurve : PlanarCurve
-    {
-        private readonly double[] _origin;
-        private readonly double _refAngle, _a2;
-
-        public ClothoidCurve(double[] origin, double refAngle, double a)
-        {
-            _origin = origin;
-            _refAngle = refAngle;
-            _a2 = a * Math.Abs(a);
-            if (_a2 == 0 || double.IsNaN(_a2) || double.IsInfinity(_a2))
-                throw new ArgumentOutOfRangeException(nameof(a), "The squared clothoid constant must be finite and nonzero.");
-        }
-
-        private double Theta(double u) => u * u / (2 * _a2);
-
-        public override double[] Point(double u)
-        {
-            // Simpson integration of (cos θ, sin θ) from 0 to u.
-            var n = 2 * Math.Max(8, (int)Math.Ceiling(Math.Abs(u) / 0.5));
-            var h = u / n;
-            double x = 0, y = 0;
-            for (int i = 0; i <= n; i++)
-            {
-                var w = i == 0 || i == n ? 1 : i % 2 == 1 ? 4 : 2;
-                var theta = Theta(i * h);
-                x += w * Math.Cos(theta);
-                y += w * Math.Sin(theta);
-            }
-            var local = Rotate(new[] { x * h / 3, y * h / 3 }, _refAngle);
-            return new[] { _origin[0] + local[0], _origin[1] + local[1] };
-        }
-
-        public override double Angle(double u) => _refAngle + Theta(u);
-
-        public override double MinRadius(double u0, double u1)
-        {
-            var u = Math.Max(Math.Abs(u0), Math.Abs(u1));
-            return u == 0 ? double.PositiveInfinity : Math.Abs(_a2) / u;
-        }
     }
 
     /// <summary>Planar polynomial curve (x, y) = (Σ cx·p^i, Σ cy·p^i), parameterised here by arc length from p = 0.</summary>
@@ -148,7 +124,8 @@ namespace IfcHopper.Core.Geometry
             return Math.Sqrt(x * x + y * y);
         }
 
-        private double ArcLength(double p)
+        /// <summary>Arc length from p = 0 to <paramref name="p"/>.</summary>
+        internal double ArcLength(double p)
         {
             const int n = 64;
             var h = p / n;
@@ -185,19 +162,19 @@ namespace IfcHopper.Core.Geometry
             return _refAngle + Math.Atan2(Derivative(_cy, p), Derivative(_cx, p));
         }
 
-        public override double MinRadius(double u0, double u1)
+        public override double Curvature(double u)
         {
-            var radius = double.PositiveInfinity;
-            for (int i = 0; i <= 8; i++)
-            {
-                var p = Parameter(u0 + (u1 - u0) * i / 8);
-                double dx = Derivative(_cx, p), dy = Derivative(_cy, p), ddx = Second(_cx, p), ddy = Second(_cy, p);
-                var curvature = Math.Abs(dx * ddy - dy * ddx) / Math.Pow(dx * dx + dy * dy, 1.5);
-                if (curvature > 1e-12) radius = Math.Min(radius, 1 / curvature);
-            }
-            return radius;
+            var p = Parameter(u);
+            double dx = Derivative(_cx, p), dy = Derivative(_cy, p), ddx = Second(_cx, p), ddy = Second(_cy, p);
+            return (dx * ddy - dy * ddx) / Math.Pow(dx * dx + dy * dy, 1.5);
         }
+
+        /// <remarks>Fewer samples than other curves: each needs the parameter at an arc length.</remarks>
+        public override double MinRadius(double u0, double u1) => MinRadius(u0, u1, 8);
     }
+
+    /// <summary>Segments that are straight or have a constant radius can be represented exactly by lines and arcs.</summary>
+    internal enum SegmentShape { Straight, Circular, Other }
 
     /// <summary>
     /// IfcCurveSegment: the parent curve from Start over Length (negative: backwards), moved so that its start point and
@@ -207,7 +184,7 @@ namespace IfcHopper.Core.Geometry
     {
         private readonly PlanarCurve _curve;
         private readonly double _start, _direction, _rotation;
-        private readonly double[] _origin, _startPoint;
+        private readonly double[] _origin;
 
         public double Length { get; }
 
@@ -218,7 +195,6 @@ namespace IfcHopper.Core.Geometry
             _direction = length < 0 ? -1 : 1;
             Length = Math.Abs(length);
             _origin = origin;
-            _startPoint = curve.Point(start);
             _rotation = angle - TravelAngle(start);
         }
 
@@ -228,10 +204,15 @@ namespace IfcHopper.Core.Geometry
         public (double[] Point, double Angle) At(double t)
         {
             var u = _start + _direction * t;
-            var p = _curve.Point(u);
-            double dx = p[0] - _startPoint[0], dy = p[1] - _startPoint[1], cos = Math.Cos(_rotation), sin = Math.Sin(_rotation);
+            var d = _curve.Displacement(_start, u);
+            double dx = d[0], dy = d[1], cos = Math.Cos(_rotation), sin = Math.Sin(_rotation);
             return (new[] { _origin[0] + dx * cos - dy * sin, _origin[1] + dx * sin + dy * cos }, TravelAngle(u) + _rotation);
         }
+
+        /// <summary>Curvature at distance <paramref name="t"/> from the segment start, positive turning left in the direction of travel.</summary>
+        public double CurvatureAt(double t) => _direction * _curve.Curvature(_start + _direction * t);
+
+        public SegmentShape Shape => _curve is LineCurve ? SegmentShape.Straight : _curve is CircleCurve ? SegmentShape.Circular : SegmentShape.Other;
 
         public double MinRadius => _curve.MinRadius(_start, _start + _direction * Length);
     }
@@ -261,9 +242,48 @@ namespace IfcHopper.Core.Geometry
         {
             if (s <= 0) return Extend(_segments[0].At(0), s);
             if (s >= Length) return Extend(_segments[_segments.Count - 1].At(_segments[_segments.Count - 1].Length), s - Length);
+            return PartAt(s, out var start).At(s - start);
+        }
+
+        /// <summary>Arc length at the start of each segment.</summary>
+        public IEnumerable<double> Starts => _starts;
+
+        /// <summary>Segment at arc length <paramref name="s"/> within the curve, and the arc length at its start.</summary>
+        public CurveSegment2D PartAt(double s, out double start)
+        {
             var i = Array.BinarySearch(_starts, s);
             if (i < 0) i = ~i - 1;
-            return _segments[i].At(s - _starts[i]);
+            start = _starts[i];
+            return _segments[i];
+        }
+
+        /// <summary>X at the start of each segment and at the end.</summary>
+        public IEnumerable<double> BoundariesByX => _segments.Select(s => s.At(0).Point[0]).Append(_ends.Value[_segments.Count - 1].Point[0]);
+
+        /// <summary>
+        /// Y with its first and second derivative as a function of X, for the segment at X = <paramref name="x"/> only, or the straight extension
+        /// beyond the ends; see <see cref="YAtX"/>.
+        /// </summary>
+        public Func<double, (double Y, double Slope, double Second)> HeightsNear(double x, out SegmentShape shape)
+        {
+            var first = _segments[0].At(0);
+            var index = x <= first.Point[0] ? -1 : Array.FindIndex(_ends.Value, end => end.Point[0] >= x);
+            if (index < 0)
+            {
+                shape = SegmentShape.Straight;
+                var (point, angle) = x <= first.Point[0] ? first : _ends.Value[_segments.Count - 1];
+                var slope = Math.Tan(angle);
+                return at => (point[1] + (at - point[0]) * slope, slope, 0);
+            }
+
+            var segment = _segments[index];
+            shape = segment.Shape;
+            return at =>
+            {
+                var station = StationAtX(index, at);
+                var (point, angle) = segment.At(station);
+                return (point[1], Math.Tan(angle), segment.CurvatureAt(station) / Math.Pow(Math.Cos(angle), 3));
+            };
         }
 
         private static (double[] Point, double Angle) Extend((double[] Point, double Angle) end, double distance) =>
@@ -282,20 +302,23 @@ namespace IfcHopper.Core.Geometry
                 var end = ends[ends.Length - 1];
                 return end.Point[1] + (x - end.Point[0]) * Math.Tan(end.Angle);
             }
+            return _segments[index].At(StationAtX(index, x)).Point[1];
+        }
 
+        /// <summary>Arc length in a segment at X = <paramref name="x"/>.</summary>
+        private double StationAtX(int index, double x)
+        {
             var segment = _segments[index];
-            double lo = 0, hi = segment.Length;
-            var startX = index == 0 ? first.Point[0] : segment.At(0).Point[0];
-            var endX = ends[index].Point[0];
+            double lo = 0, hi = segment.Length, startX = segment.At(0).Point[0], endX = _ends.Value[index].Point[0];
             var station = endX > startX ? hi * Math.Max(0, Math.Min(1, (x - startX) / (endX - startX))) : hi / 2;
             for (int k = 0; k < 60 && hi - lo > 1e-9; k++)
             {
                 var sample = segment.At(station);
                 var distance = sample.Point[0] - x;
                 var slope = Math.Cos(sample.Angle);
-                if (distance == 0) return sample.Point[1];
+                if (distance == 0) return station;
                 var step = distance / slope;
-                if (slope > 0 && Math.Abs(step) < 1e-10) return sample.Point[1];
+                if (slope > 0 && Math.Abs(step) < 1e-10) return station;
                 if (distance < 0) lo = station;
                 else hi = station;
 
@@ -303,7 +326,7 @@ namespace IfcHopper.Core.Geometry
                 var next = station - step;
                 station = slope > 0 && next > lo && next < hi ? next : (lo + hi) / 2;
             }
-            return segment.At((lo + hi) / 2).Point[1];
+            return (lo + hi) / 2;
         }
 
         /// <summary>
@@ -334,32 +357,142 @@ namespace IfcHopper.Core.Geometry
     }
 
     /// <summary>
-    /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance).
-    /// Distances along are measured on the horizontal curve.
+    /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance) and optional cant, or an offset curve
+    /// along such a curve. Distances along are measured on the horizontal curve, also for an offset curve: those of its basis.
     /// </summary>
-    internal sealed class AlignmentCurve
+    internal sealed partial class AlignmentCurve
     {
         private readonly Polycurve2D _horizontal;
         private readonly Polycurve2D _vertical;
+        private readonly CantCurve _cant;
+        private readonly OffsetProfile _offset;
 
-        public AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical = null)
+        public AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical = null, CantCurve cant = null) : this(horizontal, vertical, cant, null) { }
+
+        private AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical, CantCurve cant, OffsetProfile offset)
         {
             _horizontal = horizontal;
             _vertical = vertical;
+            _cant = cant;
+            _offset = offset;
         }
 
-        /// <summary>Point (x, y, z) and horizontal tangent angle at distance <paramref name="s"/>.</summary>
-        public (double[] Point, double Angle) At(double s)
+        /// <summary>The same line with the given cant.</summary>
+        public AlignmentCurve WithCant(CantCurve cant) => new AlignmentCurve(_horizontal, _vertical, cant, _offset);
+
+        /// <summary>The horizontal curve only, at height 0.</summary>
+        public AlignmentCurve Plan => _vertical == null && _cant == null && _offset == null ? this : new AlignmentCurve(_horizontal, null, null, _offset?.LateralOnly);
+
+        public bool HasCant => _cant != null;
+
+        /// <summary>True for an offset curve.</summary>
+        public bool IsOffset => _offset != null;
+
+        /// <summary>
+        /// The offset curve along this line without cant (IfcOffsetCurveByDistances): moved by the lateral offsets horizontally, and by the vertical
+        /// ones perpendicular to this line or straight up (<see cref="OffsetProfile.StraightUp"/>), as for linear placements. Its frames keep the
+        /// axes of this line, and its distances along are those of this line.
+        /// </summary>
+        /// <remarks>
+        /// The offsets are taken from the line without cant, as IFC asks for an offset curve on an alignment (relative to its IfcGradientCurve).
+        /// </remarks>
+        /// <exception cref="NotSupportedException">This is an offset curve already.</exception>
+        /// <exception cref="ArgumentException">A lateral offset reaches the centre of a curve on its side, where the offset line would turn back.</exception>
+        public AlignmentCurve Offset(OffsetProfile offset)
+        {
+            if (_offset != null) throw new NotSupportedException("An offset of an offset curve is not supported.");
+            var result = new AlignmentCurve(_horizontal, _vertical, null, offset ?? throw new ArgumentNullException(nameof(offset)));
+            result.CheckOffsets();
+            return result;
+        }
+
+        /// <summary>Throws where 1 - κ·offset, the speed of the offset line in plan, is not positive.</summary>
+        private void CheckOffsets()
+        {
+            if (_offset.MaxLateral == 0) return;
+            var starts = _horizontal.Starts.ToList();
+            for (int i = 0; i < _horizontal.Segments.Count; i++)
+            {
+                var segment = _horizontal.Segments[i];
+                if (double.IsInfinity(segment.MinRadius)) continue;
+                const int samples = 32;
+                var stations = Enumerable.Range(0, samples + 1).Select(k => segment.Length * k / samples)
+                    .Concat(_offset.Distances.Select(d => d - starts[i]).Where(t => t > 0 && t < segment.Length));
+                foreach (var t in stations)
+                {
+                    var curvature = segment.CurvatureAt(t);
+                    var lateral = _offset.At(starts[i] + t).Lateral;
+                    if (1 - curvature * lateral <= 1e-9)
+                        throw new ArgumentException(FormattableString.Invariant(
+                            $"The offset of {lateral:0.###} reaches the centre of the curve of radius {Math.Abs(1 / curvature):0.###} at {starts[i] + t:0.###} along: the offset line would turn back."));
+                }
+            }
+        }
+
+        /// <summary>Length of the horizontal curve.</summary>
+        public double Length => _horizontal.Length;
+
+        /// <summary>
+        /// Point (x, y, z), horizontal tangent angle and tilt around the tangent at distance <paramref name="s"/>. The height includes that of
+        /// the cant; the tilt is positive when the right side is higher.
+        /// </summary>
+        /// <remarks>On an offset curve, the angle is that of the basis: frames keep its axes, as linear placements along the basis do.</remarks>
+        public (double[] Point, double Angle, double Tilt) At(double s)
         {
             var h = _horizontal.At(s);
-            return (new[] { h.Point[0], h.Point[1], _vertical?.YAtX(s) ?? 0 }, h.Angle);
+            var (height, tilt) = _cant?.At(s) ?? (0, 0);
+            var point = new[] { h.Point[0], h.Point[1], (_vertical?.YAtX(s) ?? 0) + height };
+            if (_offset != null)
+            {
+                var (lateral, vertical, _, _) = _offset.At(s);
+                Displace(point, h.Angle, _offset.StraightUp || vertical == 0 ? 0 : Gradient(s), lateral, vertical);
+            }
+            return (point, h.Angle, tilt);
         }
 
-        /// <summary>Sorted sampling stations from <paramref name="from"/> to <paramref name="to"/>, including both.</summary>
-        public List<double> Stations(double from, double to, double tolerance)
+        /// <summary>
+        /// Rise per unit of horizontal distance at <paramref name="s"/>: of the vertical curve and of the height of the cant. On an offset curve,
+        /// that of its basis. Beyond the ends, that of the end tangents.
+        /// </summary>
+        public double Gradient(double s)
         {
-            var stations = _horizontal.Stations(from, to, tolerance, false);
+            var slope = _vertical?.HeightsNear(s, out _)(s).Slope ?? 0;
+            if (_cant != null) slope += _cant.HeightsNear(s, out _)(s).Slope;
+            return slope;
+        }
+
+        /// <summary>
+        /// Moves a point of the line, with horizontal tangent <paramref name="angle"/> and <paramref name="gradient"/> there, by a lateral offset
+        /// horizontally to the left and a vertical offset perpendicular to the line in its vertical plane: tilted back by the gradient, not by the
+        /// cant, as IFC 4.3 measures OffsetVertical. A gradient of 0 gives an offset straight up.
+        /// </summary>
+        public static void Displace(double[] point, double angle, double gradient, double lateral, double vertical)
+        {
+            double cos = Math.Cos(angle), sin = Math.Sin(angle), norm = Math.Sqrt(1 + gradient * gradient), back = vertical * gradient / norm;
+            point[0] += -lateral * sin - back * cos;
+            point[1] += lateral * cos - back * sin;
+            point[2] += vertical / norm;
+        }
+
+        /// <summary>Unit axes for a tangent angle and tilt: X along the horizontal tangent, Y to the left, Z up, the last two tilted around X.</summary>
+        public static (double[] X, double[] Y, double[] Z) Axes(double angle, double tilt)
+        {
+            double cos = Math.Cos(angle), sin = Math.Sin(angle), up = Math.Cos(tilt), left = Math.Sin(tilt);
+            return (new[] { cos, sin, 0 }, new[] { -sin * up, cos * up, -left }, new[] { -sin * left, cos * left, up });
+        }
+
+        /// <summary>
+        /// Sorted sampling stations from <paramref name="from"/> to <paramref name="to"/>, including both. The deviation in plan, in height and by
+        /// cant is each within the tolerance, the last for points up to <paramref name="reach"/> from the line.
+        /// </summary>
+        public List<double> Stations(double from, double to, double tolerance, double reach = 0)
+        {
+            // An offset to the inside of a curve has a smaller radius, so the chords of the basis need to be closer.
+            var planTolerance = _offset == null ? tolerance : tolerance / (1 + _offset.MaxLateral * _horizontal.Segments.Max(s => 1 / s.MinRadius));
+            var stations = _horizontal.Stations(from, to, planTolerance, false);
             if (_vertical != null) stations = stations.Concat(_vertical.Stations(from, to, tolerance, true));
+            if (_cant != null) stations = stations.Concat(_cant.Stations(tolerance, reach));
+            if (_offset != null) stations = stations.Concat(_offset.Distances);
             var sorted = stations.Where(s => s > from && s < to).Append(from).Append(to).OrderBy(s => s).ToList();
             var result = new List<double>();
             foreach (var s in sorted)

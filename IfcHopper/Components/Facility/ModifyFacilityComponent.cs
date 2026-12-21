@@ -16,6 +16,7 @@ namespace IfcHopper.Components
             public const int Parts = 5;
             public const int Spaces = 6;
             public const int Elements = 7;
+            public const int Alignments = 11;
         }
 
         public ModifyFacilityComponent()
@@ -39,7 +40,11 @@ namespace IfcHopper.Components
             pManager[pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list)].Optional = true;
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);
             ComponentPlacement.RegisterInput(this, ComponentPlacement.ModifyDescription);
+            pManager[pManager.AddParameter(new AlignmentParam(), ComponentAlignments.ReferencesName, ComponentAlignments.ReferencesNickName,
+                ComponentAlignments.ReferencesDescription("facility") + ComponentAlignments.ModifyReferencesNote, GH_ParamAccess.list)].Optional = true;
         }
+
+        protected override bool IsAdvancedInput(IGH_Param parameter) => base.IsAdvancedInput(parameter) || ComponentAlignments.IsReferences(parameter);
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
@@ -48,7 +53,7 @@ namespace IfcHopper.Components
 
         protected override bool Edit(IGH_DataAccess DA, Facility facility)
         {
-            if (!ChildListsValid(DA, Input.Storeys, Input.Parts, Input.Spaces, Input.Elements)) return false;
+            if (!ChildListsValid(DA, Input.Storeys, Input.Parts, Input.Spaces, Input.Elements, Input.Alignments)) return false;
 
             ApplyType(DA, Input.Type, facility);
 
@@ -64,6 +69,7 @@ namespace IfcHopper.Components
             }
             ReplaceList(DA, Input.Spaces, facility.Spaces);
             ReplaceList(DA, Input.Elements, facility.Elements);
+            ReplaceList(DA, Input.Alignments, facility.ReferencedAlignments);
             return true;
         }
 

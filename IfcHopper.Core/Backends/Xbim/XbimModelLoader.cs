@@ -7,6 +7,11 @@ using IfcHopper.Core.Model;
 using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
+using IfcAlignment = Xbim.Ifc4x3.ProductExtension.IfcAlignment;
+using IfcAlignmentSegment = Xbim.Ifc4x3.ProductExtension.IfcAlignmentSegment;
+using IfcLinearElement = Xbim.Ifc4x3.ProductExtension.IfcLinearElement;
+using IfcLinearPlacement = Xbim.Ifc4x3.GeometricConstraintResource.IfcLinearPlacement;
+using IfcReferent = Xbim.Ifc4x3.ProductExtension.IfcReferent;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -19,6 +24,7 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         private readonly double _toMetres;
         private readonly XbimAlignments _alignments = new XbimAlignments();
+        private readonly XbimAlignmentReader _alignmentReader;
         private readonly XbimGeometryReader.FacetCache _mappedFacets = new XbimGeometryReader.FacetCache();
         private readonly XbimGeometryReader.StyleIndex _styles;
         // Point lists of a cached read model, read from its file on demand; null for a full model (in-place writes).
@@ -37,6 +43,7 @@ namespace IfcHopper.Core.Backends.Xbim
             _schema = schema;
             _styles = new XbimGeometryReader.StyleIndex(model);
             _raw = XbimDocumentCache.RawEntitiesOf(model);
+            _alignmentReader = new XbimAlignmentReader(_toMetres, model.ModelFactors.AngleToRadiansConversionFactor, _alignments);
             _propertySets = new XbimPropertySets(_toMetres, project == null ? null : ReadUnits(project), schema);
             _materials = new XbimMaterials(_toMetres, _propertySets);
         }
@@ -141,9 +148,34 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcBuildingStorey storey: return LoadStorey(storey);
                 case IIfcSpace space: return LoadSpace(space);
                 case IIfcElement element: return LoadElement(element);
+                case IfcAlignment alignment: return LoadAlignment(alignment);
                 case IIfcSpatialStructureElement spatial: return (ModelObject)LoadFacility(spatial) ?? LoadPart(spatial);
                 default: return null;
             }
+        }
+
+        private readonly Dictionary<IfcAlignment, Alignment> _loadedAlignments = new Dictionary<IfcAlignment, Alignment>();
+
+        /// <summary>The object of an alignment, converted once so that the objects placed along it share it and its evaluated line.</summary>
+        private Alignment LoadAlignment(IfcAlignment entity)
+        {
+            if (_loadedAlignments.TryGetValue(entity, out var converted)) return converted;
+
+            var alignment = _loadedAlignments[entity] = Init(new Alignment(), entity);
+            ReadPredefinedType(alignment, entity);
+            alignment.LoadLayouts(() => _alignmentReader.Horizontal(entity), () => _alignmentReader.Vertical(entity), () => _alignmentReader.Cant(entity));
+            alignment.LoadReferents(() => _alignmentReader.Referents(entity).Select(LoadReferent));
+            alignment.LoadOffsets(() => _alignmentReader.Offsets(entity));
+            alignment.LoadPath(() => _alignmentReader.Evaluate(entity, alignment));
+            return LoadChildren(alignment, entity);
+        }
+
+        private Referent LoadReferent(IfcReferent entity)
+        {
+            var referent = Init(new Referent(), entity);
+            ReadPredefinedType(referent, entity);
+            referent.DistanceAlong = _alignmentReader.DistanceAlong(entity);
+            return referent;
         }
 
         private Site LoadSite(IIfcSite entity) => LoadChildren(Init(new Site(), entity), entity);
@@ -155,6 +187,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             var facility = Init(type == FacilityType.Building ? new Building() : new Facility(type.Value), entity);
             if (facility.HasPredefinedType) ReadPredefinedType(facility, entity);
+            facility.LoadReferencedAlignments(() => ReferencedAlignments(entity).Select(LoadAlignment));
             return LoadChildren(facility, entity);
         }
 
@@ -174,8 +207,18 @@ namespace IfcHopper.Core.Backends.Xbim
             ReadPredefinedType(part, entity);
             var usage = entity.GetType().GetProperty("UsageType")?.GetValue(entity)?.ToString();
             part.Usage = Enum.TryParse(usage, true, out FacilityUsage parsed) ? parsed : FacilityUsage.NotDefined;
+            part.LoadReferencedAlignments(() => ReferencedAlignments(entity).Select(LoadAlignment));
             return LoadChildren(part, entity);
         }
+
+        /// <summary>Alignments a spatial element references (IfcRelReferencedInSpatialStructure), in file order. Files without alignments have none.</summary>
+        /// <remarks>
+        /// By the IFC4X3 classes: their RelatedElements has another type than in IFC4, and xBIM 6.1 does not implement it through the IFC4 interface.
+        /// </remarks>
+        internal static IEnumerable<IfcAlignment> ReferencedAlignments(IIfcSpatialElement entity) =>
+            entity is global::Xbim.Ifc4x3.ProductExtension.IfcSpatialElement spatial
+                ? spatial.ReferencesElements.SelectMany(r => r.RelatedElements).OfType<IfcAlignment>().Distinct()
+                : Enumerable.Empty<IfcAlignment>();
 
         private Space LoadSpace(IIfcSpace entity)
         {
@@ -249,19 +292,79 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         internal static IEnumerable<IIfcObjectDefinition> MappedChildren(IIfcObjectDefinition entity)
         {
-            var aggregated = Children(entity).Where(c => IsMapped(c) && !IsVoiding(c));
+            var aggregated = Children(entity).Where(c => IsMapped(c) && !IsVoiding(c) && !(c is IfcAlignment alignment && IsMisplaced(alignment)));
+            if (entity is IIfcProject project) return aggregated.Concat(MisplacedAlignments(project));
             if (!(entity is IIfcSpatialElement spatial)) return aggregated;
             var contained = spatial.ContainsElements.SelectMany(r => r.RelatedElements).OfType<IIfcElement>()
                 .Where(e => !e.Decomposes.Any(r => r.RelatingObject is IIfcElement) && !IsVoiding(e));
             return aggregated.Concat(contained).Distinct();
         }
 
+        /// <summary>The entities of a file that belong to the model: the mapped ones, and the parts and referents of alignments.</summary>
+        /// <param name="alignments">The alignments and their parts with the topmost alignment they belong to.</param>
+        /// <param name="repeated">The entity that occurs twice when the result is false; the search stops there.</param>
+        internal static bool TryReachMapped(IIfcProject project, out HashSet<IIfcObjectDefinition> reached,
+            out Dictionary<IIfcObjectDefinition, IIfcObjectDefinition> alignments, out IIfcObjectDefinition repeated)
+        {
+            var found = reached = new HashSet<IIfcObjectDefinition>();
+            // Layouts, segments and referents move with their alignment, and may share its placement.
+            var parts = alignments = new Dictionary<IIfcObjectDefinition, IIfcObjectDefinition>();
+            repeated = null;
+            void ReachParts(IIfcObjectDefinition item, IIfcObjectDefinition alignment)
+            {
+                foreach (var part in item.IsNestedBy.SelectMany(r => r.RelatedObjects).Where(p => p is IfcLinearElement || p is IfcReferent || p is IfcAlignmentSegment))
+                    if (found.Add(part))
+                    {
+                        parts[part] = alignment;
+                        ReachParts(part, alignment);
+                    }
+            }
+            var pending = new Stack<IIfcObjectDefinition>();
+            pending.Push(project);
+            while (pending.Count > 0)
+            {
+                var item = pending.Pop();
+                if (!reached.Add(item))
+                {
+                    repeated = item;
+                    return false;
+                }
+                foreach (var child in MappedChildren(item)) pending.Push(child);
+                if (item is IfcAlignment alignment)
+                {
+                    var parent = alignment.Decomposes.Select(r => r.RelatingObject).OfType<IfcAlignment>().FirstOrDefault();
+                    alignments[item] = parent != null && alignments.TryGetValue(parent, out var top) ? top : alignment;
+                    ReachParts(item, alignments[item]);
+                }
+                if (item is IIfcElement element)
+                    foreach (var relation in element.HasOpenings)
+                        if (relation.RelatedOpeningElement != null) pending.Push(relation.RelatedOpeningElement);
+            }
+            return true;
+        }
+
+        /// <summary>Products of the file without an object in the model.</summary>
+        internal static IEnumerable<IIfcProduct> UnmappedProducts(IIfcProject project)
+        {
+            TryReachMapped(project, out var reached, out _, out _);
+            return project.Model.Instances.OfType<IIfcProduct>().Where(p => !reached.Contains(p));
+        }
+
+        /// <summary>
+        /// Alignments that are neither aggregated to a project nor to another alignment, e.g. contained in a site or railway. IFC 4.3 does not
+        /// allow this, but older files do it; they are read as alignments of the project.
+        /// </summary>
+        internal static IEnumerable<IfcAlignment> MisplacedAlignments(IIfcProject project) => project.Model.Instances.OfType<IfcAlignment>().Where(IsMisplaced);
+
+        internal static bool IsMisplaced(IfcAlignment alignment) =>
+            !alignment.Decomposes.Any(r => r.RelatingObject is IIfcProject || r.RelatingObject is IfcAlignment);
+
         /// <summary>True for an opening that voids an element (listed in that element's openings).</summary>
         private static bool IsVoiding(IIfcObjectDefinition entity) => entity is IIfcFeatureElementSubtraction opening && opening.VoidsElements != null;
 
-        /// <summary>True for entities with a model object: sites, facilities, storeys, facility parts, spaces and elements.</summary>
+        /// <summary>True for entities with a model object: sites, facilities, storeys, facility parts, spaces, elements and alignments.</summary>
         internal static bool IsMapped(IIfcObjectDefinition entity) =>
-            entity is IIfcSite || entity is IIfcBuildingStorey || entity is IIfcSpace || entity is IIfcElement ||
+            entity is IIfcSite || entity is IIfcBuildingStorey || entity is IIfcSpace || entity is IIfcElement || entity is IfcAlignment ||
             GetFacilityType(entity.ExpressType.Name) != null || GetPartKind(entity.ExpressType.Name) != null;
 
         internal static IEnumerable<IIfcObjectDefinition> Children(IIfcObjectDefinition entity) =>
@@ -277,6 +380,8 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 target.Placement = ReadPlacement(product, out var warning);
                 target.PlacementWarning = warning;
+                if (target.Placement != null && product.ObjectPlacement is IfcLinearPlacement linear)
+                    target.Placement = target.Placement.WithLinear(_alignmentReader.Linear(linear, LoadAlignment));
             }
             if (entity is IIfcObjectDefinition definition)
             {

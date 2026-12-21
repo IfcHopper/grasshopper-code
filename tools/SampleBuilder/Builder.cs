@@ -114,6 +114,24 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-added-parameters"))
+                {
+                    AddedParameterChecks.Run();
+                    return 0;
+                }
+
+                if (args.Contains("--check-alignments"))
+                {
+                    AlignmentChecks.Run(root);
+                    return 0;
+                }
+
+                if (args.Contains("--check-alignment-views"))
+                {
+                    AlignmentViewChecks.Run(root);
+                    return 0;
+                }
+
                 if (args.Contains("--check-saved-samples"))
                 {
                     CheckSavedSamples(Path.Combine(root, "samples"));
@@ -160,6 +178,8 @@ namespace SampleBuilder
                             Console.WriteLine($"{proxy.Desc.Name}: {string.Join(", ", component.Params.Input.Select(p => p.Name))} -> {string.Join(", ", component.Params.Output.Select(p => p.Name))}");
                     return 0;
                 }
+                var guide = Array.IndexOf(args, "--guide-images");
+                if (guide >= 0 && guide + 1 < args.Length) return GuideImages.Run(Path.GetFullPath(args[guide + 1]));
                 var docs = Array.IndexOf(args, "--docs");
                 if (docs >= 0)
                 {

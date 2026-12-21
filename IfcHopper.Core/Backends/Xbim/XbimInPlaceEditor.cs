@@ -108,13 +108,17 @@ namespace IfcHopper.Core.Backends.Xbim
             ApplyTypes(editedTypes);
             var usedMaterials = elements.Where(e => e.MaterialLoaded).Select(e => e.OwnMaterial).Concat(editedTypes.Where(t => t.MaterialLoaded).Select(t => t.Material));
             ApplyMaterialEdits((materials ?? Enumerable.Empty<MaterialDefinition>()).Concat(usedMaterials).Where(m => m != null && m.Edited));
+            var unmapped = project.Translation == null || SamePlacement(project.Translation, Placement.World) ? null : UnmappedProducts(entity);
+            DeleteMissingAlignments(project, entity);
             ApplyChildren(project, entity, new Scope(null, Placement.World, Placement.World, null));
             DeleteSubtrees(_deletionRoots);
             _deletionRoots.Clear();
+            if (unmapped != null) MoveUnmapped(unmapped, project.Translation);
             _builder?.FinishTypes();
             _builder?.FinishMaterials();
             _builder?.FinishClassifications();
             _builder?.FinishOpenings();
+            _builder?.FinishPositions(_unlinked, Delete);
             DeleteDetachedMetadata();
             DeleteReleased();
         }
@@ -138,15 +142,19 @@ namespace IfcHopper.Core.Backends.Xbim
             public Placement OldWorld { get; }
             public Placement NewWorld { get; }
 
+            /// <summary>World placement in the edited model. The new one differs from it when the object follows an alignment that was edited too.</summary>
+            public Placement Wanted { get; }
+
             /// <summary>World placement of the enclosing building after the edits; null outside buildings.</summary>
             public Placement ElevationBase { get; }
 
-            public Scope(IIfcProduct entity, Placement oldWorld, Placement newWorld, Placement elevationBase)
+            public Scope(IIfcProduct entity, Placement oldWorld, Placement newWorld, Placement elevationBase, Placement wanted = null)
             {
                 _entity = entity;
                 OldWorld = oldWorld;
                 NewWorld = newWorld;
                 ElevationBase = elevationBase;
+                Wanted = wanted ?? newWorld;
             }
 
             /// <summary>Frame for new children (IFC4X3 files only).</summary>

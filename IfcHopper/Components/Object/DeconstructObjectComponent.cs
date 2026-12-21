@@ -41,6 +41,7 @@ namespace IfcHopper.Components
             pManager.AddParameter(new ElementTypeParam(), "Element Type", "ET", "Type of the element (IfcRelDefinesByType).", GH_ParamAccess.item);
             RegisterPlacementOutput(pManager);
             ComponentAttributes.RegisterOutputs(this);
+            RegisterLinearPlacementOutput(pManager);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -68,6 +69,7 @@ namespace IfcHopper.Components
             if (element.Type != null) DA.SetData(13, new ElementTypeGoo(element.Type));
             SetPlacement(DA, 14, element);
             ComponentAttributes.SetOutputs(this, DA, 15, element.Tag, element.Attributes, element.IfcClass);
+            SetLinearPlacement(DA, element);
 
             if (element.SkippedGeometry.Count > 0)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Geometry not converted: " +

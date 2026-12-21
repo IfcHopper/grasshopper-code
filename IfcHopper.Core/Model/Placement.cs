@@ -17,6 +17,12 @@ namespace IfcHopper.Core.Model
 
         private readonly double[] _origin, _x, _y, _z;
 
+        /// <summary>
+        /// The position along an alignment this placement comes from; null for a free placement. Placements derived from this one
+        /// (<see cref="RelativeTo"/>, <see cref="Compose"/>) are free.
+        /// </summary>
+        public LinearPlacement Linear { get; }
+
         /// <summary>A copy of the origin coordinates in metres.</summary>
         public double[] Origin => (double[])_origin.Clone();
         /// <summary>A copy of the unit X axis.</summary>
@@ -37,6 +43,18 @@ namespace IfcHopper.Core.Model
             _y = Cross(z, x);
             _z = z;
         }
+
+        private Placement(Placement source, LinearPlacement linear)
+        {
+            _origin = source._origin;
+            _x = source._x;
+            _y = source._y;
+            _z = source._z;
+            Linear = linear;
+        }
+
+        /// <summary>The same coordinate system with another link to an alignment; null removes the link.</summary>
+        internal Placement WithLinear(LinearPlacement linear) => linear == Linear ? this : new Placement(this, linear);
 
         public static Placement Translation(double x, double y, double z) =>
             new Placement(new[] { x, y, z }, World._x, World._z);

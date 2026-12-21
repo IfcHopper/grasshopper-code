@@ -28,7 +28,8 @@ namespace IfcHopper.Components
             pManager.AddParameter(new GeoreferenceParam(), "Georeference", "Geo", "Map conversion. Unconnected: unchanged. Connected but empty: removes georeferencing.", GH_ParamAccess.item);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);
-            for (int i = 1; i < 9; i++) pManager[i].Optional = true;
+            pManager.AddParameter(new AlignmentParam(), "Alignments", "Al", "Alignments." + ChildListNote + " Include the alignments of the file that stay, and flatten the input so that all are in one list. Objects along a deleted alignment keep their position.", GH_ParamAccess.list);
+            for (int i = 1; i <= 10; i++) pManager[i].Optional = true;
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -38,11 +39,12 @@ namespace IfcHopper.Components
 
         protected override bool Edit(IGH_DataAccess DA, Project project)
         {
-            if (!ChildListsValid(DA, 3, 4, 5)) return false;
+            if (!ChildListsValid(DA, 3, 4, 5, 10)) return false;
 
             ReplaceList(DA, 3, project.Sites);
             ReplaceList(DA, 4, project.Facilities);
             ReplaceList(DA, 5, project.Contexts);
+            ReplaceList(DA, 10, project.Alignments);
             UnitsGoo units = null;
             if (ComponentInputs.TryGetValid(DA, 6, ref units)) project.Units = units.Value;
             if (ComponentInputs.TryReadChange(this, DA, 7, out GeoreferenceGoo georeference)) project.Georeference = georeference?.Value;

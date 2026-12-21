@@ -2,7 +2,7 @@ namespace IfcHopper.Core.Model
 {
     /// <summary>
     /// Which children each object accepts, following IFC spatial decomposition (aggregation) and containment:
-    /// Project > Site or Facility; Site > Site, Facility, Space or Element; Facility > Facility of its kind, FacilityPart of its kind
+    /// Project > Site, Facility or Alignment; Alignment > Alignment; Site > Site, Facility, Space or Element; Facility > Facility of its kind, FacilityPart of its kind
     /// or common, Space or Element (buildings also Storey); Storey > Storey, Space or Element; FacilityPart > FacilityPart of its kind
     /// or common, Space or Element; Space > Space or Element; Element > Element (its parts).
     /// </summary>
@@ -17,7 +17,9 @@ namespace IfcHopper.Core.Model
             switch (parent)
             {
                 case Project _:
-                    return child is Site || child is Facility;
+                    return child is Site || child is Facility || child is Alignment;
+                case Alignment _:
+                    return child is Alignment;
                 case Site _:
                     return child is Site || child is Facility || child is Space || child is Element;
                 case Facility facility:
@@ -56,6 +58,8 @@ namespace IfcHopper.Core.Model
                 case Storey _: return "IfcBuildingStorey";
                 case FacilityPart part: return part.IfcClass;
                 case Space _: return "IfcSpace";
+                case Alignment _: return Alignment.IfcClass;
+                case Referent _: return Referent.IfcClass;
                 case Element element: return element.IfcClass;
                 default: return obj?.GetType().Name;
             }

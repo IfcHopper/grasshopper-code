@@ -39,7 +39,7 @@ namespace SampleBuilder
 
         /// <summary>An IfcHopper component or parameter by its name, e.g. "Object" or "Write IFC".</summary>
         public IGH_DocumentObject Ifc(string name, float x, float y, bool parameter = false) =>
-            Add(Find(p => p.Desc.Category == "IfcHopper" && p.Desc.Name == name && (p.Desc.SubCategory == "7 - Params") == parameter, $"IfcHopper '{name}'"), x, y);
+            Add(Find(p => p.Desc.Category == "IfcHopper" && p.Desc.Name == name && (p.Desc.SubCategory == "8 - Params") == parameter, $"IfcHopper '{name}'"), x, y);
 
         /// <summary>A Grasshopper component by its name, e.g. "Center Box".</summary>
         public IGH_DocumentObject Native(string name, float x, float y) =>
@@ -56,17 +56,7 @@ namespace SampleBuilder
         {
             obj.CreateAttributes();
             AssignInstanceIds(obj);
-            if (_expandAdvancedInputs && obj is GH_Component component)
-            {
-                // Educational examples expose all inputs. Exercise the public menu action rather
-                // than depending on the plugin's implementation type or a reflection-only setting.
-                using (var menu = new ContextMenuStrip())
-                {
-                    component.AppendMenuItems(menu);
-                    var advanced = menu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(item => item.Text == "Show advanced inputs" || item.Text == "Show advanced parameters");
-                    if (advanced != null && !advanced.Checked) advanced.PerformClick();
-                }
-            }
+            if (_expandAdvancedInputs) ShowAdvanced(obj);
             obj.Attributes.Pivot = new PointF(x, y);
             Document.AddObject(obj, false);
             obj.Attributes.ExpireLayout();
@@ -77,6 +67,22 @@ namespace SampleBuilder
             obj.Attributes.ExpireLayout();
             obj.Attributes.PerformLayout();
             return obj;
+        }
+
+        /// <summary>Shows the advanced parameters of a component that has them, e.g. on a canvas that otherwise hides them.</summary>
+        public static void ShowAdvanced(IGH_DocumentObject obj)
+        {
+            if (!(obj is GH_Component component)) return;
+            // Exercise the public menu action rather than depending on the plugin's implementation type or a reflection-only setting.
+            using (var menu = new ContextMenuStrip())
+            {
+                component.AppendMenuItems(menu);
+                var advanced = menu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(item => item.Text == "Show advanced inputs" || item.Text == "Show advanced parameters");
+                if (advanced != null && !advanced.Checked) advanced.PerformClick();
+            }
+            if (obj.Attributes == null) return;
+            obj.Attributes.ExpireLayout();
+            obj.Attributes.PerformLayout();
         }
 
         /// <summary>

@@ -18,8 +18,25 @@ namespace IfcHopper.Core.Model
     /// A part of a facility, written as IfcRoadPart, IfcBridgePart, IfcRailwayPart, IfcMarinePart
     /// or IfcFacilityPartCommon depending on <see cref="Kind"/>.
     /// </summary>
-    public class FacilityPart : TypedModelObject
+    public class FacilityPart : TypedModelObject, IReferencesAlignments
     {
+        private LazyList<Alignment> _referencedAlignments = new LazyList<Alignment>();
+
+        /// <inheritdoc/>
+        /// <remarks>E.g. the alignment of the track of a railway part. Writing fails when one is not in the model; one that is not written, e.g. to IFC4, is left out with a warning.</remarks>
+        public List<Alignment> ReferencedAlignments => _referencedAlignments.Value;
+
+        /// <inheritdoc/>
+        public bool ReferencedAlignmentsLoaded => _referencedAlignments.IsLoaded;
+
+        internal void LoadReferencedAlignments(Func<IEnumerable<Alignment>> loader) => _referencedAlignments.SetLoader(loader);
+
+        protected override void CopyChildren()
+        {
+            base.CopyChildren();
+            _referencedAlignments = LazyList<Alignment>.CopyOf(_referencedAlignments);
+        }
+
         /// <summary>Facility kind this part belongs to. <see cref="FacilityType.Facility"/> means IfcFacilityPartCommon.</summary>
         public FacilityType Kind { get; }
 

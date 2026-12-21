@@ -8,11 +8,11 @@ using Rhino.Input;
 
 namespace IfcHopper.Types
 {
-    /// <summary>Persistent placement holder and component input; accepts world planes in document units.</summary>
+    /// <summary>Persistent placement holder and component input; accepts world planes in document units and linear placements.</summary>
     public class PlacementParam : GH_PersistentParam<PlacementGoo>, IGH_PreviewObject
     {
         public PlacementParam()
-          : base("Placement", "Pl", "IfcHopper placement: a world plane in document units.", ComponentCategory.Tab, ComponentCategory.Params)
+          : base("Placement", "Pl", "IfcHopper placement: a world plane in document units, or a position along an alignment from Linear Placement.", ComponentCategory.Tab, ComponentCategory.Params)
         {
         }
 

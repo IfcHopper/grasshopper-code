@@ -22,6 +22,9 @@ How an IfcHopper release is made. What each release contains is in the [Release 
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-runtime-messages
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-custom-preview
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-cut-bodies
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-added-parameters
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignments
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignment-views
    ```
 
    The [CI workflow](../.github/workflows/ci.yml) runs the build, the fixture fetch and the Core tests on every pull request and push to `main`, and compiles SampleBuilder and IconRenderer; it has no Rhino, so the SampleBuilder runs stay manual. SampleBuilder prints the path of the plugin it loaded; confirm it is `IfcHopper/bin/Release/<framework>`. Without `--configuration Release` it loads the Debug build, which may be stale. After packaging (step 4), repeat the checks against the extracted ZIP by setting `IFCHOPPER_PLUGIN_DIR` to its `IfcHopper/net8.0` (Rhino 8) or `IfcHopper/net10.0` (Rhino 9) folder; see [samples](../samples/README.md#regenerating).
@@ -59,6 +62,7 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
   dotnet run --project tools/SampleBuilder -f net8.0-windows -- --docs ../grasshopper-documentation
   ```
 
+- The [Work with alignments](https://github.com/IfcHopper/grasshopper-documentation/blob/docs/alignments/docs/getting-started/alignments.md) guide has generated definitions, IFC file and images: `--guide-images ../grasshopper-documentation` writes them to `static/files/getting-started-alignment*` and `static/img/getting-started/alignment-*`. Headless Rhino has no display to capture, so the run writes the previews of the plan, profile and 3D views to `%TEMP%\ifchopper-guide-views\*.3dm`; then run [GuideViewCapture.csx](../tools/SampleBuilder/GuideViewCapture.csx) in the script editor of a new Rhino 9 document (set `SITE` first). It draws them as the components do and writes `alignment-4-plan.png`, `-profile.png` and `-3d.png`. Its IFC text is copied by hand from the written files, which the run also leaves in the temporary folder.
 - The other pages (introduction, getting started, how it works, samples) are written by hand.
 - The samples download is `static/files/ifchopper-samples-<version>.zip`: the `.gh`, `.3dm`, `README.md` and `ifc/` of `samples/`, in an `IfcHopper samples` folder. The local distribution script creates it under `artifacts/` and prints its SHA-256 hash. Replace the site download when the samples change and update the link on the samples page.
 - Check with `npm ci` and `npm run build` (fails on broken links), preview with `npm start`, then push.
@@ -69,3 +73,9 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
 - Docs: set `versions.current.label` to `v1.0` and update the beta wording (introduction notice, samples zip name).
 - When 1.1 development starts, freeze 1.0 in the docs with `npm run docusaurus docs:version 1.0`.
 - From 1.0 on, component inputs and outputs follow [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10).
+
+## Release 1.1
+
+- Version `1.1.0`, a normal GitHub Release; [release notes](RELEASE_NOTES.md#110).
+- Docs: the `docs/alignments` branch of the docs site holds the 1.1 pages, including the [Work with alignments](https://ifchopper.github.io/grasshopper-documentation/getting-started/alignments) guide. 1.1 is frozen with `npm run docusaurus docs:version 1.1`, added to `versions` and made `lastVersion` in `docusaurus.config.js`; the samples download is `ifchopper-samples-1.1.0.zip`.
+- Patch releases of 1.1 update `versioned_docs/version-1.1` (generate the component pages into `docs/` and copy the changed ones).

@@ -21,6 +21,10 @@
                   {
                       "path":  "models/alignment-geometries-and-linear-positioning/linear-placement-of-signal/linear-placement-of-signal.ifc",
                       "sha256":  "3c6b97f7a82f1a1d114233702e876f387a03701be0d8a621685e5773ce664c97"
+                  },
+                  {
+                      "path":  "models/alignment-geometries-and-linear-positioning/segmented-reference-curve/segmented-reference-curve.ifc",
+                      "sha256":  "d4320f2fcc7e9c385f89c56c3002a54127f8d9fb4c5a5a447bd7238806b1eadf"
                   }
               ]
 }

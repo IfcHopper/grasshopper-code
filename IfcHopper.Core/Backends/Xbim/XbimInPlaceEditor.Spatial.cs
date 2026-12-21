@@ -8,6 +8,9 @@ using Xbim.Common.Metadata;
 using Xbim.Common.Step21;
 using Xbim.Ifc4.Interfaces;
 using Xbim.Ifc4.MeasureResource;
+using Xbim.Ifc4x3.GeometricConstraintResource;
+using Xbim.Ifc4x3.Kernel;
+using Xbim.Ifc4x3.ProductExtension;
 using Xbim.IO.Memory;
 using Builder = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder;
 using Frame = IfcHopper.Core.Backends.Xbim.XbimEntityBuilder.Frame;
@@ -32,6 +35,15 @@ namespace IfcHopper.Core.Backends.Xbim
             Scope scope;
             switch (obj)
             {
+                case Alignment _:
+                    // A new alignment that replaces one of the file is in world coordinates unless it has a placement.
+                    var target = obj.Source == null && obj.Placement == null && Moved(Placement.World, baseline.Placement) ? Placement.World : null;
+                    var parts = PartPlacements((IfcAlignment)entity);
+                    scope = ApplyPlacement(obj, product, baseline, parent, target);
+                    if (SamePlacement(scope.OldWorld, scope.NewWorld)) break;
+                    _alignmentsEdited = true;
+                    MoveParts((IfcAlignment)entity, parts, scope);
+                    break;
                 case Storey storey:
                     scope = ApplyStorey(storey, (IIfcBuildingStorey)entity, (Storey)baseline, parent);
                     break;
@@ -52,6 +64,10 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (element.OpeningsLoaded) ApplyOpenings(element, (IIfcElement)entity, scope);
                 if (element is Opening opening && opening.FillsLoaded && entity is IIfcOpeningElement ifcOpening) ApplyFills(opening, ifcOpening);
             }
+            if (obj is Alignment alignment) ApplyAlignment(alignment, (IfcAlignment)entity, (Alignment)baseline);
+            // Alignments of the project are applied before the spatial tree, so new ones are found here.
+            if (obj is IReferencesAlignments referencing && referencing.ReferencedAlignmentsLoaded && entity is IIfcSpatialElement spatial)
+                Builder.SetAlignmentReferences(spatial, referencing, Delete);
             ApplyChildren(obj, entity, scope);
         }
 
@@ -99,7 +115,7 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var existing = current.Distinct().ToDictionary(e => (string)e.GlobalId, StringComparer.Ordinal);
             var created = new List<TCreated>();
-            foreach (var item in wanted)
+            foreach (var item in Builder.AlignmentsFirst(wanted))
             {
                 if (item.GlobalId != null && existing.TryGetValue(item.GlobalId, out var entity))
                 {
@@ -109,7 +125,10 @@ namespace IfcHopper.Core.Backends.Xbim
                 else if (item.GlobalId != null && _byGlobalId.ContainsKey(item.GlobalId))
                     throw new NotSupportedException($"'{item.Name}' ({item.GlobalId}) is used twice or moved to another parent; moving objects in place is not supported yet.");
                 else
-                    created.Add(create(item));
+                {
+                    var added = create(item);
+                    if (added != null) created.Add(added);
+                }
             }
             _deletionRoots.AddRange(existing.Values);
             if (created.Count > 0) attach(created);
@@ -164,10 +183,42 @@ namespace IfcHopper.Core.Backends.Xbim
         private Scope ApplyPlacement(ModelObject obj, IIfcProduct entity, ModelObject baseline, Scope parent, Placement target)
         {
             target = target ?? (Moved(obj.Placement, baseline.Placement) ? obj.Placement : null);
-            if (target == null) return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, Unmoved(baseline, parent), parent);
+            if (target == null)
+            {
+                // An object on an alignment moves with the alignment, not with its parent.
+                var world = entity.ObjectPlacement is IfcLinearPlacement unmoved && baseline.Placement != null && (_alignmentsEdited || !SamePlacement(parent.OldWorld, parent.NewWorld))
+                    ? Builder.WorldOf(unmoved) : Unmoved(baseline, parent);
+                return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, world, parent);
+            }
 
-            if (!(entity.ObjectPlacement is IIfcLocalPlacement local))
-                throw new NotSupportedException($"'{obj.Name}' has no local placement and cannot be moved in place.");
+            var linear = entity.ObjectPlacement as IfcLinearPlacement;
+            if (linear != null && baseline.Placement != null && target.Linear?.Matches(baseline.Placement.Linear) == true && Follows(linear, target, out var followed))
+                return ChildScope(obj, entity, baseline.Placement, followed, parent, target);
+            // Moved together with a parent that follows an edited alignment, e.g. by Move Model: it keeps its place in the parent.
+            if (target.Linear == null && baseline.Placement != null && !SamePlacement(parent.Wanted, parent.NewWorld))
+            {
+                var relative = baseline.Placement.RelativeTo(parent.OldWorld);
+                if (SamePlacement(target.RelativeTo(parent.Wanted), relative)) target = parent.NewWorld.Compose(relative);
+            }
+            if (obj is Alignment)
+            {
+                if (entity.ObjectPlacement == null)
+                {
+                    entity.ObjectPlacement = Builder.NewPlacement(parent.Frame, target);
+                    return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+                }
+                // A child alignment usually moved with its parent already.
+                if (SamePlacement(Builder.WorldOf(entity.ObjectPlacement), target)) return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+            }
+            if (!(entity.ObjectPlacement is IIfcLocalPlacement) && (linear == null || baseline.Placement == null))
+                throw new NotSupportedException($"'{obj.Name}' has no local placement or readable linear placement and cannot be moved in place.");
+            if (linear != null || target.Linear != null)
+            {
+                ReplacePlacement((IfcProduct)entity, (IfcObjectPlacement)Builder.NewPlacement(parent.Frame, target));
+                if (linear != null && !(entity.ObjectPlacement is IfcLinearPlacement)) _unlinked.Add(entity.EntityLabel);
+                return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
+            }
+            var local = (IIfcLocalPlacement)entity.ObjectPlacement;
             if (local == parent.Frame.Ifc)
             {
                 // A child may reuse its parent's placement entity. Reparenting that
@@ -185,15 +236,41 @@ namespace IfcHopper.Core.Backends.Xbim
             return ChildScope(obj, entity, baseline.Placement ?? parent.OldWorld, target, parent);
         }
 
+        /// <summary>Labels of objects that lost their linear placement in this edit.</summary>
+        private readonly HashSet<int> _unlinked = new HashSet<int>();
+
+        private ILookup<int, IfcProduct> _productsByPlacement;
+        private ILookup<int, IfcObjectPlacement> _placementsByParent;
+
+        /// <summary>
+        /// Gives an object another placement entity (IFC4X3 files only). Placements relative to the old one become relative to the new one, so they
+        /// move along; when other objects share the old one, only those of the object's own subtree. The old one is deleted at the end if unused.
+        /// </summary>
+        private void ReplacePlacement(IfcProduct entity, IfcObjectPlacement placement)
+        {
+            // State before the edit, searched once instead of for every object. Later changes are checked below; they add no placements to old ones.
+            _productsByPlacement = _productsByPlacement ?? _ifc.Instances.OfType<IfcProduct>().Where(p => p.ObjectPlacement != null).ToLookup(p => p.ObjectPlacement.EntityLabel);
+            _placementsByParent = _placementsByParent ?? _ifc.Instances.OfType<IfcObjectPlacement>().Where(p => p.PlacementRelTo != null).ToLookup(p => p.PlacementRelTo.EntityLabel);
+
+            var old = entity.ObjectPlacement;
+            entity.ObjectPlacement = placement;
+            HashSet<IIfcObjectDefinition> subtree = null;
+            if (_productsByPlacement[old.EntityLabel].Any(p => p.EntityLabel != entity.EntityLabel && p.ObjectPlacement?.EntityLabel == old.EntityLabel))
+                Collect(entity, subtree = new HashSet<IIfcObjectDefinition>(), new List<IfcAlignment>());
+            foreach (var child in _placementsByParent[old.EntityLabel].Where(c => c.PlacementRelTo?.EntityLabel == old.EntityLabel))
+                if (subtree == null || _productsByPlacement[child.EntityLabel].All(subtree.Contains)) child.PlacementRelTo = placement;
+            Release(old);
+        }
+
         /// <summary>Scope of an object's children; buildings start a new base for storey elevations.</summary>
-        private static Scope ChildScope(ModelObject obj, IIfcProduct entity, Placement oldWorld, Placement newWorld, Scope parent) =>
-            new Scope(entity, oldWorld, newWorld, obj is Facility facility && facility.Type == FacilityType.Building ? newWorld : parent.ElevationBase);
+        private static Scope ChildScope(ModelObject obj, IIfcProduct entity, Placement oldWorld, Placement newWorld, Scope parent, Placement wanted = null) =>
+            new Scope(entity, oldWorld, newWorld, obj is Facility facility && facility.Type == FacilityType.Building ? newWorld : parent.ElevationBase, wanted);
 
         private static Placement Unmoved(ModelObject baseline, Scope parent) =>
             baseline.Placement == null ? parent.NewWorld : parent.NewWorld.Compose(baseline.Placement.RelativeTo(parent.OldWorld));
 
         private static bool Moved(Placement wanted, Placement baseline) =>
-            wanted != null && (baseline == null || !SamePlacement(wanted, baseline));
+            wanted != null && (baseline == null || !SamePlacement(wanted, baseline) || wanted.Linear != null && !wanted.Linear.Matches(baseline.Linear));
 
         private static bool SamePlacement(Placement a, Placement b) =>
             Close(a.Origin, b.Origin, LengthTolerance) && Close(a.XAxis, b.XAxis, DirectionTolerance) && Close(a.ZAxis, b.ZAxis, DirectionTolerance);

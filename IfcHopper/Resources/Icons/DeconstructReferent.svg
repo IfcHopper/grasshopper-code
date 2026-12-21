@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Deconstruct Referent: referent above, its values below. -->
+  <defs>
+    <linearGradient id="plane" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D8D8D8"/><stop offset="1" stop-color="#8A8A8A"/></linearGradient>
+    <linearGradient id="pencil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3D7FD0"/><stop offset="1" stop-color="#0E519C"/></linearGradient>
+    <linearGradient id="part" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3D7FD0"/><stop offset="1" stop-color="#0E519C"/></linearGradient>
+  </defs>
+  <g transform="translate(4.8,0) scale(0.6)"><path d="M3.5,17.5 H20.5" fill="none" stroke="#072D57" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5,17.5 H20.5" fill="none" stroke="#3D7FD0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5,15 V20 M17.5,15 V20" fill="none" stroke="#8A8A8A" stroke-width="1" /><path d="M11.5,4.5 V20.5 M8.5,4.5 H14.5" fill="none" stroke="#191919" stroke-width="2" /><circle cx="11.5" cy="17.5" r="2" fill="#ffffff" stroke="#191919" stroke-width="1"/></g><g fill="#454545"><rect x="6" y="15" width="1" height="1"/><rect x="8" y="15" width="1" height="1"/><rect x="10" y="15" width="1" height="1"/><rect x="12" y="15" width="1" height="1"/><rect x="14" y="15" width="1" height="1"/><rect x="16" y="15" width="1" height="1"/><rect x="18" y="15" width="1" height="1"/></g><g fill="url(#part)" stroke="#072D57"><rect x="4.5" y="17.5" width="4" height="4"/><rect x="10.5" y="17.5" width="4" height="4"/><rect x="16.5" y="17.5" width="4" height="4"/></g>
+</svg>

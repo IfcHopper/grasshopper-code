@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Alignment Plan View: plan curve with station ticks, a major one in ink. -->
+  <defs>
+    <linearGradient id="plane" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D8D8D8"/><stop offset="1" stop-color="#8A8A8A"/></linearGradient>
+    <linearGradient id="pencil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3D7FD0"/><stop offset="1" stop-color="#0E519C"/></linearGradient>
+    <linearGradient id="part" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3D7FD0"/><stop offset="1" stop-color="#0E519C"/></linearGradient>
+  </defs>
+  <path d="M3.5,19.5 H9.5" fill="none" stroke="#072D57" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5,19.5 C12.5,19.5 14,18.5 15.5,16.5" fill="none" stroke="#4D1C44" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5,16.5 C17.5,13.5 19.5,10.5 19.5,5.5" fill="none" stroke="#6E0A12" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5,19.5 H9.5" fill="none" stroke="#3D7FD0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5,19.5 C12.5,19.5 14,18.5 15.5,16.5" fill="none" stroke="#C468B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5,16.5 C17.5,13.5 19.5,10.5 19.5,5.5" fill="none" stroke="#F2626B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5,19.5 V16.5 M7.5,19.5 V16.5 M10.5,19.5 V16.5 M13.5,18 L11.5,16 M16.5,15 L13.5,14 M18.5,11 L15.5,11 M19.5,7.5 H16.5" fill="none" stroke="#454545" stroke-width="1" /><path d="M4.5,19.5 V15.5 M16.5,15 L13,14" fill="none" stroke="#191919" stroke-width="1" />
+</svg>

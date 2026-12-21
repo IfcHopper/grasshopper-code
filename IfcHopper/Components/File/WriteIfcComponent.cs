@@ -99,7 +99,7 @@ namespace IfcHopper.Components
                 foreach (var remark in remarks) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, remark);
                 if (model.Value.RebuildsReadObjects)
                     AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
-                        "Objects read from a file were written into a new project: data IfcHopper does not model (e.g. alignments, other representations) is not copied. Edit the read project to keep it.");
+                        "Objects read from a file were written into a new project: data IfcHopper does not model (e.g. other representations) is not copied. Edit the read project to keep it.");
             }
             catch (Exception ex)
             {

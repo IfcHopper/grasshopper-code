@@ -35,7 +35,7 @@ namespace SampleBuilder
                 var component = (GH_Component)proxy.CreateInstance();
                 var expected = new[] { "Name", "Description" };
                 if (hasType) expected = expected.Append("Type").ToArray();
-                expected = expected.Concat(new[] { children, "Spaces", "Elements", "Property Sets", "Classifications", "Placement", "GlobalId" }).ToArray();
+                expected = expected.Concat(new[] { children, "Spaces", "Elements", "Property Sets", "Classifications", "Placement", "GlobalId", "Alignments" }).ToArray();
                 Require(component.Params.Input.Select(p => p.Name).SequenceEqual(expected), $"{component.Name} input layout changed.");
             }
         }
@@ -148,7 +148,7 @@ namespace SampleBuilder
                     }
                 }
             }
-            foreach (var proxy in Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && p.Desc.Category == "IfcHopper" && p.Desc.SubCategory != "7 - Params"))
+            foreach (var proxy in Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && p.Desc.Category == "IfcHopper" && p.Desc.SubCategory != "8 - Params"))
             {
                 var family = new Canvas(expandAdvancedInputs: false);
                 using (family.Document)

@@ -23,7 +23,66 @@ namespace IfcHopper.Tests
         {
             var model = IfcBackend.Reader.Read(SampleIfc(name));
             Assert.NotNull(model.Project);
-            Assert.NotEmpty(TestModel.Descendants(model.Project).OfType<Element>());
+            // Alignment design samples (e.g. 19) write only alignments, which belong to the project, not the spatial tree.
+            Assert.True(TestModel.Descendants(model.Project).OfType<Element>().Any() || model.Project.Alignments.Any(),
+                $"{name} has neither objects nor alignments.");
+        }
+
+        [Fact]
+        public void AlignmentSample_RailwayReferencesItsTrack()
+        {
+            var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;
+            var railway = project.Sites.SelectMany(s => s.Facilities).Single(f => f.Type == FacilityType.Railway);
+            var track = Assert.Single(railway.ReferencedAlignments);
+            Assert.Contains(track, project.Alignments);
+            Assert.Equal("Railway", track.ObjectType);
+        }
+
+        [Fact]
+        public void AlignmentSample_HasACableTroughAlongTheTrack()
+        {
+            var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;
+            var track = project.Alignments.Single(a => a.ObjectType == "Railway");
+            var trough = track.Alignments.Single(a => a.Offsets != null);
+            Assert.Equal("Track 1 cable trough", trough.Name);
+            Assert.Empty(trough.PathWarnings);
+            Assert.Equal((2.5, -0.3), trough.Offsets.At(100));
+            var expected = track.Path.PlacementAt(200, 2.5, -0.3, cant: false).Origin;
+            Assert.All(expected.Zip(trough.Path.PlacementAt(200).Origin, (e, a) => e - a), d => Assert.True(System.Math.Abs(d) < 1e-6));
+        }
+
+        [Fact]
+        public void AlignmentFromVerticesSample_HasEventsAndEdges()
+        {
+            var road = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices")).Project.Alignments.Single(a => a.Name == "Road");
+            Assert.Equal(new[] { 3.5, 4.5, 3.5 }, road.Referents.Where(r => r.Width.HasValue).Select(r => r.Width.Value.Width));
+            Assert.Equal(4, road.Referents.Count(r => r.Superelevation.HasValue));
+            Assert.Equal(new[] { "Left edge", "Right edge" }, road.Alignments.Select(a => a.Name));
+            var left = road.Alignments[0];
+            Assert.Empty(left.PathWarnings);
+            Assert.Equal(4.5, left.Offsets.At(150).Lateral, 6);
+            Assert.Equal(-4.5, road.Alignments[1].Offsets.At(150).Lateral, 6);
+        }
+
+        [Fact]
+        public void AlignmentFromVerticesSample_HasTheSketchedPathFitted()
+        {
+            var sketched = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices")).Project.Alignments.Single(a => a.Name == "Sketched path");
+            Assert.Empty(sketched.PathWarnings);
+            Assert.True(sketched.Horizontal.Segments.Count >= 3);
+            Assert.Contains(sketched.Horizontal.Segments, s => s.Type == "CLOTHOID");
+            // The curve runs 400 m along X from (0, -250) to (400, -240).
+            var end = sketched.Path.PlacementAt(sketched.Path.Length).Origin;
+            Assert.True(System.Math.Abs(end[0] - 400) < 0.05 && System.Math.Abs(end[1] + 240) < 0.05, $"{end[0]}, {end[1]}");
+        }
+
+        [Fact]
+        public void AlignmentFromVerticesSample_ContainsTheRoadAlignment()
+        {
+            var model = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices"));
+            var alignment = Assert.Single(model.Project.Alignments, a => a.Name == "Road");
+            Assert.True(alignment.Horizontal?.Length > 0, "The road has no horizontal layout.");
+            Assert.NotNull(alignment.Vertical);
         }
 
         [Fact]
@@ -73,6 +132,30 @@ namespace IfcHopper.Tests
             var edited = Elements("13 Edit in place");
             Assert.Contains(edited, e => e.Name == "South wall (renovated)" && e.PropertySets.Any(s => s.Name == "Pset_WallCommon"));
             Assert.Equal(Elements("01 First building").Select(e => e.GlobalId), edited.Select(e => e.GlobalId));
+        }
+
+        [Fact]
+        public void AlignmentSample_PlacesObjectsAlongTheTrack()
+        {
+            var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;
+            Assert.Equal(new[] { "Access road", "Track 1" }, project.Alignments.Select(a => a.Name).OrderBy(n => n));
+            Assert.All(project.Alignments, a => Assert.Empty(a.PathWarnings));
+            var track = project.Alignments.Single(a => a.Name == "Track 1");
+            Assert.Equal(470, track.Horizontal.Length, 6);
+            Assert.Equal(new[] { "Start", "km 1+100", "km 1+200", "km 1+300", "km 1+400" }, track.Referents.Select(r => r.Name));
+            Assert.All(track.Referents, r => Assert.Equal(1000 + r.DistanceAlong.Value, r.Station.Value, 6));
+
+            var elements = TestModel.Descendants(project).OfType<Element>().ToList();
+            Assert.All(elements, e => Assert.Equal(track.GlobalId, e.Placement.Linear.AlignmentId));
+            var sleepers = elements.Where(e => e.IfcClass == "IfcTrackElement").OrderBy(e => e.Placement.Linear.DistanceAlong).ToList();
+            Assert.Equal(95, sleepers.Count);
+            for (int i = 0; i < sleepers.Count; i++) Assert.Equal(5.0 * i, sleepers[i].Placement.Linear.DistanceAlong, 6);
+            // 100 mm of cant over 1.5 m in the curve: the left end is lower, so up leans left. Signals stay upright.
+            var tilted = sleepers.Single(e => System.Math.Abs(e.Placement.Linear.DistanceAlong - 235) < 1e-6).Placement;
+            Assert.Equal(System.Math.Sqrt(1 - 1 / 225.0), tilted.ZAxis[2], 6);
+            Assert.True(tilted.ZAxis[1] > 0);
+            Assert.All(elements.Where(e => e.IfcClass == "IfcSignal"), e => Assert.Equal(1, e.Placement.ZAxis[2], 9));
+            Assert.Equal(3, elements.Count(e => e.IfcClass == "IfcSignal"));
         }
 
         private static List<Element> Elements(string name) =>
