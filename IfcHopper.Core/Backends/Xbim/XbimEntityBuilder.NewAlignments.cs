@@ -38,6 +38,7 @@ namespace IfcHopper.Core.Backends.Xbim
                     Warn($"Objects placed along the edited alignment '{source.Name}' are written at their position before the edit. Write an IFC4X3 file first, then read and convert that.");
                 return Omit();
             }
+            if (source.Offsets != null) return (IIfcObjectDefinition)AddOffsetAlignment(parent, source, frame) ?? Omit();
             IfcCompositeCurve parentPlan = null;
             var problem = parent is Alignment parentAlignment ? ChildUnwritable(parentAlignment, source, out parentPlan) : Unwritable(source);
             if (problem != null)

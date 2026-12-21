@@ -357,29 +357,76 @@ namespace IfcHopper.Core.Geometry
     }
 
     /// <summary>
-    /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance) and optional cant.
-    /// Distances along are measured on the horizontal curve.
+    /// 3D alignment curve: a horizontal curve with an optional vertical curve (heights by horizontal distance) and optional cant, or an offset curve
+    /// along such a curve. Distances along are measured on the horizontal curve, also for an offset curve: those of its basis.
     /// </summary>
     internal sealed partial class AlignmentCurve
     {
         private readonly Polycurve2D _horizontal;
         private readonly Polycurve2D _vertical;
         private readonly CantCurve _cant;
+        private readonly OffsetProfile _offset;
 
-        public AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical = null, CantCurve cant = null)
+        public AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical = null, CantCurve cant = null) : this(horizontal, vertical, cant, null) { }
+
+        private AlignmentCurve(Polycurve2D horizontal, Polycurve2D vertical, CantCurve cant, OffsetProfile offset)
         {
             _horizontal = horizontal;
             _vertical = vertical;
             _cant = cant;
+            _offset = offset;
         }
 
         /// <summary>The same line with the given cant.</summary>
-        public AlignmentCurve WithCant(CantCurve cant) => new AlignmentCurve(_horizontal, _vertical, cant);
+        public AlignmentCurve WithCant(CantCurve cant) => new AlignmentCurve(_horizontal, _vertical, cant, _offset);
 
         /// <summary>The horizontal curve only, at height 0.</summary>
-        public AlignmentCurve Plan => _vertical == null && _cant == null ? this : new AlignmentCurve(_horizontal);
+        public AlignmentCurve Plan => _vertical == null && _cant == null && _offset == null ? this : new AlignmentCurve(_horizontal, null, null, _offset?.LateralOnly);
 
         public bool HasCant => _cant != null;
+
+        /// <summary>True for an offset curve.</summary>
+        public bool IsOffset => _offset != null;
+
+        /// <summary>
+        /// The offset curve along this line without cant (IfcOffsetCurveByDistances): moved by the offsets horizontally and vertically, as for linear
+        /// placements. Its frames keep the axes of this line, and its distances along are those of this line.
+        /// </summary>
+        /// <remarks>
+        /// The offsets are taken from the line without cant, as IFC asks for an offset curve on an alignment (relative to its IfcGradientCurve).
+        /// </remarks>
+        /// <exception cref="NotSupportedException">This is an offset curve already.</exception>
+        /// <exception cref="ArgumentException">A lateral offset reaches the centre of a curve on its side, where the offset line would turn back.</exception>
+        public AlignmentCurve Offset(OffsetProfile offset)
+        {
+            if (_offset != null) throw new NotSupportedException("An offset of an offset curve is not supported.");
+            var result = new AlignmentCurve(_horizontal, _vertical, null, offset ?? throw new ArgumentNullException(nameof(offset)));
+            result.CheckOffsets();
+            return result;
+        }
+
+        /// <summary>Throws where 1 - κ·offset, the speed of the offset line in plan, is not positive.</summary>
+        private void CheckOffsets()
+        {
+            if (_offset.MaxLateral == 0) return;
+            var starts = _horizontal.Starts.ToList();
+            for (int i = 0; i < _horizontal.Segments.Count; i++)
+            {
+                var segment = _horizontal.Segments[i];
+                if (double.IsInfinity(segment.MinRadius)) continue;
+                const int samples = 32;
+                var stations = Enumerable.Range(0, samples + 1).Select(k => segment.Length * k / samples)
+                    .Concat(_offset.Distances.Select(d => d - starts[i]).Where(t => t > 0 && t < segment.Length));
+                foreach (var t in stations)
+                {
+                    var curvature = segment.CurvatureAt(t);
+                    var lateral = _offset.At(starts[i] + t).Lateral;
+                    if (1 - curvature * lateral <= 1e-9)
+                        throw new ArgumentException(FormattableString.Invariant(
+                            $"The offset of {lateral:0.###} reaches the centre of the curve of radius {Math.Abs(1 / curvature):0.###} at {starts[i] + t:0.###} along: the offset line would turn back."));
+                }
+            }
+        }
 
         /// <summary>Length of the horizontal curve.</summary>
         public double Length => _horizontal.Length;
@@ -388,11 +435,20 @@ namespace IfcHopper.Core.Geometry
         /// Point (x, y, z), horizontal tangent angle and tilt around the tangent at distance <paramref name="s"/>. The height includes that of
         /// the cant; the tilt is positive when the right side is higher.
         /// </summary>
+        /// <remarks>On an offset curve, the angle is that of the basis: frames keep its axes, as linear placements along the basis do.</remarks>
         public (double[] Point, double Angle, double Tilt) At(double s)
         {
             var h = _horizontal.At(s);
             var (height, tilt) = _cant?.At(s) ?? (0, 0);
-            return (new[] { h.Point[0], h.Point[1], (_vertical?.YAtX(s) ?? 0) + height }, h.Angle, tilt);
+            var point = new[] { h.Point[0], h.Point[1], (_vertical?.YAtX(s) ?? 0) + height };
+            if (_offset != null)
+            {
+                var (lateral, vertical, _, _) = _offset.At(s);
+                point[0] -= lateral * Math.Sin(h.Angle);
+                point[1] += lateral * Math.Cos(h.Angle);
+                point[2] += vertical;
+            }
+            return (point, h.Angle, tilt);
         }
 
         /// <summary>Unit axes for a tangent angle and tilt: X along the horizontal tangent, Y to the left, Z up, the last two tilted around X.</summary>
@@ -408,9 +464,12 @@ namespace IfcHopper.Core.Geometry
         /// </summary>
         public List<double> Stations(double from, double to, double tolerance, double reach = 0)
         {
-            var stations = _horizontal.Stations(from, to, tolerance, false);
+            // An offset to the inside of a curve has a smaller radius, so the chords of the basis need to be closer.
+            var planTolerance = _offset == null ? tolerance : tolerance / (1 + _offset.MaxLateral * _horizontal.Segments.Max(s => 1 / s.MinRadius));
+            var stations = _horizontal.Stations(from, to, planTolerance, false);
             if (_vertical != null) stations = stations.Concat(_vertical.Stations(from, to, tolerance, true));
             if (_cant != null) stations = stations.Concat(_cant.Stations(tolerance, reach));
+            if (_offset != null) stations = stations.Concat(_offset.Distances);
             var sorted = stations.Where(s => s > from && s < to).Append(from).Append(to).OrderBy(s => s).ToList();
             var result = new List<double>();
             foreach (var s in sorted)

@@ -62,6 +62,14 @@ namespace SampleBuilder.Samples
             c.Wire(drain, track, "Alignments");
             c.Group("12. Child alignment: connected to Alignments of the track, it uses the plan of the track", Canvas.Colours.Ifc, drain);
 
+            // Cable trough: an offset alignment, 2.5 m to the left of the track and 0.3 m below it, all along.
+            var trough = c.Ifc("Offset Alignment", Canvas.RightOf(drain, 80), Top + 2100);
+            Canvas.Set(trough, "Name", "Track 1 cable trough");
+            Canvas.Set(trough, "Lateral", 2.5);
+            Canvas.Set(trough, "Vertical", -0.3);
+            c.Wire(trough, track, "Alignments");
+            c.Group("13. Offset alignment: 2.5 m left of the track and 0.3 m below it, written as an offset curve on its line", Canvas.Colours.Ifc, trough);
+
             // Views of the track: plan, long section beside it with heights ten times larger, and 3D.
             const float viewY = Top + 900;
             var planView = c.Ifc("Alignment Plan View", 600, viewY);

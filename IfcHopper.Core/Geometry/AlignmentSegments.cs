@@ -57,6 +57,8 @@ namespace IfcHopper.Core.Geometry
             var candidates = _horizontal.Starts;
             if (_vertical != null) candidates = candidates.Concat(_vertical.BoundariesByX);
             if (_cant != null) candidates = candidates.Concat(_cant.HeightBoundaries);
+            // The offsets change their slope there.
+            if (_offset != null) candidates = candidates.Concat(_offset.Distances);
             foreach (var s in candidates)
             {
                 if (!(s > tolerance && s < Length - tolerance)) continue;
@@ -86,10 +88,24 @@ namespace IfcHopper.Core.Geometry
                 var (z, slope, second) = heights?.Invoke(s) ?? (0, 0, 0);
                 var (cz, cslope, csecond) = cantHeights?.Invoke(s) ?? (0, 0, 0);
                 double cos = Math.Cos(angle), sin = Math.Sin(angle);
-                return new Jet(new[] { point[0], point[1], z + cz }, new[] { cos, sin, slope + cslope }, new[] { -curvature * sin, curvature * cos, second + csecond });
+                if (_offset == null)
+                    return new Jet(new[] { point[0], point[1], z + cz }, new[] { cos, sin, slope + cslope }, new[] { -curvature * sin, curvature * cos, second + csecond });
+
+                // Q = P + l·N + v·up, with the tangent T and the normal N = (-sin, cos) to the left: Q' = (1 - κl)·T + l'·N + (z' + v')·up and,
+                // as l and v are linear here, Q'' = -(κ'l + 2κl')·T + κ(1 - κl)·N + z''·up.
+                var (l, v, dl, dv) = _offset.At(s);
+                const double step = 1e-3;
+                var change = (plan.CurvatureAt(s - start + step) - plan.CurvatureAt(s - start - step)) / (2 * step);
+                double along = 1 - curvature * l, tangential = -(change * l + 2 * curvature * dl), normal = curvature * along;
+                return new Jet(new[] { point[0] - l * sin, point[1] + l * cos, z + cz + v },
+                    new[] { along * cos - dl * sin, along * sin + dl * cos, slope + cslope + dv },
+                    new[] { tangential * cos - normal * sin, tangential * sin + normal * cos, second + csecond });
             }
 
             var first = At(from);
+            // Where an offset changes, lines and arcs of the basis are not lines and arcs.
+            var (_, _, lateralSlope, verticalSlope) = _offset?.At(middle) ?? (0, 0, 0, 0);
+            level &= lateralSlope == 0 && verticalSlope == 0;
             if (level && planShape == SegmentShape.Straight && heightShape == SegmentShape.Straight)
                 return new[] { new PathSegment(PathSegmentKind.Line, from, to, new[] { first.Point, At(to).Point }) };
 

@@ -31,9 +31,10 @@ namespace IfcHopper.Core.Backends.Xbim
             _curves = curves;
         }
 
-        /// <summary>The alignment's own horizontal layout, or that of the nearest parent alignment.</summary>
+        /// <summary>The alignment's own horizontal layout, or that of the nearest parent alignment. None for an offset alignment.</summary>
         public HorizontalLayout Horizontal(IfcAlignment alignment)
         {
+            if (Curve(alignment) is IfcOffsetCurveByDistances) return null;
             var visited = new HashSet<IfcAlignment>();
             for (var current = alignment; current != null && visited.Add(current);
                 current = current.Decomposes.Select(r => r.RelatingObject).OfType<IfcAlignment>().FirstOrDefault())
@@ -98,6 +99,28 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         public IEnumerable<IfcReferent> Referents(IfcAlignment alignment) => Nested<IfcReferent>(alignment);
+
+        /// <summary>
+        /// The offsets in metres of an alignment whose line is an offset curve (IfcOffsetCurveByDistances); null for other alignments, and for
+        /// offsets that cannot be read (the line then says why).
+        /// </summary>
+        public AlignmentOffsets Offsets(IfcAlignment alignment)
+        {
+            if (!(Curve(alignment) is IfcOffsetCurveByDistances curve)) return null;
+            try
+            {
+                var profile = XbimAlignments.Profile(curve);
+                return new AlignmentOffsets(profile.Distances.Select(d =>
+                {
+                    var (lateral, vertical, _, _) = profile.At(d);
+                    return new OffsetPoint(d * _toMetres, lateral * _toMetres, vertical * _toMetres);
+                }));
+            }
+            catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
+            {
+                return null;
+            }
+        }
 
         /// <summary>Distance along of a linear placement in metres; null for other placements.</summary>
         public double? DistanceAlong(IfcReferent referent)

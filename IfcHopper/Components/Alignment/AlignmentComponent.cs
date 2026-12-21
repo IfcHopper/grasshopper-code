@@ -44,7 +44,7 @@ namespace IfcHopper.Components
             ComponentClassifications.RegisterInput(this, ComponentClassifications.Description);
             pManager[pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item)].Optional = true;
             pManager[pManager.AddParameter(new ReferentParam(), "Referents", "Re", "Stations and other points along the alignment, written in the order of their distance. Empty: none.", GH_ParamAccess.list)].Optional = true;
-            pManager[pManager.AddParameter(new AlignmentParam(), "Alignments", "Als", "Child alignments: other vertical layouts, and cant, along the horizontal layout of this one, e.g. the two rails of a track or the edges of a road. Make them with Alignment without a horizontal layout. Empty: none.", GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddParameter(new AlignmentParam(), "Alignments", "Als", "Child alignments: other vertical layouts, and cant, along the horizontal layout of this one, made with Alignment without a horizontal layout; and offset alignments along this one, e.g. the edges of a road, made with Offset Alignment. Empty: none.", GH_ParamAccess.list)].Optional = true;
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)

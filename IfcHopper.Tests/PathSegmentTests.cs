@@ -227,7 +227,7 @@ namespace IfcHopper.Tests
             }
         }
 
-        private static double Deviation(PathSegment segment, double distance, double[] point)
+        internal static double Deviation(PathSegment segment, double distance, double[] point)
         {
             if (segment.Kind == PathSegmentKind.Spline) return Length(Minus(Evaluate(segment, distance), point));
             if (segment.Kind == PathSegmentKind.Line)

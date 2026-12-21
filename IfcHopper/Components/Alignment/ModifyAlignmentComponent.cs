@@ -43,7 +43,7 @@ namespace IfcHopper.Components
             pManager.AddParameter(new ReferentParam(), "Referents", "Re", "Stations and other points along the alignment." + ChildListNote + " Referents from Deconstruct Alignment stay the same objects in the file; a new one with the GlobalId of one of them replaces its data.", GH_ParamAccess.list);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.ModifyDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterInput(this, ComponentClassifications.ModifyDescription);
-            pManager.AddParameter(new AlignmentParam(), "Alignments", "Als", "Child alignments, which use the horizontal layout of this one. New ones come from Alignment without a horizontal layout." + ChildListNote, GH_ParamAccess.list);
+            pManager.AddParameter(new AlignmentParam(), "Alignments", "Als", "Child alignments, which use the horizontal layout of this one, and offset alignments along it. New ones come from Alignment without a horizontal layout and from Offset Alignment; an Offset Alignment with the GlobalId of one of the file gives it new offsets." + ChildListNote, GH_ParamAccess.list);
             for (int i = 1; i <= 11; i++) pManager[i].Optional = true;
         }
 

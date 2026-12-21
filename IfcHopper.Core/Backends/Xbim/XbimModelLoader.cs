@@ -165,6 +165,7 @@ namespace IfcHopper.Core.Backends.Xbim
             ReadPredefinedType(alignment, entity);
             alignment.LoadLayouts(() => _alignmentReader.Horizontal(entity), () => _alignmentReader.Vertical(entity), () => _alignmentReader.Cant(entity));
             alignment.LoadReferents(() => _alignmentReader.Referents(entity).Select(LoadReferent));
+            alignment.LoadOffsets(() => _alignmentReader.Offsets(entity));
             alignment.LoadPath(() => _alignmentReader.Evaluate(entity, alignment));
             return LoadChildren(alignment, entity);
         }

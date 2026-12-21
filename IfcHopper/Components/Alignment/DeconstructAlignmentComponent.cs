@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Linq;
 using Grasshopper.Kernel;
+using IfcHopper.Core.Model;
 using IfcHopper.Types;
 
 namespace IfcHopper.Components
@@ -29,15 +30,23 @@ namespace IfcHopper.Components
             pManager.AddCurveParameter("Curve", "C", "The alignment as a polycurve in world coordinates. Straights are lines, and arcs at constant height or on a straight are arcs. Transitions and curves with a gradient are NURBS curves within the document tolerance. With cant, the height is that of the track centre.", GH_ParamAccess.item);
             pManager.AddCurveParameter("Plan Curve", "PC", "The horizontal curve only, as a polycurve in the XY plane of the alignment's placement. Straights are lines, circular curves are arcs, and transitions are NURBS curves within the document tolerance.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Length", "L", "Length of the horizontal curve in document units. Distances along the alignment are measured on it.", GH_ParamAccess.item);
-            pManager.AddParameter(new AlignmentLayoutParam(), "Horizontal", "H", "Horizontal layout. A child alignment gives that of its parent. Empty when the file only has a curve.", GH_ParamAccess.item);
+            pManager.AddParameter(new AlignmentLayoutParam(), "Horizontal", "H", "Horizontal layout. A child alignment gives that of its parent. Empty when the file only has a curve, and for an offset alignment.", GH_ParamAccess.item);
             pManager.AddParameter(new AlignmentLayoutParam(), "Vertical", "V", "Vertical layout. Empty when there is none.", GH_ParamAccess.item);
             pManager.AddParameter(new AlignmentLayoutParam(), "Cant", "Ca", "Cant layout. Empty when there is none.", GH_ParamAccess.item);
             pManager.AddParameter(new ReferentParam(), "Referents", "Re", "Stations and other points along the alignment.", GH_ParamAccess.list);
-            pManager.AddParameter(new AlignmentParam(), "Alignments", "Al", "Child alignments, which use the horizontal layout of this one.", GH_ParamAccess.list);
+            pManager.AddParameter(new AlignmentParam(), "Alignments", "Al", "Child alignments, which use the horizontal layout of this one, and offset alignments along it.", GH_ParamAccess.list);
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.OutputDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterOutput(this);
             RegisterPlacementOutput(pManager);
+            pManager.AddNumberParameter(OffsetDistances, "OD", "Offset alignment: distances along its parent in document units at which its offsets are given. Empty for other alignments.", GH_ParamAccess.list);
+            pManager.AddNumberParameter(LateralOffsets, "OL", "Offset alignment: horizontal offsets from the line of its parent in document units, positive to the left, one per distance.", GH_ParamAccess.list);
+            pManager.AddNumberParameter(VerticalOffsets, "OV", "Offset alignment: vertical offsets from the line of its parent in document units, positive upwards, one per distance.", GH_ParamAccess.list);
         }
+
+        private const string OffsetDistances = "Offset Distances", LateralOffsets = "Lateral Offsets", VerticalOffsets = "Vertical Offsets";
+
+        protected override bool IsAdvancedOutput(IGH_Param parameter) =>
+            base.IsAdvancedOutput(parameter) || parameter.Name == OffsetDistances || parameter.Name == LateralOffsets || parameter.Name == VerticalOffsets;
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
@@ -61,6 +70,12 @@ namespace IfcHopper.Components
             DA.SetDataList(10, alignment.Referents.Select(r => new ReferentGoo(r)));
             DA.SetDataList(11, alignment.Alignments.Select(a => new AlignmentGoo(a)));
             SetMetadataOutputs(DA, alignment, 12, 14);
+            if (alignment.Offsets is AlignmentOffsets offsets)
+            {
+                DA.SetDataList(OffsetDistances, offsets.Points.Select(p => units.FromMetres(p.Distance)));
+                DA.SetDataList(LateralOffsets, offsets.Points.Select(p => units.FromMetres(p.Lateral)));
+                DA.SetDataList(VerticalOffsets, offsets.Points.Select(p => units.FromMetres(p.Vertical)));
+            }
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructAlignment;

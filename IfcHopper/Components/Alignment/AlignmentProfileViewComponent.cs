@@ -70,8 +70,11 @@ namespace IfcHopper.Components
             var vertical = alignment.Vertical?.Segments ?? Array.Empty<VerticalSegment>();
             var ground = ReadGround(DA, units);
             // An alignment in plan only, drawn against the ground to design its heights: its line at height 0 would only stretch the grid.
-            var line = vertical.Count > 0 || ground.Count == 0;
-            if (vertical.Count == 0)
+            // An offset alignment has the heights of its parent.
+            var line = vertical.Count > 0 || ground.Count == 0 || alignment.Offsets != null;
+            if (alignment.Offsets != null)
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Alignment '{alignment.Name}' is an offset alignment: its profile is drawn from its line, without gradients.");
+            else if (vertical.Count == 0)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, line
                     ? $"Alignment '{alignment.Name}' has no vertical layout: its profile is drawn from its line, without gradients."
                     : $"Alignment '{alignment.Name}' has no vertical layout: only the ground is drawn.");

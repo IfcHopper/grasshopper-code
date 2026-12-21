@@ -25,6 +25,7 @@ namespace IfcHopper.Core.Model
         private Lazy<CantLayout> _cant = new Lazy<CantLayout>(() => null);
         private Lazy<AlignmentEvaluation> _evaluation = new Lazy<AlignmentEvaluation>(() => new AlignmentEvaluation(null, new[] { AlignmentEvaluation.NothingToEvaluate }));
         private LazyList<Referent> _referents = new LazyList<Referent>();
+        private Lazy<AlignmentOffsets> _offsets = new Lazy<AlignmentOffsets>(() => null);
 
         /// <summary>Evaluates the line of an alignment made from layouts in a placement; null when the line is that of the file.</summary>
         private Func<Placement, AlignmentEvaluation> _evaluate;
@@ -39,6 +40,12 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Cant; null when there is none.</summary>
         public CantLayout Cant => _cant.Value;
+
+        /// <summary>
+        /// The offsets of an offset alignment from the line of its parent (IfcOffsetCurveByDistances); null for other alignments. An offset alignment
+        /// has no layouts of its own, and the distances along it are those along its parent.
+        /// </summary>
+        public AlignmentOffsets Offsets => _offsets.Value;
 
         /// <summary>Stations and other points of reference along the alignment, in file order.</summary>
         public List<Referent> Referents => _referents.Value;
@@ -96,8 +103,27 @@ namespace IfcHopper.Core.Model
             LayoutsEdited = true;
         }
 
+        /// <summary>
+        /// A new offset alignment: a line at offsets from that of a parent alignment, such as the edge of a road or a rail of a track. It has no line
+        /// until <see cref="AddChild"/> gives it that of its parent. Referents keep their distance and are placed then.
+        /// </summary>
+        public Alignment(string name, AlignmentOffsets offsets) : base(name)
+        {
+            GlobalId = GlobalIds.New();
+            LoadLayouts(() => null, () => null, () => null);
+            _offsets = new Lazy<AlignmentOffsets>(() => offsets ?? throw new ArgumentNullException(nameof(offsets)));
+            _evaluation = new Lazy<AlignmentEvaluation>(() => new AlignmentEvaluation(null, new[] { OffsetWaitsForParent }));
+            OffsetsEdited = true;
+        }
+
         /// <summary>Why a child alignment made without a horizontal layout has no line yet.</summary>
         public const string WaitsForParent = "It has no horizontal layout: connect it to the Alignments input of an alignment, whose horizontal layout it uses.";
+
+        /// <summary>Why an offset alignment has no line yet.</summary>
+        public const string OffsetWaitsForParent = "It is an offset alignment: connect it to the Alignments input of the alignment it follows.";
+
+        /// <summary>True when the offsets were given, not read: writing to the source file compares them with those of the file.</summary>
+        internal bool OffsetsEdited { get; private set; }
 
         /// <summary>
         /// Adds a copy of an alignment as a child of this one (IfcRelAggregates): it keeps its vertical and cant layouts, referents and identity, and
@@ -115,6 +141,12 @@ namespace IfcHopper.Core.Model
                 Alignments.Add(child);
                 return child;
             }
+            if (child.Offsets != null)
+            {
+                var offset = Follow(child);
+                Alignments.Add(offset);
+                return offset;
+            }
             if (!(Horizontal?.Segments.Count > 0)) throw new ArgumentException($"Alignment {Name} has no horizontal layout, which its child alignments would use.");
             if (!(child.Vertical?.Segments.Count > 0))
                 throw new ArgumentException($"Child alignment {child.Name} has no vertical layout: a child gives other heights to the horizontal layout of its parent.");
@@ -125,6 +157,28 @@ namespace IfcHopper.Core.Model
             for (int i = 0; i < copy.Referents.Count; i++)
                 if (copy.Referents[i].DistanceAlong.HasValue) copy.Referents[i] = copy.Along(copy.Referents[i]);
             Alignments.Add(copy);
+            return copy;
+        }
+
+        /// <summary>A copy of an offset alignment on the line of this one, with its referents placed along it.</summary>
+        /// <exception cref="ArgumentException">This alignment has no line, is an offset alignment itself, or the offsets do not fit its line.</exception>
+        private Alignment Follow(Alignment child)
+        {
+            if (Offsets != null)
+                throw new ArgumentException($"Offset alignment {child.Name} cannot follow offset alignment {Name}: connect it to the alignment {Name} follows, with the offsets added.");
+            var basis = Path ?? throw new ArgumentException($"Alignment {Name} has no line for offset alignment {child.Name} to follow. {string.Join(" ", PathWarnings)}");
+            var copy = (Alignment)child.Copy();
+            copy.Placement = Placement;
+            var offsets = child.Offsets;
+            copy._evaluate = world =>
+            {
+                var warnings = new List<string>();
+                return new AlignmentEvaluation(AlignmentEvaluation.Try(() => basis.In(world).Offset(offsets), "The offsets do not fit the line of the parent", warnings), warnings);
+            };
+            copy._evaluatedIn = null;
+            if (copy.Path == null) throw new ArgumentException($"Offset alignment {child.Name} cannot follow {Name}. {string.Join(" ", copy.PathWarnings)}");
+            for (int i = 0; i < copy.Referents.Count; i++)
+                if (copy.Referents[i].DistanceAlong.HasValue) copy.Referents[i] = copy.Along(copy.Referents[i]);
             return copy;
         }
 
@@ -147,22 +201,30 @@ namespace IfcHopper.Core.Model
         /// </summary>
         /// <param name="vertical">Heights; null removes them.</param>
         /// <param name="cant">Cant; null removes it. Needs a vertical layout.</param>
-        /// <exception cref="ArgumentException">There is no horizontal layout, or cant without a vertical layout.</exception>
+        /// <exception cref="ArgumentException">
+        /// There is no horizontal layout, cant without a vertical layout, this is an offset alignment, or the offsets of a new offset alignment of this one
+        /// do not fit the new line.
+        /// </exception>
         public void SetLayouts(HorizontalLayout horizontal, VerticalLayout vertical, CantLayout cant)
         {
+            if (Offsets != null)
+                throw new ArgumentException($"Alignment '{Name}' is an offset alignment: its line follows its parent. Give the parent a new Offset Alignment with the GlobalId of this one to change its offsets.");
             if (horizontal == null || horizontal.Segments.Count == 0) throw new ArgumentException($"Alignment '{Name}' has no horizontal layout. Give it one to change its line.");
             if (cant?.Segments.Count > 0 && !(vertical?.Segments.Count > 0)) throw new ArgumentException("An alignment with cant needs a vertical layout.");
             UseLayouts(horizontal.WithCant(cant), vertical, cant);
             if (Path == null) return;
             for (int i = 0; i < Referents.Count; i++)
                 if (Referents[i].Placement?.Linear != null) Referents[i] = Along(Referents[i]);
+            // New offset alignments follow the new line; those of a file follow it when written.
+            for (int i = 0; i < Alignments.Count; i++)
+                if (Alignments[i].Offsets != null && Alignments[i].Source == null) Alignments[i] = Follow(Alignments[i]);
         }
 
         /// <summary>A copy of a referent at its distance and offsets along this alignment; not placed while the alignment has no line yet.</summary>
         private Referent Along(Referent source)
         {
             var referent = (Referent)source.Copy();
-            if (Path == null && PathWarnings.Contains(WaitsForParent))
+            if (Path == null && (PathWarnings.Contains(WaitsForParent) || PathWarnings.Contains(OffsetWaitsForParent)))
             {
                 referent.Placement = null;
                 return referent;
@@ -178,7 +240,8 @@ namespace IfcHopper.Core.Model
         /// <remarks>Set the GlobalId and placement of the alignment first: the referent is placed along it.</remarks>
         public Referent AddStartStation(double station)
         {
-            var referent = new Referent("Start", 0) { Placement = Path == null && PathWarnings.Contains(WaitsForParent) ? null : LinearPlacement.Place(this, 0) };
+            var waits = Path == null && (PathWarnings.Contains(WaitsForParent) || PathWarnings.Contains(OffsetWaitsForParent));
+            var referent = new Referent("Start", 0) { Placement = waits ? null : LinearPlacement.Place(this, 0) };
             referent.SetType(Referent.StationType);
             referent.SetStation(station);
             referent.GlobalId = GlobalIds.FromSeed($"{GlobalId}/referent/start");
@@ -251,6 +314,8 @@ namespace IfcHopper.Core.Model
         }
 
         internal void LoadReferents(Func<IEnumerable<Referent>> loader) => _referents.SetLoader(loader);
+
+        internal void LoadOffsets(Func<AlignmentOffsets> loader) => _offsets = new Lazy<AlignmentOffsets>(loader);
 
         protected override void CopyChildren() => _referents = LazyList<Referent>.CopyOf(_referents);
     }

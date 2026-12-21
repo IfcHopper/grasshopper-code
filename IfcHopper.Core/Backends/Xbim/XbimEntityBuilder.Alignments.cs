@@ -75,8 +75,10 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Linear placement on a curve of an alignment, with its Cartesian fallback position. Distance and offsets are in metres.</summary>
+        /// <remarks>Along an offset curve, the placement is written along its basis with the offsets added; see <see cref="AlongBasis"/>.</remarks>
         private IfcLinearPlacement NewPlacementAlong(IfcAlignment alignment, IfcCurve basis, double distance, double lateral = 0, double vertical = 0, Placement axes = null)
         {
+            basis = AlongBasis(basis, distance, ref lateral, ref vertical);
             var axis = _ifc.Instances.New<IfcAxis2PlacementLinear>(a =>
             {
                 a.Location = _ifc.Instances.New<IfcPointByDistanceExpression>(p =>

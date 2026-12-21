@@ -81,6 +81,10 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             // Read before the curves change: an alignment without a source is compared with this file.
             var referents = alignment.ReferentsLoaded ? baseline.Referents.ToDictionary(r => r.GlobalId, StringComparer.Ordinal) : null;
+            var offsetCurve = XbimAlignmentReader.Curve(entity) as IfcOffsetCurveByDistances;
+            if (alignment.LayoutsEdited && offsetCurve != null)
+                throw new NotSupportedException($"Alignment '{alignment.Name}' is an offset alignment in the file: it cannot be given layouts in place. Give it offsets, or delete it and add a new alignment.");
+            if (alignment.OffsetsEdited && !AlignmentOffsets.Same(alignment.Offsets, baseline.Offsets)) ApplyOffsets(alignment, entity, offsetCurve);
             if (alignment.LayoutsEdited) ApplyLayouts(alignment, entity, baseline);
             if (referents != null) ApplyReferents(alignment, entity, referents);
         }
@@ -199,6 +203,36 @@ namespace IfcHopper.Core.Backends.Xbim
             Builder.CurvesChanged();
             if (AlignmentEvaluation.OfLayouts(alignment.Horizontal, alignment.Vertical, alignment.Cant, Placement.World).Path != null) Builder.CheckCurve(entity, alignment, result);
             UpdatePositions(alignment, before, edited);
+        }
+
+        /// <summary>
+        /// Replaces the offsets of an offset alignment. Objects placed along its curve move with it; those that IfcHopper placed along it are along
+        /// the curve of its parent (see <see cref="XbimEntityBuilder"/>), so they keep their position.
+        /// </summary>
+        private void ApplyOffsets(Alignment alignment, IfcAlignment entity, IfcOffsetCurveByDistances curve)
+        {
+            if (curve == null)
+                throw new NotSupportedException($"Alignment '{alignment.Name}' is not an offset alignment in the file: it cannot be given offsets in place. Delete it and add an offset alignment.");
+            var hasHeights = curve.BasisCurve is IfcGradientCurve || curve.BasisCurve is IfcSegmentedReferenceCurve;
+            if (!hasHeights && alignment.Offsets.Points.Any(p => p.Vertical != 0))
+                throw new NotSupportedException($"Offset alignment '{alignment.Name}' cannot have vertical offsets: the line it follows has no heights.");
+            var before = LinearPositions();
+            foreach (var point in curve.OffsetValues.ToList()) Release(point);
+            curve.OffsetValues.Clear();
+            curve.OffsetValues.AddRange(alignment.Offsets.Points.Select(p => Builder.NewDistanceExpression(curve.BasisCurve, p)));
+            try { new XbimAlignments().Curve(curve); }
+            catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
+            {
+                throw new NotSupportedException($"The offsets of alignment '{alignment.Name}' do not fit the line it follows. {error.Message}");
+            }
+            _alignmentsEdited = true;
+            Builder.CurvesChanged();
+            UpdatePositions(alignment, before, new HashSet<int> { curve.EntityLabel });
+
+            var kept = _ifc.Instances.OfType<IfcRelPositions>().Where(r => r.RelatingPositioningElement?.EntityLabel == entity.EntityLabel)
+                .SelectMany(r => r.RelatedProducts).Count(p => !(p.ObjectPlacement is IfcLinearPlacement linear && BasisOf(linear)?.EntityLabel == curve.EntityLabel));
+            if (kept > 0)
+                _warnings.Add($"{kept} object(s) placed along offset alignment '{alignment.Name}' keep their position: they are placed along the line it follows. Place them again to follow the new offsets.");
         }
 
         /// <summary>Throws when a changed layout cannot be written. Layouts that stay as they are can have segments that are only read.</summary>

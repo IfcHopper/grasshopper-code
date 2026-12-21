@@ -25,6 +25,18 @@ namespace IfcHopper.Core.Geometry
         /// <summary>The same line for another world placement of the alignment.</summary>
         internal AlignmentPath In(Placement world) => new AlignmentPath(_curve, _toMetres, world);
 
+        /// <summary>True for the line of an offset alignment.</summary>
+        public bool IsOffset => _curve.IsOffset;
+
+        /// <summary>
+        /// The line of an offset alignment along this one, without its cant: moved by the offsets horizontally and vertically. It has the distances
+        /// along and the frames of this line.
+        /// </summary>
+        /// <exception cref="NotSupportedException">This is the line of an offset alignment already.</exception>
+        /// <exception cref="ArgumentException">A lateral offset reaches the centre of a curve on its side.</exception>
+        internal AlignmentPath Offset(AlignmentOffsets offsets) =>
+            new AlignmentPath(_upright.Offset(new OffsetProfile(offsets.Points.Select(p => (p.Distance / _toMetres, p.Lateral / _toMetres, p.Vertical / _toMetres)).ToList())), _toMetres, _world);
+
         /// <param name="curve">Curve in the coordinate system of the alignment.</param>
         /// <param name="toMetres">Length of the curve's unit in metres.</param>
         /// <param name="world">World placement of the alignment, in metres.</param>

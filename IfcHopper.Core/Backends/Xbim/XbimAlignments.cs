@@ -105,6 +105,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IfcCompositeCurve composite:
                     result = new AlignmentCurve(Polycurve(composite.Segments));
                     break;
+                case IfcOffsetCurveByDistances offset:
+                    result = Curve(offset.BasisCurve).Offset(Profile(offset));
+                    break;
                 case IfcPolyline polyline:
                     result = Polyline(polyline.Points.Select(p => Point(p)).ToList(), polyline.Points.All(p => p.Coordinates.Count == 3));
                     break;
@@ -112,6 +115,26 @@ namespace IfcHopper.Core.Backends.Xbim
                     throw Unsupported(curve);
             }
             return _curves[curve] = result;
+        }
+
+        /// <summary>
+        /// Offsets of an offset curve by distance along its basis, in file units. A distance along an offset curve is taken as one along its basis,
+        /// which is where IfcHopper writes linear placements; IFC does not say how far along such a curve its distances are.
+        /// </summary>
+        /// <exception cref="NotSupportedException">An offset is given at a parameter value instead of a length.</exception>
+        /// <exception cref="InvalidDataException">There are no offsets, or two at the same distance.</exception>
+        internal static OffsetProfile Profile(IfcOffsetCurveByDistances curve)
+        {
+            var points = curve.OffsetValues.Select(p =>
+            {
+                if (!(p.DistanceAlong is global::Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure))
+                    throw new NotSupportedException("Offsets at parameter values of a curve are not supported, only at lengths along it.");
+                return (Distance: Double(p.DistanceAlong) + (p.OffsetLongitudinal.HasValue ? Double(p.OffsetLongitudinal.Value) : 0),
+                    Lateral: p.OffsetLateral.HasValue ? Double(p.OffsetLateral.Value) : 0, Vertical: p.OffsetVertical.HasValue ? Double(p.OffsetVertical.Value) : 0);
+            }).OrderBy(p => p.Distance).ToList();
+            if (points.Count == 0) throw new InvalidDataException("The offset curve has no offsets.");
+            try { return new OffsetProfile(points); }
+            catch (ArgumentException error) { throw new InvalidDataException(error.Message); }
         }
 
         /// <summary>Polyline as straight horizontal segments with straight grades between the point heights (3D only).</summary>

@@ -39,6 +39,19 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void AlignmentSample_HasACableTroughAlongTheTrack()
+        {
+            var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;
+            var track = project.Alignments.Single(a => a.ObjectType == "Railway");
+            var trough = track.Alignments.Single(a => a.Offsets != null);
+            Assert.Equal("Track 1 cable trough", trough.Name);
+            Assert.Empty(trough.PathWarnings);
+            Assert.Equal((2.5, -0.3), trough.Offsets.At(100));
+            var expected = track.Path.PlacementAt(200, 2.5, -0.3, cant: false).Origin;
+            Assert.All(expected.Zip(trough.Path.PlacementAt(200).Origin, (e, a) => e - a), d => Assert.True(System.Math.Abs(d) < 1e-6));
+        }
+
+        [Fact]
         public void AlignmentFromVerticesSample_ContainsTheRoadAlignment()
         {
             var model = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices"));

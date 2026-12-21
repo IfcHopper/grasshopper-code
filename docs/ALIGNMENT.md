@@ -130,7 +130,7 @@ Each step can be merged into this branch separately.
 8. (Done) Plan, profile and 3D views, see [below](#viewing-alignments-step-8).
 9. (Done) Design from vertices, see [below](#designing-from-vertices-step-9).
 10. (Done) Facilities and facility parts that reference alignments, see [below](#facilities-that-reference-alignments-step-10).
-11. Offset alignments (`IfcOffsetCurveByDistances`).
+11. (Done) Offset alignments (`IfcOffsetCurveByDistances`), see [below](#offset-alignments-step-11).
 12. Width and superelevation events, and road edges from widths.
 13. Fitting a horizontal layout to a freeform Rhino curve.
 
@@ -268,6 +268,20 @@ IFC 4.3 aggregates every alignment to the project or to a parent alignment and d
 - **Components:** a last input Alignments on the six facility components, Railway Part and the other part components, Modify Facility and Modify Facility Part, and a last output on Deconstruct Facility and Deconstruct Facility Part. They are shown with the advanced parameters, unlike the Alignments of Project. Sample 18 references the track from the railway.
 
 Checked by AlignmentReferenceTests (write, read, refusal, IFC4, in-place edit and deletion, copies) and the sample 18 test.
+
+## Offset alignments (step 11)
+
+IFC 4.3 lists `IfcOffsetCurveByDistances` among the shape representations of `IfcAlignment`, "as a 2D or 3D curve defined relative to an IfcGradientCurve or another IfcOffsetCurveByDistances". Its `OffsetValues` are `IfcPointByDistanceExpression`s along the basis curve; with one, the offset is constant, and beyond the first and last the offsets "implicitly continue with the same value". The specification does not say how offsets vary between the points, nor how far along an offset curve its own distances are, and the entity belongs to no implementation level.
+
+- **Core:** `Alignment.Offsets` (`AlignmentOffsets`, points of distance, lateral and vertical offset in metres) for an offset alignment, null for others. An offset alignment has no layouts. `new Alignment(name, offsets)` waits for a parent like a child alignment; `AddChild` gives it the line of the parent without cant, moved by the offsets, which change linearly between the points. Distances along it, and the axes of its frames, are those of the parent. Offsets that reach the centre of a curve on their side, where the line would turn back, are refused. When the parent gets other layouts, new offset alignments follow its new line. Offsets of offsets are not supported.
+- **Line:** `AlignmentCurve.Offset`; `Segments` gives lines and arcs where the offsets are constant in plan, else quintic splines from the exact first derivatives (the second uses a numerical derivative of the curvature), split at the offset points.
+- **Read:** an alignment whose Axis is an offset curve has offsets and no layouts. Distances along the offset curve are taken as distances along its basis. Offsets given at parameter values are not supported.
+- **Write:** a child of the parent (`IfcRelAggregates`) in its coordinate system, without layouts, with an Axis representation (`Curve3D`, or `Curve2D` on a parent without heights) of an offset curve on the parent's `IfcGradientCurve` or horizontal `IfcCompositeCurve`, never on the curve with cant. Every point has its lateral offset. Vertical offsets on a parent without heights, an offset alignment of the project and one whose offsets do not fit the parent in the file are left out with a warning.
+- **Placements:** objects and referents along an offset alignment are written along the parent's curve, with the offsets added to theirs, and related to the offset alignment with `IfcRelPositions`. Other software then places them right; they read back as placed along the parent.
+- **In place:** an Offset Alignment with the GlobalId of one of the file, connected to its parent, gives it new offsets: the points of its curve are written anew. Objects placed along the offset curve itself move with it; those written along the parent keep their position, with a warning. A parent whose layouts change keeps its curve entities, so the offset curve follows it; when heights are added or removed, the basis is redirected. Deleting a parent deletes its offset alignments. Layouts given to an offset alignment, and offsets given to another alignment, are refused.
+- **Components:** Offset Alignment (Distances, Lateral, Vertical; one value for all, or one per distance), and three last outputs on Deconstruct Alignment: Offset Distances, Lateral Offsets and Vertical Offsets. Sample 18 has a cable trough along the track.
+
+Checked by OffsetAlignmentTests (interpolation, line against the parent, segments within the tolerance, lines and arcs kept, refused offsets, writing and reading, 2D parents, placements along the parent, schema validity, in-place edits of the offsets and of the parent, deletion, Move Model), the sample 18 test and `--check-alignments`.
 
 ## Tests
 

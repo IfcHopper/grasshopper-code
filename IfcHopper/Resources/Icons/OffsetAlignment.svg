@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Offset Alignment: the line of the parent in grey, the offset line coloured by segment type, and the offset between them. -->
+  <path d="M6.5,20.5 H10.5 C13.5,20.5 15,19.5 16.5,17.5 C18.5,14.5 20.5,12 20.5,8.5" fill="none" stroke="#8A8A8A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 1.5"/>
+  <path d="M9.5,20.5 V15.5" fill="none" stroke="#454545" stroke-width="1"/>
+  <path d="M3.5,15.5 H8.5" fill="none" stroke="#072D57" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5,15.5 C11.5,15.5 13,14.5 14.5,12.5" fill="none" stroke="#4D1C44" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5,12.5 C16.5,9.5 17.5,7 17.5,3.5" fill="none" stroke="#6E0A12" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M3.5,15.5 H8.5" fill="none" stroke="#3D7FD0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5,15.5 C11.5,15.5 13,14.5 14.5,12.5" fill="none" stroke="#C468B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5,12.5 C16.5,9.5 17.5,7 17.5,3.5" fill="none" stroke="#F2626B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="9.5" cy="20.5" r="1.5" fill="#ffffff" stroke="#191919" stroke-width="1"/>
+</svg>
