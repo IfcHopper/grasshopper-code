@@ -158,8 +158,8 @@ namespace IfcHopper.Core.Backends.Xbim
             var cant = point.BasisCurve is IfcSegmentedReferenceCurve;
             // Objects on the horizontal curve of an alignment with heights: the height becomes part of the vertical offset.
             if (!cant && point.BasisCurve != owner.Upright) vertical += _curves.Curve(point.BasisCurve).At(distance).Point[2] - _curves.Curve(owner.Upright).At(distance).Point[2];
-            var axes = axis.Axis == null && axis.RefDirection == null ? null : new Placement(new double[3],
-                axis.RefDirection != null ? Direction(axis.RefDirection) : new[] { 1.0, 0, 0 }, axis.Axis != null ? Direction(axis.Axis) : new[] { 0, 0, 1.0 });
+            // The model keeps the axes relative to the curve frame, so they follow the curve when the alignment changes.
+            var axes = _curves.RelativeAxes(placement);
             return new LinearPlacement(owner.Alignment.GlobalId, () => load(owner.Alignment), distance * _toMetres, lateral * _toMetres, vertical * _toMetres, axes, cant);
         }
 

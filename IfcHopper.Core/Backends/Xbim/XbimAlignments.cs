@@ -9,6 +9,7 @@ using Xbim.Ifc4.Interfaces;
 using Xbim.Ifc4x3.GeometricConstraintResource;
 using Xbim.Ifc4x3.GeometryResource;
 using static IfcHopper.Core.Backends.Xbim.XbimGeometryReader;
+using static IfcHopper.Core.Geometry.Vector3;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -35,7 +36,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 switch (placement)
                 {
                     case IfcLinearPlacement linear when linear.RelativePlacement != null:
-                        return _placements[placement] = Resolve(linear.PlacementRelTo).Compose(Frame(linear.RelativePlacement));
+                        return _placements[placement] = Resolve(linear.PlacementRelTo).Compose(Frame(linear));
                     case IIfcLocalPlacement local when local.RelativePlacement is IIfcAxis2Placement axis:
                         return _placements[placement] = Resolve(local.PlacementRelTo).Compose(Axis(axis));
                     case IfcLinearPlacement _:
@@ -51,20 +52,68 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Frame of an IfcAxis2PlacementLinear: origin on the curve plus offsets; X along the horizontal tangent, Y to the left, Z up,
-        /// the last two tilted by cant, unless Axis and RefDirection (given in that frame) say otherwise.
+        /// Frame of a linear placement relative to its PlacementRelTo: origin on the curve plus offsets, with the axes of
+        /// <see cref="RelativeAxes"/> applied to the curve frame (<see cref="CurveFrame"/>).
         /// </summary>
-        public Affine Frame(IfcAxis2PlacementLinear placement)
+        public Affine Frame(IfcLinearPlacement placement) => Frame(placement.RelativePlacement, RelativeAxes(placement));
+
+        /// <summary>Frame of an IfcAxis2PlacementLinear with the given axes relative to the curve frame; null keeps the curve frame.</summary>
+        public Affine Frame(IfcAxis2PlacementLinear placement, Placement relativeAxes)
         {
             var (curve, distance, lateral, vertical) = Expression(placement);
             var frame = CurveFrame(curve, distance, lateral, vertical);
-            if (placement.Axis == null && placement.RefDirection == null) return frame;
-
-            var z = placement.Axis != null ? frame.ApplyVector(Direction(placement.Axis)) : frame.Z;
-            var x = placement.RefDirection != null ? frame.ApplyVector(Direction(placement.RefDirection)) : frame.X;
-            var axes = new Placement(frame.Origin, x, z);
+            if (relativeAxes == null) return frame;
+            var axes = new Placement(frame.Origin, frame.ApplyVector(relativeAxes.XAxis), frame.ApplyVector(relativeAxes.ZAxis));
             return new Affine(axes.Origin, axes.XAxis, axes.YAxis, axes.ZAxis);
         }
+
+        /// <summary>
+        /// Axes of a linear placement relative to the curve frame at its point (X along the horizontal tangent, Y to the left, Z up, tilted by
+        /// cant), with a zero origin; null when it has no Axis and RefDirection or they give the curve frame itself.
+        /// </summary>
+        /// <remarks>
+        /// IFC 4.3 says Axis and RefDirection are "relative to the curve ... maintaining the relationship to the tangent", but also that Axis is
+        /// "the exact direction of the local Z axis". IfcOpenShell 0.8 reads them as directions in the coordinate system of PlacementRelTo, and
+        /// so does IfcHopper since 1.1 when writing (see docs/ALIGNMENT.md). Files of other software, and of the 1.1 previews, may give them in
+        /// the curve frame: CartesianPosition, the same placement in the coordinate system of PlacementRelTo, tells which reading the file
+        /// means. Without it, they are read as directions in the coordinate system of PlacementRelTo.
+        /// </remarks>
+        public Placement RelativeAxes(IfcLinearPlacement placement)
+        {
+            var axis = placement.RelativePlacement;
+            if (axis == null || axis.Axis == null && axis.RefDirection == null) return null;
+            var (curve, distance, lateral, vertical) = Expression(axis);
+            var frame = CurveFrame(curve, distance, lateral, vertical);
+            double[] Into(double[] v) => new[] { Dot(v, frame.X), Dot(v, frame.Y), Dot(v, frame.Z) };
+
+            // Given in the coordinate system of PlacementRelTo: missing directions are those of the curve frame.
+            var plain = new Placement(new double[3],
+                Into(axis.RefDirection != null ? Normalize(Direction(axis.RefDirection)) : frame.X),
+                Into(axis.Axis != null ? Normalize(Direction(axis.Axis)) : frame.Z));
+            var result = plain;
+            if (placement.CartesianPosition != null)
+            {
+                var curveFrame = new Placement(new double[3],
+                    axis.RefDirection != null ? Normalize(Direction(axis.RefDirection)) : new[] { 1.0, 0, 0 },
+                    axis.Axis != null ? Normalize(Direction(axis.Axis)) : new[] { 0, 0, 1.0 });
+                var cached = Axis(placement.CartesianPosition);
+                double Misfit(Placement relative) =>
+                    Distance(frame.ApplyVector(relative.XAxis), cached.X) + Distance(frame.ApplyVector(relative.ZAxis), cached.Z);
+                if (Misfit(curveFrame) < Misfit(plain)) result = curveFrame;
+            }
+            return IsIdentity(result) ? null : result;
+        }
+
+        /// <summary>Directions in the coordinate system of PlacementRelTo for axes relative to the curve frame of a placement; null keeps the curve frame.</summary>
+        public Placement PlainAxes(IfcAxis2PlacementLinear placement, Placement relativeAxes)
+        {
+            var frame = Frame(placement, relativeAxes);
+            return new Placement(new double[3], frame.X, frame.Z);
+        }
+
+        // IfcHopper writes the default axes too, and the curve read back can differ from the one written in the last digits: 1e-7 (0.02") keeps
+        // them recognised as the default, so the objects keep following the curve when it is edited.
+        private static bool IsIdentity(Placement axes) => Same(axes.XAxis, new[] { 1.0, 0, 0 }, 1e-7) && Same(axes.ZAxis, new[] { 0, 0, 1.0 }, 1e-7);
 
         /// <summary>
         /// Curve-aligned frame at <paramref name="distance"/>, moved by lateral (to the left) and vertical offsets. IFC measures these horizontally

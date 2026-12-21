@@ -88,28 +88,49 @@ namespace IfcHopper.Core.Backends.Xbim
                     if (vertical != 0) p.OffsetVertical = vertical * _fromMetres;
                     p.BasisCurve = basis;
                 });
-                if (axes == null) return;
-                a.Axis = (IfcDirection)NewDirection(axes.ZAxis);
-                a.RefDirection = (IfcDirection)NewDirection(axes.XAxis);
             });
+            // Axis and RefDirection are always written, as directions in the coordinate system of PlacementRelTo (as IfcOpenShell reads them; see
+            // XbimAlignments.RelativeAxes): without them, readers differ on whether objects tilt with the gradient of the curve.
+            var frame = _curves.Frame(axis, axes);
+            axis.Axis = (IfcDirection)NewDirection(frame.Z);
+            axis.RefDirection = (IfcDirection)NewDirection(frame.X);
             return _ifc.Instances.New<IfcLinearPlacement>(p =>
             {
                 p.PlacementRelTo = alignment.ObjectPlacement;
                 p.RelativePlacement = axis;
                 // Like RelativePlacement, in the coordinate system of PlacementRelTo.
-                p.CartesianPosition = (IfcAxis2Placement3D)NewAxis(InMetres(_curves.Frame(axis)));
+                p.CartesianPosition = (IfcAxis2Placement3D)NewAxis(InMetres(frame));
             });
+        }
+
+        /// <summary>
+        /// Gives a linear placement new Axis and RefDirection for axes relative to the curve frame (null: the curve frame). The caller deletes the
+        /// old directions if nothing else uses them.
+        /// </summary>
+        internal void SetAxes(IfcLinearPlacement placement, Placement relativeAxes)
+        {
+            var axis = placement.RelativePlacement;
+            var frame = _curves.Frame(axis, relativeAxes);
+            axis.Axis = (IfcDirection)NewDirection(frame.Z);
+            axis.RefDirection = (IfcDirection)NewDirection(frame.X);
         }
 
         /// <summary>World placement that a linear placement has now, in metres.</summary>
         internal Placement WorldOf(IfcLinearPlacement placement) =>
-            InMetres(new XbimAlignments().Resolve(placement.PlacementRelTo)).Compose(InMetres(_curves.Frame(placement.RelativePlacement)));
+            InMetres(new XbimAlignments().Resolve(placement.PlacementRelTo)).Compose(InMetres(_curves.Frame(placement)));
 
         /// <summary>World placement of a placement of the file, in metres.</summary>
         internal Placement WorldOf(IIfcObjectPlacement placement) => InMetres(new XbimAlignments().Resolve(placement));
 
         /// <summary>Position of a linear placement relative to its PlacementRelTo, in metres.</summary>
-        internal Placement PositionOnCurve(IfcLinearPlacement placement) => InMetres(_curves.Frame(placement.RelativePlacement));
+        internal Placement PositionOnCurve(IfcLinearPlacement placement) => InMetres(_curves.Frame(placement));
+
+        /// <summary>Position of a linear placement relative to its PlacementRelTo, in metres, with the given axes relative to the curve frame.</summary>
+        internal Placement PositionOnCurve(IfcLinearPlacement placement, Placement relativeAxes) =>
+            InMetres(_curves.Frame(placement.RelativePlacement, relativeAxes));
+
+        /// <summary>Axes of a linear placement relative to the curve frame at its point; null for the curve frame. See <see cref="XbimAlignments.RelativeAxes"/>.</summary>
+        internal Placement RelativeAxes(IfcLinearPlacement placement) => _curves.RelativeAxes(placement);
 
         /// <summary>Distance in metres by which a linear placement lies beyond the ends of its curve; 0 when it does not.</summary>
         internal double BeyondEnds(IfcLinearPlacement placement)

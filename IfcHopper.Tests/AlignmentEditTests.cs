@@ -149,19 +149,31 @@ namespace IfcHopper.Tests
             Assert.True(results.Count == 0, string.Join(Environment.NewLine, results.Select(r => r.Report()).Take(20)));
         }
 
-        /// <summary>The Cartesian fallback of every linear placement is that of the curve.</summary>
+        /// <summary>
+        /// The Cartesian fallback of every linear placement is that of the curve, and its Axis and RefDirection, when given, are the same directions
+        /// in the coordinate system of PlacementRelTo (as IfcOpenShell reads them).
+        /// </summary>
         internal static void AssertCartesianPositions(MemoryModel ifc)
         {
             var curves = new Core.Backends.Xbim.XbimAlignments();
             var scale = ifc.ModelFactors.OneMetre;
             foreach (var placement in ifc.Instances.OfType<IfcLinearPlacement>())
             {
-                var expected = curves.Frame(placement.RelativePlacement);
+                var expected = curves.Frame(placement);
                 var actual = placement.CartesianPosition;
                 AssertClose(expected.Origin, ((IfcCartesianPoint)actual.Location).Coordinates.Select(c => (double)c).ToArray(), 1e-5 * scale);
                 AssertClose(expected.X, actual.RefDirection?.DirectionRatios.Select(c => (double)c).ToArray() ?? new[] { 1.0, 0, 0 }, 1e-7);
                 AssertClose(expected.Z, actual.Axis?.DirectionRatios.Select(c => (double)c).ToArray() ?? new[] { 0, 0, 1.0 }, 1e-7);
+                var linear = placement.RelativePlacement;
+                if (linear.RefDirection != null) AssertClose(expected.X, Normal(linear.RefDirection.DirectionRatios.Select(c => (double)c).ToArray()), 1e-7);
+                if (linear.Axis != null) AssertClose(expected.Z, Normal(linear.Axis.DirectionRatios.Select(c => (double)c).ToArray()), 1e-7);
             }
+        }
+
+        private static double[] Normal(double[] v)
+        {
+            var length = Math.Sqrt(v.Sum(c => c * c));
+            return v.Select(c => c / length).ToArray();
         }
 
         internal static Dictionary<string, int> Counts(MemoryModel ifc) =>
@@ -596,6 +608,17 @@ namespace IfcHopper.Tests
                         foreach (var (x, y) in new[] { (0.0, 0.0), (300, 0) }) p.Points.Add(ifc.Instances.New<IfcCartesianPoint>(c => c.SetXY(x, y)));
                     });
                     foreach (var point in ifc.Instances.OfType<IfcPointByDistanceExpression>().ToList()) point.BasisCurve = polyline;
+                    // Like a file of other software along the new line: no Cartesian positions, upright objects without directions, and the plate
+                    // turned to the left of the line (+X), given as a direction of the alignment.
+                    foreach (var linear in ifc.Instances.OfType<IfcLinearPlacement>().ToList())
+                    {
+                        linear.CartesianPosition = null;
+                        linear.RelativePlacement.Axis = null;
+                        linear.RelativePlacement.RefDirection = null;
+                    }
+                    var plate = (IfcLinearPlacement)ifc.Instances.OfType<IfcProduct>().Single(p => p.Name == "Plate").ObjectPlacement;
+                    plate.RelativePlacement.Axis = ifc.Instances.New<IfcDirection>(d => d.SetXYZ(0, 0, 1));
+                    plate.RelativePlacement.RefDirection = ifc.Instances.New<IfcDirection>(d => d.SetXYZ(0, 1, 0));
                     var axis = alignment.Representation.Representations.Single();
                     axis.Items.Clear();
                     axis.Items.Add(polyline);

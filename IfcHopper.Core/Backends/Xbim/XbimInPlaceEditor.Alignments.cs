@@ -356,32 +356,57 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        /// <summary>Positions of the readable linear placements relative to what they are placed relative to, by label.</summary>
-        private Dictionary<int, Placement> LinearPositions()
+        /// <summary>
+        /// Positions of the readable linear placements relative to what they are placed relative to, and their axes relative to the curve frame
+        /// (null: the curve frame), by label.
+        /// </summary>
+        private Dictionary<int, (Placement Position, Placement Axes)> LinearPositions()
         {
-            var result = new Dictionary<int, Placement>();
+            var result = new Dictionary<int, (Placement, Placement)>();
             foreach (var placement in _ifc.Instances.OfType<IfcLinearPlacement>())
-                if (Position(placement) is Placement position) result[placement.EntityLabel] = position;
+            {
+                try
+                {
+                    if (placement.RelativePlacement == null) continue;
+                    var axes = Builder.RelativeAxes(placement);
+                    result[placement.EntityLabel] = (Builder.PositionOnCurve(placement, axes), axes);
+                }
+                catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException) { }
+            }
             return result;
         }
 
-        /// <summary>Null when the position cannot be evaluated.</summary>
+        /// <summary>Position with the axes of the file; null when it cannot be evaluated.</summary>
         private Placement Position(IfcLinearPlacement placement)
         {
             try { return placement.RelativePlacement == null ? null : Builder.PositionOnCurve(placement); }
             catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException) { return null; }
         }
 
-        /// <summary>Updates the Cartesian positions of the objects along the edited curves, and tells how many objects moved.</summary>
-        private void UpdatePositions(Alignment alignment, Dictionary<int, Placement> before, HashSet<int> edited)
+        /// <summary>Position with the given axes relative to the curve frame; null when it cannot be evaluated.</summary>
+        private Placement Position(IfcLinearPlacement placement, Placement axes)
+        {
+            try { return placement.RelativePlacement == null ? null : Builder.PositionOnCurve(placement, axes); }
+            catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException) { return null; }
+        }
+
+        /// <summary>
+        /// Updates the Cartesian positions of the objects along the edited curves, and their Axis and RefDirection: these are directions in the
+        /// coordinate system of the alignment (see <see cref="XbimAlignments.RelativeAxes"/>), so they turn with the curve. Tells how many objects moved.
+        /// </summary>
+        private void UpdatePositions(Alignment alignment, Dictionary<int, (Placement Position, Placement Axes)> before, HashSet<int> edited)
         {
             var moved = new HashSet<int>();
             var beyond = new HashSet<int>();
             var unknown = 0;
             foreach (var placement in _ifc.Instances.OfType<IfcLinearPlacement>().ToList())
             {
-                before.TryGetValue(placement.EntityLabel, out var old);
-                var position = Position(placement);
+                var known = before.TryGetValue(placement.EntityLabel, out var was);
+                var old = known ? was.Position : null;
+                Placement axes = null;
+                try { axes = known ? was.Axes : placement.RelativePlacement == null ? null : Builder.RelativeAxes(placement); }
+                catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException) { }
+                var position = Position(placement, axes);
                 if (position == null)
                 {
                     if (placement.CartesianPosition == null || !(BasisOf(placement) is IfcCurve basis) || !DependsOn(basis, edited)) continue;
@@ -394,6 +419,14 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (old != null && SamePlacement(old, position) || old == null && !(BasisOf(placement) is IfcCurve curve && DependsOn(curve, edited))) continue;
                 moved.Add(placement.EntityLabel);
                 if (Builder.BeyondEnds(placement) > LengthTolerance) beyond.Add(placement.EntityLabel);
+                // Placements without them (from other software) keep the curve frame by default; leave them so.
+                var relative = placement.RelativePlacement;
+                if (relative.Axis != null || relative.RefDirection != null)
+                {
+                    Release(relative.Axis);
+                    Release(relative.RefDirection);
+                    Builder.SetAxes(placement, axes);
+                }
                 if (placement.CartesianPosition == null) continue;
                 Release(placement.CartesianPosition);
                 placement.CartesianPosition = (IfcAxis2Placement3D)Builder.NewAxis(position);
