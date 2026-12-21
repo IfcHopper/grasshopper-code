@@ -91,15 +91,31 @@ namespace IfcHopper.Core.Geometry
                 if (_offset == null)
                     return new Jet(new[] { point[0], point[1], z + cz }, new[] { cos, sin, slope + cslope }, new[] { -curvature * sin, curvature * cos, second + csecond });
 
-                // Q = P + l·N + v·up, with the tangent T and the normal N = (-sin, cos) to the left: Q' = (1 - κl)·T + l'·N + (z' + v')·up and,
-                // as l and v are linear here, Q'' = -(κ'l + 2κl')·T + κ(1 - κl)·N + z''·up.
+                // Q = P + l·N + u·T + w·up, with the tangent T and the normal N = (-sin, cos) to the left in plan. A vertical offset v straight up
+                // has u = 0 and w = v; one perpendicular to the line, rising at θ = atan z', has u = -v·sin θ and w = v·cos θ. As T' = κN and
+                // N' = -κT: Q' = (1 - κl + u')·T + (l' + κu)·N + (z' + w')·up and, as l and v are linear here,
+                // Q'' = (u'' - κ'l - 2κl' - κ²u)·T + (κ(1 - κl + u') + κ'u + κu')·N + (z'' + w'')·up.
                 var (l, v, dl, dv) = _offset.At(s);
                 const double step = 1e-3;
                 var change = (plan.CurvatureAt(s - start + step) - plan.CurvatureAt(s - start - step)) / (2 * step);
-                double along = 1 - curvature * l, tangential = -(change * l + 2 * curvature * dl), normal = curvature * along;
-                return new Jet(new[] { point[0] - l * sin, point[1] + l * cos, z + cz + v },
-                    new[] { along * cos - dl * sin, along * sin + dl * cos, slope + cslope + dv },
-                    new[] { tangential * cos - normal * sin, tangential * sin + normal * cos, second + csecond });
+                double u = 0, du = 0, ddu = 0, w = v, dw = dv, ddw = 0;
+                if (!_offset.StraightUp)
+                {
+                    // θ' = z'' / (1 + z'²). θ'' depends on z''', which is 0 on lines and parabolas and tiny on arcs: it is left out, which only
+                    // makes the spline need more knots where it matters.
+                    double norm = Math.Sqrt(1 + slope * slope), c = 1 / norm, sn = slope / norm, turn = second / (1 + slope * slope);
+                    u = -v * sn;
+                    du = -dv * sn - v * c * turn;
+                    ddu = -2 * dv * c * turn + v * sn * turn * turn;
+                    w = v * c;
+                    dw = dv * c - v * sn * turn;
+                    ddw = -2 * dv * sn * turn - v * c * turn * turn;
+                }
+                double along = 1 - curvature * l + du, side = dl + curvature * u;
+                double tangential = ddu - change * l - 2 * curvature * dl - curvature * curvature * u, normal = curvature * along + change * u + curvature * du;
+                return new Jet(new[] { point[0] - l * sin + u * cos, point[1] + l * cos + u * sin, z + cz + w },
+                    new[] { along * cos - side * sin, along * sin + side * cos, slope + cslope + dw },
+                    new[] { tangential * cos - normal * sin, tangential * sin + normal * cos, second + csecond + ddw });
             }
 
             var first = At(from);

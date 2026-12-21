@@ -31,6 +31,7 @@ namespace IfcHopper.Core.Model
     /// <remarks>
     /// Between two points the offsets change linearly with the distance along. IFC 4.3 does not say how they vary; it only says that they keep
     /// their first and last values before and after the points, and that a single point gives a constant offset, which this follows.
+    /// The vertical offsets are all measured in <see cref="Direction"/>.
     /// </remarks>
     public sealed class AlignmentOffsets
     {
@@ -40,8 +41,13 @@ namespace IfcHopper.Core.Model
         /// <summary>The points in the order of their distance; at least one.</summary>
         public IReadOnlyList<OffsetPoint> Points { get; }
 
+        /// <summary>The direction of the vertical offsets: perpendicular to the line of the parent, or straight up.</summary>
+        public VerticalOffsetDirection Direction { get; }
+
+        /// <param name="points">The offsets, in any order.</param>
+        /// <param name="direction">See <see cref="Direction"/>.</param>
         /// <exception cref="ArgumentException">There are no points, a value is not finite, or two points have the same distance.</exception>
-        public AlignmentOffsets(IEnumerable<OffsetPoint> points)
+        public AlignmentOffsets(IEnumerable<OffsetPoint> points, VerticalOffsetDirection direction = VerticalOffsetDirection.Perpendicular)
         {
             var list = (points ?? throw new ArgumentNullException(nameof(points))).ToList();
             if (list.Count == 0) throw new ArgumentException("An offset alignment needs at least one offset.");
@@ -51,10 +57,15 @@ namespace IfcHopper.Core.Model
                 if (list[i].Distance - list[i - 1].Distance <= Tolerance)
                     throw new ArgumentException(FormattableString.Invariant($"Two offsets are at the same distance, {list[i].Distance:0.###} m: give one offset per distance."));
             Points = list;
+            Direction = direction;
         }
 
+        /// <summary>True when an offset is vertical: only then does <see cref="Direction"/> matter.</summary>
+        public bool HasVertical => Points.Any(p => p.Vertical != 0);
+
         /// <summary>The same offsets all along the parent.</summary>
-        public static AlignmentOffsets Constant(double lateral, double vertical = 0) => new AlignmentOffsets(new[] { new OffsetPoint(0, lateral, vertical) });
+        public static AlignmentOffsets Constant(double lateral, double vertical = 0, VerticalOffsetDirection direction = VerticalOffsetDirection.Perpendicular) =>
+            new AlignmentOffsets(new[] { new OffsetPoint(0, lateral, vertical) }, direction);
 
         /// <summary>Offsets at a distance along the parent: linear between the points, constant before the first and after the last.</summary>
         public (double Lateral, double Vertical) At(double distance)
@@ -69,10 +80,11 @@ namespace IfcHopper.Core.Model
             return (a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical));
         }
 
-        /// <summary>True when both give the same offsets everywhere, within <see cref="Tolerance"/>.</summary>
+        /// <summary>True when both give the same offsets everywhere, within <see cref="Tolerance"/>, in the same direction where there are vertical ones.</summary>
         public static bool Same(AlignmentOffsets a, AlignmentOffsets b)
         {
             if (a == null || b == null) return a == b;
+            if (a.Direction != b.Direction && (a.HasVertical || b.HasVertical)) return false;
             // Points where the offsets do not change their slope can be left out, so compare at the points of both.
             return a.Points.Concat(b.Points).Select(p => p.Distance).All(d =>
             {

@@ -282,6 +282,8 @@ namespace SampleBuilder
             c.Wire(pathName, footpath, "Name");
             c.Wire(pathLateral, footpath, "Lateral");
             c.Wire(pathVertical, footpath, "Vertical");
+            // A footpath 15 cm above the road: straight up, whatever the gradient.
+            Canvas.Set(footpath, "Perpendicular", false);
             var sides = new IGH_DocumentObject[] { widthNames, widthAt, widthValues, widths, slopeNames, slopeAt, slopeSides, slopeValues, slopes, events, edges,
                 pathName, pathLateral, pathVertical, footpath };
 

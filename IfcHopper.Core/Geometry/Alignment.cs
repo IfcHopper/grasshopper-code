@@ -389,8 +389,9 @@ namespace IfcHopper.Core.Geometry
         public bool IsOffset => _offset != null;
 
         /// <summary>
-        /// The offset curve along this line without cant (IfcOffsetCurveByDistances): moved by the offsets horizontally and vertically, as for linear
-        /// placements. Its frames keep the axes of this line, and its distances along are those of this line.
+        /// The offset curve along this line without cant (IfcOffsetCurveByDistances): moved by the lateral offsets horizontally, and by the vertical
+        /// ones perpendicular to this line or straight up (<see cref="OffsetProfile.StraightUp"/>), as for linear placements. Its frames keep the
+        /// axes of this line, and its distances along are those of this line.
         /// </summary>
         /// <remarks>
         /// The offsets are taken from the line without cant, as IFC asks for an offset curve on an alignment (relative to its IfcGradientCurve).
@@ -444,11 +445,33 @@ namespace IfcHopper.Core.Geometry
             if (_offset != null)
             {
                 var (lateral, vertical, _, _) = _offset.At(s);
-                point[0] -= lateral * Math.Sin(h.Angle);
-                point[1] += lateral * Math.Cos(h.Angle);
-                point[2] += vertical;
+                Displace(point, h.Angle, _offset.StraightUp || vertical == 0 ? 0 : Gradient(s), lateral, vertical);
             }
             return (point, h.Angle, tilt);
+        }
+
+        /// <summary>
+        /// Rise per unit of horizontal distance at <paramref name="s"/>: of the vertical curve and of the height of the cant. On an offset curve,
+        /// that of its basis. Beyond the ends, that of the end tangents.
+        /// </summary>
+        public double Gradient(double s)
+        {
+            var slope = _vertical?.HeightsNear(s, out _)(s).Slope ?? 0;
+            if (_cant != null) slope += _cant.HeightsNear(s, out _)(s).Slope;
+            return slope;
+        }
+
+        /// <summary>
+        /// Moves a point of the line, with horizontal tangent <paramref name="angle"/> and <paramref name="gradient"/> there, by a lateral offset
+        /// horizontally to the left and a vertical offset perpendicular to the line in its vertical plane: tilted back by the gradient, not by the
+        /// cant, as IFC 4.3 measures OffsetVertical. A gradient of 0 gives an offset straight up.
+        /// </summary>
+        public static void Displace(double[] point, double angle, double gradient, double lateral, double vertical)
+        {
+            double cos = Math.Cos(angle), sin = Math.Sin(angle), norm = Math.Sqrt(1 + gradient * gradient), back = vertical * gradient / norm;
+            point[0] += -lateral * sin - back * cos;
+            point[1] += lateral * cos - back * sin;
+            point[2] += vertical / norm;
         }
 
         /// <summary>Unit axes for a tangent angle and tilt: X along the horizontal tangent, Y to the left, Z up, the last two tilted around X.</summary>

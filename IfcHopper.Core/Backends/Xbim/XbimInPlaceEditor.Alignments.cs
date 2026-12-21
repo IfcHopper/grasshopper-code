@@ -131,6 +131,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             CheckLayouts(alignment, horizontalChanged, verticalChanged, cantChanged);
             var before = LinearPositions();
+            var straightUp = Builder.StraightUpOffsets();
             var edited = new HashSet<int>();
 
             if (horizontalChanged)
@@ -201,6 +202,8 @@ namespace IfcHopper.Core.Backends.Xbim
             ApplyRepresentation(entity, result, plan);
             _alignmentsEdited = _layoutsEdited = true;
             Builder.CurvesChanged();
+            // Offsets straight up stay so where the gradient changed.
+            if (Builder.RestateStraightUp(straightUp)) Builder.CurvesChanged();
             if (AlignmentEvaluation.OfLayouts(alignment.Horizontal, alignment.Vertical, alignment.Cant, Placement.World).Path != null) Builder.CheckCurve(entity, alignment, result);
             UpdatePositions(alignment, before, edited);
         }
@@ -219,7 +222,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var before = LinearPositions();
             foreach (var point in curve.OffsetValues.ToList()) Release(point);
             curve.OffsetValues.Clear();
-            curve.OffsetValues.AddRange(alignment.Offsets.Points.Select(p => Builder.NewDistanceExpression(curve.BasisCurve, p)));
+            curve.OffsetValues.AddRange(alignment.Offsets.Points.Select(p => Builder.NewDistanceExpression(curve.BasisCurve, p, alignment.Offsets.Direction)));
             try { new XbimAlignments().Curve(curve); }
             catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
             {

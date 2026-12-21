@@ -192,7 +192,7 @@ namespace SampleBuilder
 
                 var source = Position(path, out var found, out var model, out _);
                 var place = Place("Linear Placement");
-                foreach (var name in new[] { "Alignment", "Lateral", "Vertical", "Axes", "Follow Cant" }) canvas.Wire(source, place, name, name);
+                foreach (var name in new[] { "Alignment", "Lateral", "Vertical", "Axes", "Follow Cant", "Perpendicular" }) canvas.Wire(source, place, name, name);
                 Canvas.Set(place, "Distance", 453.1 * scale);
                 var modify = Place("Modify Object");
                 canvas.Wire(found, modify, "Object", "Elements");

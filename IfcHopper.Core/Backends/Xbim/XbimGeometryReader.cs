@@ -399,7 +399,8 @@ namespace IfcHopper.Core.Backends.Xbim
         private LocalMesh SectionedSolid(global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid)
         {
             var curve = _alignments.Curve(solid.Directrix);
-            var positions = solid.CrossSectionPositions.Select(_alignments.Expression).ToList();
+            // A longitudinal offset moves a cross section along the directrix; vertical offsets are perpendicular to it, as IFC 4.3 measures them.
+            var positions = solid.CrossSectionPositions.Select(_alignments.Expression).Select(e => (Distance: e.Distance + e.Longitudinal, e.Lateral, e.Vertical)).ToList();
             var sections = solid.CrossSections.Select(p => Profile(p).ToList()).ToList();
             if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
             if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");

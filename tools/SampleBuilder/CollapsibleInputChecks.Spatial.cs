@@ -37,7 +37,7 @@ namespace SampleBuilder
                 ("7ee84710-9572-42c0-a937-8d4982e9fda0", "Name|Description|Distance|Side|Width|Transition|Station|Property Sets|Classifications|GlobalId", "Referent", -1),
                 ("371a6fc9-9bb8-453e-84b1-710887343697", "Name|Description|Distance|Side|Superelevation|Station|Property Sets|Classifications|GlobalId", "Referent", -1),
                 ("e9b13ad0-c8d3-43a8-ab23-b94d49428b8e", "Referents|Left Name|Right Name|Type", "Left|Right", 3),
-                ("be08d73b-ccd1-40bc-a0f4-c70d9bb23311", "Name|Description|Type|Distances|Lateral|Vertical|Property Sets|Classifications|GlobalId|Referents", "Alignment", -1),
+                ("be08d73b-ccd1-40bc-a0f4-c70d9bb23311", "Name|Description|Type|Distances|Lateral|Vertical|Property Sets|Classifications|GlobalId|Referents|Perpendicular", "Alignment", -1),
                 ("a2f7d5c8-1e93-4b6a-8d4f-07b3e9c1a586", "Project", "Name|Description|GlobalId|Sites|Facilities|Contexts|Units|Georeference|Property Sets|Classifications|Alignments", 1),
                 ("3c9e1f6b-a4d8-4275-9b3e-e6a0c2d7f491", "Site", "Name|Description|GlobalId|Sites|Facilities|Spaces|Elements|Property Sets|Classifications|Placement|Linear Placement", 1),
                 ("f6b0a3d9-7c25-4e18-a9d1-5e2c8b4f7036", "Facility", "Name|Description|GlobalId|Class|Type|Storeys|Parts|Spaces|Elements|Property Sets|Classifications|Placement|Linear Placement|Alignments", 1),

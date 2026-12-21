@@ -60,8 +60,8 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>Frame of an IfcAxis2PlacementLinear with the given axes relative to the curve frame; null keeps the curve frame.</summary>
         public Affine Frame(IfcAxis2PlacementLinear placement, Placement relativeAxes)
         {
-            var (curve, distance, lateral, vertical) = Expression(placement);
-            var frame = CurveFrame(curve, distance, lateral, vertical);
+            var (curve, distance, lateral, vertical, longitudinal) = Expression(placement);
+            var frame = CurveFrame(curve, distance, lateral, vertical, longitudinal);
             if (relativeAxes == null) return frame;
             var axes = new Placement(frame.Origin, frame.ApplyVector(relativeAxes.XAxis), frame.ApplyVector(relativeAxes.ZAxis));
             return new Affine(axes.Origin, axes.XAxis, axes.YAxis, axes.ZAxis);
@@ -82,8 +82,8 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var axis = placement.RelativePlacement;
             if (axis == null || axis.Axis == null && axis.RefDirection == null) return null;
-            var (curve, distance, lateral, vertical) = Expression(axis);
-            var frame = CurveFrame(curve, distance, lateral, vertical);
+            var (curve, distance, lateral, vertical, longitudinal) = Expression(axis);
+            var frame = CurveFrame(curve, distance, lateral, vertical, longitudinal);
             double[] Into(double[] v) => new[] { Dot(v, frame.X), Dot(v, frame.Y), Dot(v, frame.Z) };
 
             // Given in the coordinate system of PlacementRelTo: missing directions are those of the curve frame.
@@ -116,26 +116,60 @@ namespace IfcHopper.Core.Backends.Xbim
         private static bool IsIdentity(Placement axes) => Same(axes.XAxis, new[] { 1.0, 0, 0 }, 1e-7) && Same(axes.ZAxis, new[] { 0, 0, 1.0 }, 1e-7);
 
         /// <summary>
-        /// Curve-aligned frame at <paramref name="distance"/>, moved by lateral (to the left) and vertical offsets. IFC measures these horizontally
-        /// and vertically, so cant tilts the axes but not the offsets.
+        /// Curve-aligned frame at <paramref name="distance"/>, moved as IfcPointByDistanceExpression says: by the lateral offset horizontally to
+        /// the left, the vertical one perpendicular to the curve in its vertical plane (tilted by the gradient, not by the cant) and the
+        /// longitudinal one along its tangent. Cant tilts the axes but not the offsets. All in the unit of the curve.
         /// </summary>
-        public static Affine CurveFrame(AlignmentCurve curve, double distance, double lateral = 0, double vertical = 0)
+        public static Affine CurveFrame(AlignmentCurve curve, double distance, double lateral = 0, double vertical = 0, double longitudinal = 0)
         {
             var (point, angle, tilt) = curve.At(distance);
             var axes = AlignmentCurve.Axes(angle, tilt);
-            double cos = Math.Cos(angle), sin = Math.Sin(angle);
-            return new Affine(new[] { point[0] - lateral * sin, point[1] + lateral * cos, point[2] + vertical },
-                axes.X, axes.Y, axes.Z);
+            var gradient = vertical != 0 || longitudinal != 0 ? curve.Gradient(distance) : 0;
+            AlignmentCurve.Displace(point, angle, gradient, lateral, vertical);
+            if (longitudinal != 0)
+            {
+                var along = longitudinal / Math.Sqrt(1 + gradient * gradient);
+                point[0] += along * Math.Cos(angle);
+                point[1] += along * Math.Sin(angle);
+                point[2] += along * gradient;
+            }
+            return new Affine(point, axes.X, axes.Y, axes.Z);
         }
 
-        /// <summary>Curve, distance along (with the longitudinal offset) and lateral and vertical offsets of a linear placement.</summary>
-        public (AlignmentCurve Curve, double Distance, double Lateral, double Vertical) Expression(IfcAxis2PlacementLinear placement)
+        /// <summary>Curve, distance along and lateral, vertical and longitudinal offsets of a linear placement, in file units.</summary>
+        public (AlignmentCurve Curve, double Distance, double Lateral, double Vertical, double Longitudinal) Expression(IfcAxis2PlacementLinear placement)
         {
             if (!(placement.Location is IfcPointByDistanceExpression point)) throw Unsupported(placement.Location);
-            var distance = Double(point.DistanceAlong) + (point.OffsetLongitudinal.HasValue ? Double(point.OffsetLongitudinal.Value) : 0);
-            return (Curve(point.BasisCurve), distance,
+            return (Curve(point.BasisCurve), Double(point.DistanceAlong),
                 point.OffsetLateral.HasValue ? Double(point.OffsetLateral.Value) : 0,
-                point.OffsetVertical.HasValue ? Double(point.OffsetVertical.Value) : 0);
+                point.OffsetVertical.HasValue ? Double(point.OffsetVertical.Value) : 0,
+                point.OffsetLongitudinal.HasValue ? Double(point.OffsetLongitudinal.Value) : 0);
+        }
+
+        /// <summary>
+        /// The OffsetVertical and OffsetLongitudinal by which IFC gives a vertical offset at a <paramref name="gradient"/>: the offset itself when it
+        /// is perpendicular to the curve; v·cos θ perpendicular and v·sin θ along the curve, which add up to v straight up, when it is straight up.
+        /// </summary>
+        public static (double Vertical, double Longitudinal) InFile(double vertical, VerticalOffsetDirection direction, double gradient)
+        {
+            if (direction == VerticalOffsetDirection.Perpendicular || gradient == 0) return (vertical, 0);
+            var norm = Math.Sqrt(1 + gradient * gradient);
+            return (vertical / norm, vertical * gradient / norm);
+        }
+
+        /// <summary>
+        /// Reverses <see cref="InFile"/>: a vertical offset straight up when the longitudinal offset is the one that goes with it, otherwise one
+        /// perpendicular to the curve. Another longitudinal offset, which the model does not keep, moves the distance along instead: on a straight
+        /// grade that gives the same point.
+        /// </summary>
+        public static (double Distance, double Vertical, VerticalOffsetDirection Direction) InModel(double distance, double vertical, double longitudinal, double gradient)
+        {
+            if (longitudinal == 0) return (distance, vertical, VerticalOffsetDirection.Perpendicular);
+            var norm = Math.Sqrt(1 + gradient * gradient);
+            // The values are written with full precision, and the gradient is that of the same curve: allow for rounding only.
+            if (Math.Abs(longitudinal - vertical * gradient) <= 1e-9 * (1 + Math.Abs(vertical)))
+                return (distance, vertical * norm, VerticalOffsetDirection.StraightUp);
+            return (distance + longitudinal / norm, vertical, VerticalOffsetDirection.Perpendicular);
         }
 
         /// <summary>Alignment curve of a gradient curve, segmented reference curve (with cant) or composite curve of curve segments.</summary>
@@ -170,19 +204,37 @@ namespace IfcHopper.Core.Backends.Xbim
         /// Offsets of an offset curve by distance along its basis, in file units. A distance along an offset curve is taken as one along its basis,
         /// which is where IfcHopper writes linear placements; IFC does not say how far along such a curve its distances are.
         /// </summary>
-        /// <exception cref="NotSupportedException">An offset is given at a parameter value instead of a length.</exception>
+        /// <remarks>
+        /// The vertical offsets are straight up when every point has the longitudinal offset that goes with it (<see cref="InModel"/>), and
+        /// perpendicular to the basis otherwise. IFC does not say how offsets vary between the points: in both cases those of the model do so
+        /// linearly. For offsets straight up, the file then differs by up to |v|·Δθ²/8 between points where the angle of the gradient changes by
+        /// Δθ, a tenth of a millimetre for 1 m over a 3 % change.
+        /// </remarks>
+        /// <exception cref="NotSupportedException">An offset is given at a parameter value instead of a length, or the basis is not supported.</exception>
         /// <exception cref="InvalidDataException">There are no offsets, or two at the same distance.</exception>
-        internal static OffsetProfile Profile(IfcOffsetCurveByDistances curve)
+        internal OffsetProfile Profile(IfcOffsetCurveByDistances curve)
         {
-            var points = curve.OffsetValues.Select(p =>
+            var values = curve.OffsetValues.Select(p =>
             {
                 if (!(p.DistanceAlong is global::Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure))
                     throw new NotSupportedException("Offsets at parameter values of a curve are not supported, only at lengths along it.");
-                return (Distance: Double(p.DistanceAlong) + (p.OffsetLongitudinal.HasValue ? Double(p.OffsetLongitudinal.Value) : 0),
-                    Lateral: p.OffsetLateral.HasValue ? Double(p.OffsetLateral.Value) : 0, Vertical: p.OffsetVertical.HasValue ? Double(p.OffsetVertical.Value) : 0);
-            }).OrderBy(p => p.Distance).ToList();
-            if (points.Count == 0) throw new InvalidDataException("The offset curve has no offsets.");
-            try { return new OffsetProfile(points); }
+                return (Distance: Double(p.DistanceAlong), Lateral: p.OffsetLateral.HasValue ? Double(p.OffsetLateral.Value) : 0,
+                    Vertical: p.OffsetVertical.HasValue ? Double(p.OffsetVertical.Value) : 0, Longitudinal: p.OffsetLongitudinal.HasValue ? Double(p.OffsetLongitudinal.Value) : 0);
+            }).ToList();
+            if (values.Count == 0) throw new InvalidDataException("The offset curve has no offsets.");
+            var basis = values.Any(p => p.Longitudinal != 0) ? Curve(curve.BasisCurve) : null;
+            var read = values.Select(p => basis == null ? (Distance: p.Distance, Vertical: p.Vertical, Direction: VerticalOffsetDirection.Perpendicular)
+                : InModel(p.Distance, p.Vertical, p.Longitudinal, basis.Gradient(p.Distance))).ToList();
+            // Straight up only when all points say so; points without vertical and longitudinal offsets fit either.
+            var straightUp = read.Any(p => p.Direction == VerticalOffsetDirection.StraightUp) &&
+                read.Select((p, i) => p.Direction == VerticalOffsetDirection.StraightUp || values[i].Vertical == 0 && values[i].Longitudinal == 0).All(b => b);
+            var points = values.Select((p, i) =>
+            {
+                if (straightUp || read[i].Direction == VerticalOffsetDirection.Perpendicular) return (read[i].Distance, p.Lateral, read[i].Vertical);
+                // A point that would be straight up among others that are not: perpendicular, with the longitudinal offset moving the distance.
+                return (p.Distance + p.Longitudinal / Math.Sqrt(1 + Math.Pow(basis.Gradient(p.Distance), 2)), p.Lateral, p.Vertical);
+            }).OrderBy(p => p.Item1).ToList();
+            try { return new OffsetProfile(points, straightUp); }
             catch (ArgumentException error) { throw new InvalidDataException(error.Message); }
         }
 

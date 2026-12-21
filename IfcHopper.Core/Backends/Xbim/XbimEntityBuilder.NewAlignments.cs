@@ -624,7 +624,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var linear = source.Placement?.Linear;
             if (linear != null)
                 return NewPlacementAlong(alignment, XbimAlignmentReader.BasisCurve(alignment, linear.FollowsCant),
-                    linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes);
+                    linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes, linear.VerticalDirection);
             if (source.DistanceAlong.HasValue)
                 return NewPlacementAlong(alignment, XbimAlignmentReader.BasisCurve(alignment, false), source.DistanceAlong.Value);
             return source.Placement == null ? null : (IfcObjectPlacement)NewLocalPlacement(Frame.Root, source.Placement);

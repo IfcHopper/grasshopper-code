@@ -65,7 +65,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 return null;
             }
 
-            var placement = NewPlacementAlong(alignment, basis, linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes);
+            var placement = NewPlacementAlong(alignment, basis, linear.DistanceAlong, linear.OffsetLateral, linear.OffsetVertical, linear.Axes, linear.VerticalDirection);
             _linearPlacements[placement.EntityLabel] = alignment;
 
             var actual = WorldOf(placement);
@@ -75,18 +75,21 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Linear placement on a curve of an alignment, with its Cartesian fallback position. Distance and offsets are in metres.</summary>
-        /// <remarks>Along an offset curve, the placement is written along its basis with the offsets added; see <see cref="AlongBasis"/>.</remarks>
-        private IfcLinearPlacement NewPlacementAlong(IfcAlignment alignment, IfcCurve basis, double distance, double lateral = 0, double vertical = 0, Placement axes = null)
+        /// <remarks>Along an offset curve, the placement is written along its basis with the offsets added; see <see cref="PointAlong"/>.</remarks>
+        private IfcLinearPlacement NewPlacementAlong(IfcAlignment alignment, IfcCurve basis, double distance, double lateral = 0, double vertical = 0, Placement axes = null,
+            VerticalOffsetDirection direction = VerticalOffsetDirection.Perpendicular)
         {
-            basis = AlongBasis(basis, distance, ref lateral, ref vertical);
+            var along = distance * _fromMetres;
+            var (curve, offsetLateral, offsetVertical, offsetLongitudinal) = PointAlong(basis, along, lateral * _fromMetres, vertical * _fromMetres, direction);
             var axis = _ifc.Instances.New<IfcAxis2PlacementLinear>(a =>
             {
                 a.Location = _ifc.Instances.New<IfcPointByDistanceExpression>(p =>
                 {
-                    p.DistanceAlong = new IfcLengthMeasure(distance * _fromMetres);
-                    if (lateral != 0) p.OffsetLateral = lateral * _fromMetres;
-                    if (vertical != 0) p.OffsetVertical = vertical * _fromMetres;
-                    p.BasisCurve = basis;
+                    p.DistanceAlong = new IfcLengthMeasure(along);
+                    if (offsetLateral != 0) p.OffsetLateral = offsetLateral;
+                    if (offsetVertical != 0) p.OffsetVertical = offsetVertical;
+                    if (offsetLongitudinal != 0) p.OffsetLongitudinal = offsetLongitudinal;
+                    p.BasisCurve = curve;
                 });
             });
             // Axis and RefDirection are always written, as directions in the coordinate system of PlacementRelTo (as IfcOpenShell reads them; see
@@ -140,7 +143,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>Distance in metres by which a linear placement lies beyond the ends of its curve; 0 when it does not.</summary>
         internal double BeyondEnds(IfcLinearPlacement placement)
         {
-            var (curve, distance, _, _) = _curves.Expression(placement.RelativePlacement);
+            var (curve, distance, _, _, _) = _curves.Expression(placement.RelativePlacement);
             return Math.Max(0, Math.Max(-distance, distance - curve.Length)) / _fromMetres;
         }
 

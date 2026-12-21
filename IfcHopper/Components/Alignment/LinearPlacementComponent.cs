@@ -20,6 +20,7 @@ namespace IfcHopper.Components
             public const int Axes = 4;
             public const int FollowCant = 5;
             public const int Station = 6;
+            public const int Perpendicular = 7;
         }
 
         public LinearPlacementComponent()
@@ -35,7 +36,7 @@ namespace IfcHopper.Components
             pManager.AddParameter(new AlignmentParam(), "Alignment", "Al", "IfcHopper alignment of the model the object is in.", GH_ParamAccess.item);
             pManager[pManager.AddNumberParameter("Distance", "Di", "Distance along the horizontal curve of the alignment in document units, from its start. This is not the station value: give that to Station instead.", GH_ParamAccess.item)].Optional = true;
             pManager.AddNumberParameter("Lateral", "La", "Horizontal offset in document units, positive to the left.", GH_ParamAccess.item, 0.0);
-            pManager.AddNumberParameter("Vertical", "Ve", "Vertical offset in document units, positive upwards.", GH_ParamAccess.item, 0.0);
+            pManager.AddNumberParameter("Vertical", "Ve", "Vertical offset in document units, positive upwards, perpendicular to the alignment or straight up: see Perpendicular.", GH_ParamAccess.item, 0.0);
             pManager[pManager.AddPlaneParameter("Axes", "Ax",
                 "Orientation relative to the alignment: in this plane, world X is the direction of the alignment, Y its left and Z up. The origin is ignored. Empty: X along the alignment, level.", GH_ParamAccess.item)].Optional = true;
             pManager.AddBooleanParameter("Follow Cant", "FC",
@@ -43,6 +44,7 @@ namespace IfcHopper.Components
             pManager[pManager.AddNumberParameter("Station", "St",
                 "Station value in document units, instead of Distance. Stations come from the referents of the alignment with a station (e.g. Start Station), including jumps; without them the station is the distance. " +
                 "A station that a jump skips is an error; one that a jump back repeats takes the first place, with a warning.", GH_ParamAccess.item)].Optional = true;
+            pManager[pManager.AddBooleanParameter(ComponentAlignments.Perpendicular, ComponentAlignments.PerpendicularNickName, ComponentAlignments.PerpendicularDescription, GH_ParamAccess.item, true)].Optional = true;
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -54,11 +56,12 @@ namespace IfcHopper.Components
         {
             AlignmentGoo goo = null;
             double distance = 0, station = 0, lateral = 0, vertical = 0;
-            var followCant = false;
+            bool followCant = false, perpendicular = true;
             if (!ComponentInputs.TryGetValid(DA, Input.Alignment, ref goo) ||
                 !DA.GetData(Input.Lateral, ref lateral) || !DA.GetData(Input.Vertical, ref vertical) || !DA.GetData(Input.FollowCant, ref followCant)) return;
             var hasDistance = DA.GetData(Input.Distance, ref distance);
             var hasStation = DA.GetData(Input.Station, ref station);
+            DA.GetData(Input.Perpendicular, ref perpendicular);
             if (hasDistance == hasStation)
             {
                 AddRuntimeMessage(hasDistance ? GH_RuntimeMessageLevel.Error : GH_RuntimeMessageLevel.Warning,
@@ -75,7 +78,8 @@ namespace IfcHopper.Components
             Placement placement;
             try
             {
-                placement = LinearPlacement.Place(alignment, units.ToMetres(distance), units.ToMetres(lateral), units.ToMetres(vertical), orientation, followCant);
+                placement = LinearPlacement.Place(alignment, units.ToMetres(distance), units.ToMetres(lateral), units.ToMetres(vertical), orientation, followCant,
+                    perpendicular ? VerticalOffsetDirection.Perpendicular : VerticalOffsetDirection.StraightUp);
             }
             catch (Exception error) when (error is ArgumentException || error is InvalidOperationException)
             {

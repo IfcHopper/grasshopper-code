@@ -109,9 +109,13 @@ namespace IfcHopper.Tests
 
             var read = IfcBackend.Reader.Read(Write(project)).Project.Alignments.Single();
             Assert.Equal(new[] { "Left edge", "Right edge" }, read.Alignments.Select(a => a.Name));
-            foreach (var edge in read.Alignments) Assert.Empty(edge.PathWarnings);
-            AssertSame(read.Path.PlacementAt(120, 5, 5 * 0.04, cant: false), read.Alignments[0].Path.PlacementAt(120), 1e-6);
-            AssertSame(read.Path.PlacementAt(160, -4, -4 * 0.025, cant: false), read.Alignments[1].Path.PlacementAt(160), 1e-6);
+            foreach (var edge in read.Alignments)
+            {
+                Assert.Empty(edge.PathWarnings);
+                Assert.Equal(VerticalOffsetDirection.StraightUp, edge.Offsets.Direction);
+            }
+            AssertSame(read.Path.PlacementAt(120, 5, 5 * 0.04, false, VerticalOffsetDirection.StraightUp), read.Alignments[0].Path.PlacementAt(120), 1e-6);
+            AssertSame(read.Path.PlacementAt(160, -4, -4 * 0.025, false, VerticalOffsetDirection.StraightUp), read.Alignments[1].Path.PlacementAt(160), 1e-6);
         }
     }
 }

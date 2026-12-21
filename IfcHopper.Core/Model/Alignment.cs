@@ -230,7 +230,8 @@ namespace IfcHopper.Core.Model
                 return referent;
             }
             var linear = source.Placement?.Linear;
-            referent.Placement = LinearPlacement.Place(this, linear?.DistanceAlong ?? source.DistanceAlong.Value, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, linear?.Axes, linear?.FollowsCant ?? false);
+            referent.Placement = LinearPlacement.Place(this, linear?.DistanceAlong ?? source.DistanceAlong.Value, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, linear?.Axes, linear?.FollowsCant ?? false,
+                linear?.VerticalDirection ?? VerticalOffsetDirection.Perpendicular);
             return referent;
         }
 

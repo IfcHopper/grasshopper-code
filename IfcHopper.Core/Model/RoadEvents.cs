@@ -213,7 +213,8 @@ namespace IfcHopper.Core.Model
                 var parts = (int)Math.Ceiling(Math.Sqrt(change / (4 * tolerance)));
                 for (int k = 1; k < parts; k++) Add(d + (next - d) * k / parts, false);
             }
-            return new AlignmentOffsets(points);
+            // Width times cross slope is a height difference: straight up, whatever the gradient.
+            return new AlignmentOffsets(points, VerticalOffsetDirection.StraightUp);
         }
 
         private static void Distinct(IEnumerable<(double Distance, string Name)> events, string kind, EventSide side)

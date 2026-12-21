@@ -26,6 +26,16 @@ namespace IfcHopper.Components
         /// <summary>True for the references input or output, which components with metadata show with their advanced parameters.</summary>
         public static bool IsReferences(IGH_Param parameter) => parameter.Name == ReferencesName && parameter is AlignmentParam;
 
+        /// <summary>Name of the input and output that tell the direction of vertical offsets (<see cref="VerticalOffsetDirection"/>).</summary>
+        public const string Perpendicular = "Perpendicular";
+
+        public const string PerpendicularNickName = "Pe";
+
+        public const string PerpendicularDescription =
+            "True (default): vertical offsets are perpendicular to the line of the alignment, tilted back by its gradient, as IFC measures them. " +
+            "False: straight up, e.g. for heights from a cross slope; written to IFC with an OffsetLongitudinal that makes up the difference. " +
+            "The two differ by the offset times the gradient along the line, e.g. 3.5 mm for 10 cm at 3.5 %. No effect without vertical offsets or on a level line.";
+
         /// <summary>Difference in metres between the lengths of the layouts that is not reported.</summary>
         private const double LengthTolerance = 0.001;
 

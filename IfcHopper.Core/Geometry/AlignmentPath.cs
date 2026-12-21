@@ -29,13 +29,14 @@ namespace IfcHopper.Core.Geometry
         public bool IsOffset => _curve.IsOffset;
 
         /// <summary>
-        /// The line of an offset alignment along this one, without its cant: moved by the offsets horizontally and vertically. It has the distances
-        /// along and the frames of this line.
+        /// The line of an offset alignment along this one, without its cant: moved by the lateral offsets horizontally and by the vertical ones in
+        /// their <see cref="AlignmentOffsets.Direction"/>. It has the distances along and the frames of this line.
         /// </summary>
         /// <exception cref="NotSupportedException">This is the line of an offset alignment already.</exception>
         /// <exception cref="ArgumentException">A lateral offset reaches the centre of a curve on its side.</exception>
         internal AlignmentPath Offset(AlignmentOffsets offsets) =>
-            new AlignmentPath(_upright.Offset(new OffsetProfile(offsets.Points.Select(p => (p.Distance / _toMetres, p.Lateral / _toMetres, p.Vertical / _toMetres)).ToList())), _toMetres, _world);
+            new AlignmentPath(_upright.Offset(new OffsetProfile(offsets.Points.Select(p => (p.Distance / _toMetres, p.Lateral / _toMetres, p.Vertical / _toMetres)).ToList(),
+                offsets.Direction == VerticalOffsetDirection.StraightUp)), _toMetres, _world);
 
         /// <param name="curve">Curve in the coordinate system of the alignment.</param>
         /// <param name="toMetres">Length of the curve's unit in metres.</param>
@@ -55,16 +56,22 @@ namespace IfcHopper.Core.Geometry
         /// </summary>
         /// <param name="distance">Distance along the horizontal curve.</param>
         /// <param name="lateral">Horizontal offset, positive to the left.</param>
-        /// <param name="vertical">Vertical offset, positive upwards.</param>
+        /// <param name="vertical">Vertical offset, positive upwards, in <paramref name="direction"/>.</param>
         /// <param name="cant">False for the frame without cant: upright, at the height of the vertical layout.</param>
-        public Placement PlacementAt(double distance, double lateral = 0, double vertical = 0, bool cant = true)
+        /// <param name="direction">
+        /// Perpendicular to the line in its vertical plane, tilted back by the gradient, or straight up. On the line of an offset alignment, the
+        /// gradient is that of its parent, along which IFC measures the offsets.
+        /// </param>
+        public Placement PlacementAt(double distance, double lateral = 0, double vertical = 0, bool cant = true,
+            VerticalOffsetDirection direction = VerticalOffsetDirection.Perpendicular)
         {
-            var (point, angle, tilt) = (cant ? _curve : _upright).At(distance / _toMetres);
+            var curve = cant ? _curve : _upright;
+            var s = distance / _toMetres;
+            var (point, angle, tilt) = curve.At(s);
             var axes = AlignmentCurve.Axes(angle, tilt);
-            // The offsets are horizontal and vertical, also when cant tilts the axes.
-            point[0] -= lateral / _toMetres * Math.Sin(angle);
-            point[1] += lateral / _toMetres * Math.Cos(angle);
-            point[2] += vertical / _toMetres;
+            // Cant tilts the axes but not the offsets: IFC measures them in the vertical plane of the line.
+            var gradient = direction == VerticalOffsetDirection.Perpendicular && vertical != 0 ? curve.Gradient(s) : 0;
+            AlignmentCurve.Displace(point, angle, gradient, lateral / _toMetres, vertical / _toMetres);
             return new Placement(ToWorld(point), _toWorld.ApplyVector(axes.X), _toWorld.ApplyVector(axes.Z));
         }
 

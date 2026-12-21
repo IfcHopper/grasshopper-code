@@ -24,8 +24,11 @@ namespace IfcHopper.Core.Model
         /// <summary>Horizontal offset, positive to the left.</summary>
         public double OffsetLateral { get; }
 
-        /// <summary>Vertical offset, positive upwards.</summary>
+        /// <summary>Vertical offset, positive upwards, in <see cref="VerticalDirection"/>.</summary>
         public double OffsetVertical { get; }
+
+        /// <summary>The direction of <see cref="OffsetVertical"/>: perpendicular to the line, or straight up.</summary>
+        public VerticalOffsetDirection VerticalDirection { get; }
 
         /// <summary>
         /// Orientation in the frame of the alignment (X along the horizontal tangent, Y left, Z up); its origin is not used. Null when the
@@ -40,7 +43,7 @@ namespace IfcHopper.Core.Model
         public bool FollowsCant { get; }
 
         internal LinearPlacement(string alignmentId, Func<Alignment> alignment, double distanceAlong, double offsetLateral, double offsetVertical,
-            Placement axes, bool followsCant)
+            Placement axes, bool followsCant, VerticalOffsetDirection verticalDirection = VerticalOffsetDirection.Perpendicular)
         {
             AlignmentId = alignmentId;
             _alignment = new Lazy<Alignment>(alignment);
@@ -49,18 +52,20 @@ namespace IfcHopper.Core.Model
             OffsetVertical = offsetVertical;
             Axes = axes == null || axes.HasDefaultAxes ? null : axes;
             FollowsCant = followsCant;
+            VerticalDirection = verticalDirection;
         }
 
         /// <summary>World placement at a distance along an alignment, linked to it. All lengths are in metres.</summary>
         /// <param name="distanceAlong">Distance on the horizontal curve. Beyond the ends the line continues along its end tangents.</param>
         /// <param name="offsetLateral">Horizontal offset to the left.</param>
-        /// <param name="offsetVertical">Vertical offset upwards.</param>
+        /// <param name="offsetVertical">Vertical offset upwards, in <paramref name="verticalDirection"/>.</param>
         /// <param name="axes">Orientation in the frame of the alignment, see <see cref="Axes"/>; null to take over that frame.</param>
         /// <param name="followCant">See <see cref="FollowsCant"/>; no effect on an alignment without cant.</param>
+        /// <param name="verticalDirection">See <see cref="VerticalDirection"/>.</param>
         /// <exception cref="ArgumentException">A length is not finite.</exception>
         /// <exception cref="InvalidOperationException">The line of the alignment cannot be evaluated.</exception>
         public static Placement Place(Alignment alignment, double distanceAlong, double offsetLateral = 0, double offsetVertical = 0,
-            Placement axes = null, bool followCant = false)
+            Placement axes = null, bool followCant = false, VerticalOffsetDirection verticalDirection = VerticalOffsetDirection.Perpendicular)
         {
             if (alignment == null) throw new ArgumentNullException(nameof(alignment));
             foreach (var value in new[] { distanceAlong, offsetLateral, offsetVertical })
@@ -68,17 +73,18 @@ namespace IfcHopper.Core.Model
             var path = alignment.Path ??
                 throw new InvalidOperationException($"Alignment '{alignment.Name}' has no line to place objects on. {string.Join(" ", alignment.PathWarnings)}");
 
-            var linear = new LinearPlacement(alignment.GlobalId, () => alignment, distanceAlong, offsetLateral, offsetVertical, axes, followCant && path.HasCant);
-            var frame = path.PlacementAt(distanceAlong, offsetLateral, offsetVertical, linear.FollowsCant);
+            var linear = new LinearPlacement(alignment.GlobalId, () => alignment, distanceAlong, offsetLateral, offsetVertical, axes, followCant && path.HasCant, verticalDirection);
+            var frame = path.PlacementAt(distanceAlong, offsetLateral, offsetVertical, linear.FollowsCant, verticalDirection);
             return (linear.Axes == null ? frame : frame.Compose(new Placement(new double[3], axes.XAxis, axes.ZAxis))).WithLinear(linear);
         }
 
         /// <summary>The same position along another object of the alignment, e.g. a moved copy.</summary>
-        internal LinearPlacement On(Func<Alignment> alignment) => new LinearPlacement(AlignmentId, alignment, DistanceAlong, OffsetLateral, OffsetVertical, Axes, FollowsCant);
+        internal LinearPlacement On(Func<Alignment> alignment) => new LinearPlacement(AlignmentId, alignment, DistanceAlong, OffsetLateral, OffsetVertical, Axes, FollowsCant, VerticalDirection);
 
         /// <summary>True when both give the same position along the same alignment, within a micrometre.</summary>
         internal bool Matches(LinearPlacement other) =>
             other != null && AlignmentId == other.AlignmentId && FollowsCant == other.FollowsCant &&
+            (VerticalDirection == other.VerticalDirection || OffsetVertical == 0 && other.OffsetVertical == 0) &&
             Math.Abs(DistanceAlong - other.DistanceAlong) <= LengthTolerance && Math.Abs(OffsetLateral - other.OffsetLateral) <= LengthTolerance &&
             Math.Abs(OffsetVertical - other.OffsetVertical) <= LengthTolerance && SameAxes(Axes ?? Placement.World, other.Axes ?? Placement.World);
 

@@ -219,7 +219,10 @@ namespace IfcHopper.Tests
             var model = IfcBackend.Reader.Read(WriteStraight());
             var (project, beam) = Edit(model, BeamOf);
             Assert.Empty(project.Alignments[0].PathWarnings);
-            var target = LinearPlacement.Place(project.Alignments[0], 30, 2, 1);
+            // Perpendicular to the line, the vertical offset of 1 m lies 0.1 / √1.01 m back along it and 1 / √1.01 m up.
+            var norm = Math.Sqrt(1.01);
+            AssertClose(new[] { 98.0, 230 - 0.1 / norm, 8 + 1 / norm }, LinearPlacement.Place(project.Alignments[0], 30, 2, 1).Origin, 1e-9);
+            var target = LinearPlacement.Place(project.Alignments[0], 30, 2, 1, verticalDirection: VerticalOffsetDirection.StraightUp);
             AssertClose(new[] { 98.0, 230, 9 }, target.Origin, 1e-9);
             AssertClose(new[] { 0, 1.0, 0 }, target.XAxis, 1e-12);
             beam.Placement = target;
@@ -228,6 +231,8 @@ namespace IfcHopper.Tests
             var read = BeamOf(IfcBackend.Reader.Read(path).Project);
             AssertSame(target, read.Placement, 1e-9);
             Assert.Equal(30, read.Placement.Linear.DistanceAlong, 1e-9);
+            Assert.Equal(1, read.Placement.Linear.OffsetVertical, 1e-9);
+            Assert.Equal(VerticalOffsetDirection.StraightUp, read.Placement.Linear.VerticalDirection);
             // Parts and openings were placed relative to the beam, at 1 m and 2 m from it.
             AssertClose(target.PointToWorld(new[] { 1.0, 0, 0 }), read.Parts[0].Placement.Origin, 1e-9);
             AssertClose(target.PointToWorld(new[] { 2.0, 0, 0 }), read.Openings[0].Placement.Origin, 1e-9);
@@ -237,6 +242,9 @@ namespace IfcHopper.Tests
                 var point = (IfcPointByDistanceExpression)placement.RelativePlacement.Location;
                 Assert.Equal(30000, (double)(IfcLengthMeasure)point.DistanceAlong, 1e-6);
                 Assert.Equal(2000, (double)point.OffsetLateral.Value, 1e-6);
+                // Straight up: perpendicular to the line and along it.
+                Assert.Equal(1000 / norm, (double)point.OffsetVertical.Value, 1e-6);
+                Assert.Equal(100 / norm, (double)point.OffsetLongitudinal.Value, 1e-6);
                 AssertClose(new[] { 30000.0, 2000, 4000 }, ((IfcCartesianPoint)placement.CartesianPosition.Location).Coordinates.Select(c => (double)c).ToArray(), 1e-6);
                 var positions = Assert.Single(ifc.Instances.OfType<IfcRelPositions>());
                 Assert.Equal(beam.GlobalId, (string)Assert.Single(positions.RelatedProducts).GlobalId);

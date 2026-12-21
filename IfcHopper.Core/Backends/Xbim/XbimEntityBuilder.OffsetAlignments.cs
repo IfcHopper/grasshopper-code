@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using IfcHopper.Core.Model;
@@ -76,7 +77,8 @@ namespace IfcHopper.Core.Backends.Xbim
             }
             try
             {
-                _curves.Curve(basis).Offset(new Geometry.OffsetProfile(source.Offsets.Points.Select(p => (p.Distance * _fromMetres, p.Lateral * _fromMetres, p.Vertical * _fromMetres)).ToList()));
+                _curves.Curve(basis).Offset(new Geometry.OffsetProfile(source.Offsets.Points.Select(p => (p.Distance * _fromMetres, p.Lateral * _fromMetres, p.Vertical * _fromMetres)).ToList(),
+                    source.Offsets.Direction == VerticalOffsetDirection.StraightUp));
             }
             catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
             {
@@ -91,30 +93,98 @@ namespace IfcHopper.Core.Backends.Xbim
             _ifc.Instances.New<IfcOffsetCurveByDistances>(c =>
             {
                 c.BasisCurve = basis;
-                c.OffsetValues.AddRange(offsets.Points.Select(p => NewDistanceExpression(basis, p)));
-            });
-
-        /// <summary>An offset of an offset curve. The lateral offset is always written, so that the point says where the curve is.</summary>
-        internal IfcPointByDistanceExpression NewDistanceExpression(IfcCurve basis, OffsetPoint point) =>
-            _ifc.Instances.New<IfcPointByDistanceExpression>(p =>
-            {
-                p.DistanceAlong = new IfcLengthMeasure(point.Distance * _fromMetres);
-                p.OffsetLateral = point.Lateral * _fromMetres;
-                if (point.Vertical != 0) p.OffsetVertical = point.Vertical * _fromMetres;
-                p.BasisCurve = basis;
+                c.OffsetValues.AddRange(offsets.Points.Select(p => NewDistanceExpression(basis, p, offsets.Direction)));
             });
 
         /// <summary>
-        /// For a placement along an offset curve: the basis of the curve, with the offsets at the distance added to the given ones (metres).
-        /// Other curves are returned as they are.
+        /// An offset of an offset curve. The lateral offset is always written, so that the point says where the curve is. A vertical offset straight
+        /// up is written as an OffsetVertical perpendicular to the basis and an OffsetLongitudinal along it (<see cref="XbimAlignments.InFile"/>).
         /// </summary>
-        private IfcCurve AlongBasis(IfcCurve curve, double distance, ref double lateral, ref double vertical)
+        internal IfcPointByDistanceExpression NewDistanceExpression(IfcCurve basis, OffsetPoint point, VerticalOffsetDirection direction)
         {
-            if (!(curve is IfcOffsetCurveByDistances offset)) return curve;
-            var (l, v, _, _) = XbimAlignments.Profile(offset).At(distance * _fromMetres);
-            lateral += l / _fromMetres;
-            vertical += v / _fromMetres;
-            return offset.BasisCurve;
+            var distance = point.Distance * _fromMetres;
+            var (vertical, longitudinal) = point.Vertical == 0 ? (0.0, 0.0)
+                : XbimAlignments.InFile(point.Vertical * _fromMetres, direction, _curves.Curve(basis).Gradient(distance));
+            return _ifc.Instances.New<IfcPointByDistanceExpression>(p =>
+            {
+                p.DistanceAlong = new IfcLengthMeasure(distance);
+                p.OffsetLateral = point.Lateral * _fromMetres;
+                if (vertical != 0) p.OffsetVertical = vertical;
+                if (longitudinal != 0) p.OffsetLongitudinal = longitudinal;
+                p.BasisCurve = basis;
+            });
+        }
+
+        /// <summary>
+        /// The points of linear placements and offset curves of the file whose vertical offset is straight up (<see cref="XbimAlignments.InModel"/>),
+        /// with that offset in file units, by label. Points whose curve cannot be evaluated are left out.
+        /// </summary>
+        internal Dictionary<int, double> StraightUpOffsets()
+        {
+            var result = new Dictionary<int, double>();
+            foreach (var point in _ifc.Instances.OfType<IfcPointByDistanceExpression>())
+            {
+                if (!point.OffsetLongitudinal.HasValue || !point.OffsetVertical.HasValue || point.BasisCurve == null || !(point.DistanceAlong is IfcLengthMeasure distance)) continue;
+                try
+                {
+                    var along = XbimGeometryReader.Double(distance);
+                    var (_, vertical, direction) = XbimAlignments.InModel(along, XbimGeometryReader.Double(point.OffsetVertical.Value),
+                        XbimGeometryReader.Double(point.OffsetLongitudinal.Value), _curves.Curve(point.BasisCurve).Gradient(along));
+                    if (direction == VerticalOffsetDirection.StraightUp) result[point.EntityLabel] = vertical;
+                }
+                catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException) { }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Writes the vertical offsets of <see cref="StraightUpOffsets"/> again for the gradients the curves have now, so that they stay straight
+        /// up after the heights of an alignment changed. True when one changed: call <see cref="CurvesChanged"/> then.
+        /// </summary>
+        internal bool RestateStraightUp(Dictionary<int, double> offsets)
+        {
+            var changed = false;
+            foreach (var entry in offsets)
+            {
+                if (!(_ifc.Instances[entry.Key] is IfcPointByDistanceExpression point) || point.BasisCurve == null || !(point.DistanceAlong is IfcLengthMeasure distance)) continue;
+                double vertical, longitudinal;
+                try { (vertical, longitudinal) = XbimAlignments.InFile(entry.Value, VerticalOffsetDirection.StraightUp, _curves.Curve(point.BasisCurve).Gradient(XbimGeometryReader.Double(distance))); }
+                catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException) { continue; }
+                if (point.OffsetVertical.HasValue && XbimGeometryReader.Double(point.OffsetVertical.Value) == vertical &&
+                    (point.OffsetLongitudinal.HasValue ? XbimGeometryReader.Double(point.OffsetLongitudinal.Value) : 0) == longitudinal) continue;
+                point.OffsetVertical = vertical;
+                point.OffsetLongitudinal = longitudinal == 0 ? (IfcLengthMeasure?)null : longitudinal;
+                changed = true;
+            }
+            return changed;
+        }
+
+        /// <summary>
+        /// The point of a linear placement, in file units: for a placement along an offset curve, the basis of the curve, with the offsets of
+        /// the curve at the distance added to the given ones. A vertical offset straight up becomes an OffsetVertical perpendicular to the curve
+        /// and an OffsetLongitudinal along it (<see cref="XbimAlignments.InFile"/>).
+        /// </summary>
+        private (IfcCurve Basis, double Lateral, double Vertical, double Longitudinal) PointAlong(IfcCurve curve, double distance, double lateral,
+            double vertical, VerticalOffsetDirection direction)
+        {
+            double totalLateral = lateral, totalVertical = 0, totalLongitudinal = 0;
+            void Add(IfcCurve basis, double v, VerticalOffsetDirection d)
+            {
+                if (v == 0) return;
+                var (inFile, along) = XbimAlignments.InFile(v, d, _curves.Curve(basis).Gradient(distance));
+                totalVertical += inFile;
+                totalLongitudinal += along;
+            }
+            if (curve is IfcOffsetCurveByDistances offset)
+            {
+                var profile = _curves.Profile(offset);
+                var (l, v, _, _) = profile.At(distance);
+                curve = offset.BasisCurve;
+                totalLateral += l;
+                Add(curve, v, profile.StraightUp ? VerticalOffsetDirection.StraightUp : VerticalOffsetDirection.Perpendicular);
+            }
+            Add(curve, vertical, direction);
+            return (curve, totalLateral, totalVertical, totalLongitudinal);
         }
     }
 }

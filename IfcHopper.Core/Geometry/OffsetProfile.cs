@@ -13,8 +13,10 @@ namespace IfcHopper.Core.Geometry
         private readonly double[] _distances, _lateral, _vertical;
 
         /// <param name="points">Distance, lateral and vertical offset, sorted by distance with distinct distances; at least one.</param>
-        public OffsetProfile(IReadOnlyList<(double Distance, double Lateral, double Vertical)> points)
+        /// <param name="straightUp">True when the vertical offsets are straight up; false when they are perpendicular to the basis.</param>
+        public OffsetProfile(IReadOnlyList<(double Distance, double Lateral, double Vertical)> points, bool straightUp = false)
         {
+            StraightUp = straightUp;
             if (points.Count == 0) throw new ArgumentException("An offset curve needs at least one offset.");
             for (int i = 1; i < points.Count; i++)
                 if (!(points[i].Distance > points[i - 1].Distance)) throw new ArgumentException("The offsets of an offset curve must be in the order of their distance, one per distance.");
@@ -22,6 +24,9 @@ namespace IfcHopper.Core.Geometry
             _lateral = points.Select(p => p.Lateral).ToArray();
             _vertical = points.Select(p => p.Vertical).ToArray();
         }
+
+        /// <summary>True when the vertical offsets are straight up; false when they are perpendicular to the basis, as in IFC.</summary>
+        public bool StraightUp { get; }
 
         /// <summary>The distances of the points, where the slopes of the offsets can change.</summary>
         public IReadOnlyList<double> Distances => _distances;

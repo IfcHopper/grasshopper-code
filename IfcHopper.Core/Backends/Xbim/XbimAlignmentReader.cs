@@ -109,12 +109,12 @@ namespace IfcHopper.Core.Backends.Xbim
             if (!(Curve(alignment) is IfcOffsetCurveByDistances curve)) return null;
             try
             {
-                var profile = XbimAlignments.Profile(curve);
+                var profile = _curves.Profile(curve);
                 return new AlignmentOffsets(profile.Distances.Select(d =>
                 {
                     var (lateral, vertical, _, _) = profile.At(d);
                     return new OffsetPoint(d * _toMetres, lateral * _toMetres, vertical * _toMetres);
-                }));
+                }), profile.StraightUp ? VerticalOffsetDirection.StraightUp : VerticalOffsetDirection.Perpendicular);
             }
             catch (Exception error) when (error is NotSupportedException || error is InvalidDataException || error is ArgumentException)
             {
@@ -154,13 +154,18 @@ namespace IfcHopper.Core.Backends.Xbim
             if (placement.PlacementRelTo != owner.Alignment.ObjectPlacement && !SameFrame(_curves.Resolve(placement.PlacementRelTo), _curves.Resolve(owner.Alignment.ObjectPlacement)))
                 return null;
 
-            var (_, distance, lateral, vertical) = _curves.Expression(axis);
+            var (curve, along, lateral, inFile, longitudinal) = _curves.Expression(axis);
+            var (distance, vertical, direction) = XbimAlignments.InModel(along, inFile, longitudinal, curve.Gradient(along));
             var cant = point.BasisCurve is IfcSegmentedReferenceCurve;
-            // Objects on the horizontal curve of an alignment with heights: the height becomes part of the vertical offset.
-            if (!cant && point.BasisCurve != owner.Upright) vertical += _curves.Curve(point.BasisCurve).At(distance).Point[2] - _curves.Curve(owner.Upright).At(distance).Point[2];
+            // Objects on the horizontal curve of an alignment with heights: the height becomes part of a vertical offset straight up.
+            if (!cant && point.BasisCurve != owner.Upright)
+            {
+                vertical += _curves.Curve(point.BasisCurve).At(distance).Point[2] - _curves.Curve(owner.Upright).At(distance).Point[2];
+                direction = VerticalOffsetDirection.StraightUp;
+            }
             // The model keeps the axes relative to the curve frame, so they follow the curve when the alignment changes.
             var axes = _curves.RelativeAxes(placement);
-            return new LinearPlacement(owner.Alignment.GlobalId, () => load(owner.Alignment), distance * _toMetres, lateral * _toMetres, vertical * _toMetres, axes, cant);
+            return new LinearPlacement(owner.Alignment.GlobalId, () => load(owner.Alignment), distance * _toMetres, lateral * _toMetres, vertical * _toMetres, axes, cant, direction);
         }
 
         private static Dictionary<IfcCurve, CurveOwner> CurveOwners(IModel model)

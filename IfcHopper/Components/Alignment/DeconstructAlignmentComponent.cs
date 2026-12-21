@@ -41,12 +41,13 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter(OffsetDistances, "OD", "Offset alignment: distances along its parent in document units at which its offsets are given. Empty for other alignments.", GH_ParamAccess.list);
             pManager.AddNumberParameter(LateralOffsets, "OL", "Offset alignment: horizontal offsets from the line of its parent in document units, positive to the left, one per distance.", GH_ParamAccess.list);
             pManager.AddNumberParameter(VerticalOffsets, "OV", "Offset alignment: vertical offsets from the line of its parent in document units, positive upwards, one per distance.", GH_ParamAccess.list);
+            pManager.AddBooleanParameter(OffsetsPerpendicular, "OP", "Offset alignment: true when its vertical offsets are perpendicular to the line of its parent, tilted back by its gradient; false when they are straight up. Empty for other alignments.", GH_ParamAccess.item);
         }
 
-        private const string OffsetDistances = "Offset Distances", LateralOffsets = "Lateral Offsets", VerticalOffsets = "Vertical Offsets";
+        private const string OffsetDistances = "Offset Distances", LateralOffsets = "Lateral Offsets", VerticalOffsets = "Vertical Offsets", OffsetsPerpendicular = "Offsets Perpendicular";
 
         protected override bool IsAdvancedOutput(IGH_Param parameter) =>
-            base.IsAdvancedOutput(parameter) || parameter.Name == OffsetDistances || parameter.Name == LateralOffsets || parameter.Name == VerticalOffsets;
+            base.IsAdvancedOutput(parameter) || parameter.Name == OffsetDistances || parameter.Name == LateralOffsets || parameter.Name == VerticalOffsets || parameter.Name == OffsetsPerpendicular;
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
@@ -75,6 +76,7 @@ namespace IfcHopper.Components
                 DA.SetDataList(OffsetDistances, offsets.Points.Select(p => units.FromMetres(p.Distance)));
                 DA.SetDataList(LateralOffsets, offsets.Points.Select(p => units.FromMetres(p.Lateral)));
                 DA.SetDataList(VerticalOffsets, offsets.Points.Select(p => units.FromMetres(p.Vertical)));
+                DA.SetData(OffsetsPerpendicular, offsets.Direction == VerticalOffsetDirection.Perpendicular);
             }
         }
 

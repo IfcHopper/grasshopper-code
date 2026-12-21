@@ -119,7 +119,7 @@ namespace IfcHopper.Components
         {
             var linear = referent.Placement?.Linear;
             if (referent.DistanceAlong is double distance)
-                return units.ToPlane(line.PlacementAt(distance, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, cant: false)).Origin;
+                return units.ToPlane(line.PlacementAt(distance, linear?.OffsetLateral ?? 0, linear?.OffsetVertical ?? 0, false, linear?.VerticalDirection ?? VerticalOffsetDirection.Perpendicular)).Origin;
             return referent.Placement != null ? units.ToPlane(referent.Placement).Origin : (Point3d?)null;
         }
 
