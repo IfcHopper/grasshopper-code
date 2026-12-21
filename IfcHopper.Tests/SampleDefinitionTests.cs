@@ -23,7 +23,18 @@ namespace IfcHopper.Tests
         {
             var model = IfcBackend.Reader.Read(SampleIfc(name));
             Assert.NotNull(model.Project);
-            Assert.NotEmpty(TestModel.Descendants(model.Project).OfType<Element>());
+            // Alignment design samples (e.g. 19) write only alignments, which belong to the project, not the spatial tree.
+            Assert.True(TestModel.Descendants(model.Project).OfType<Element>().Any() || model.Project.Alignments.Any(),
+                $"{name} has neither objects nor alignments.");
+        }
+
+        [Fact]
+        public void AlignmentFromVerticesSample_ContainsTheRoadAlignment()
+        {
+            var model = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices"));
+            var alignment = Assert.Single(model.Project.Alignments);
+            Assert.True(alignment.Horizontal?.Length > 0, "The road has no horizontal layout.");
+            Assert.NotNull(alignment.Vertical);
         }
 
         [Fact]
