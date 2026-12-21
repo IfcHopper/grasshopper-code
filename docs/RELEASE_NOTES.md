@@ -4,9 +4,9 @@
 
 Alignments and linear referencing for IFC 4.3: read, create and edit `IfcAlignment` with its layouts and referents, place objects along an alignment with `IfcLinearPlacement`, and draw alignments in plan, profile and 3D. Requirements are unchanged from 1.0.0.
 
-### Upgrading from 1.0.0
+### Upgrading from 1.0.2
 
-Definitions saved with 1.0.0 open with their wires and values. No component, input or output was removed, renamed or reordered, and component GUIDs are unchanged. New inputs and outputs were added at the end of components, as described in [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10): Alignments on **Project**, **Modify Project** and **Deconstruct Project**, and Linear Placement on **Deconstruct Object**, **Site**, **Facility**, **Facility Part** and **Space**. The Utilities panel is now panel 7 and Params panel 8.
+Definitions saved with 1.0.2, 1.0.1 or 1.0.0 open with their wires and values. No component, input or output was removed, renamed or reordered, and component GUIDs are unchanged. New inputs and outputs were added at the end of components, as described in [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10): Alignments on **Project**, **Modify Project** and **Deconstruct Project**, and Linear Placement on **Deconstruct Object**, **Site**, **Facility**, **Facility Part** and **Space**. The Utilities panel is now panel 7 and Params panel 8.
 
 **Changed:** objects and sectioned solids placed on a curve with cant are now tilted by the cant and raised with the track centre, and objects along Bloss, cosine and sine transitions now have a placement. Read IFC gives other positions for them than 1.0.0 did.
 
@@ -40,10 +40,59 @@ Definitions saved with 1.0.0 open with their wires and values. No component, inp
 - Objects placed on a grid (`IfcGridPlacement`) have no placement in the model. **Read IFC** warns about them, and a file with them cannot be moved or converted to another IFC version.
 - The net8.0 build ships System.Drawing.Common and System.Resources.Extensions 10.x; their effect on Rhino 8 for Mac is unverified. [#51](https://github.com/IfcHopper/grasshopper-code/issues/51)
 - Previews are not prepared again after undoing a preview change, and in hosts that raise no unit-change event; they are then computed on the first redraw.
+- Faces of tessellated meshes (`IfcTriangulatedFaceSet`, `IfcPolygonalFaceSet`) are still loaded with the file, so very large tessellated models still need several GB after **Read IFC**.
 
 ### Validation
 
 To be recorded when the release is made.
+
+## 1.0.2
+
+Adds **Colour Preview**, to see IFC objects in their colours without deconstructing them. Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from 1.0.1
+
+One component was added; no existing component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with 1.0.1 or 1.0.0 open with their wires and values. A definition that uses **Colour Preview** needs 1.0.2 or later.
+
+### New
+
+- **Colour Preview** (Utilities) shows IFC objects in their colours from the file, without deconstructing them: each mesh in its surface style, else in its element's material colour, with transparency; a **Fallback** colour for meshes with neither. Connect elements, spatial objects or the project, e.g. Find Objects' Elements. It draws the meshes of the standard previews, which are computed once per element and shared, so showing colours copies no geometry. Baking it bakes the elements with their colours. Sample 06 uses it. See [Explicit colour preview](PREVIEW.md#colour-preview).
+
+### Known issues
+
+The known issues of 1.0.1 still apply.
+
+### Validation
+
+- Release (2026-12-19), Windows x64, SDK 10.0.401: the Release build had no warnings; all 367 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate, class-colour and new colour-preview checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.2.26342.13001 (.NET 10). The colour-preview check covers style, material and Fallback colours, parts, elements below spatial objects, duplicates, warnings, baking and doing no work while hidden. The saved-sample, input, runtime-message and colour-preview checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
+- In the Rhino 9.2 window (.NET 10), a development build of the same code showed the 1.6 GB city model through **Colour Preview** connected to the project: all 252,464 elements in 5,072 colours, without messages; the whole solve took 361 s.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
+
+## 1.0.1
+
+Faster loading and much less memory for large tessellated models. Requires Grasshopper 1 in Rhino 8.20+ (.NET 8 or .NET 10) or Rhino 9 (.NET 10), and on Windows also Rhino 8 in .NET Framework mode. The ZIP and Yak carry `net8.0/`, `net10.0/` and `net48/`; keep them together when installing from the ZIP. The maintainers test on Windows with the current Rhino 8 and Rhino 9; earlier Rhino 8 releases and macOS are supported but not tested by them. Report issues with the Rhino service release, operating system, runtime and a minimal shareable example.
+
+### Upgrading from 1.0.0
+
+No component, input or output was added, removed, renamed or reordered, and component GUIDs are unchanged. Definitions saved with 1.0.0 open with their wires and values. **Read IFC** now reads mesh coordinates from the file when they are first needed, so keep the file unchanged after reading it (see below).
+
+### Fixes and changes
+
+- Geometry of models with very many styled meshes loads in seconds. Before, finding each mesh's colour searched every style in the file, so the time grew with the square of the number of meshes: a 1.6 GB city model with 252,000 meshes, each with its own style, needed about an hour before any element had geometry, and its previews seemed not to load. It now loads all of them in about 35 s outside Rhino.
+- **Read IFC** needs much less memory for tessellated models, and reads them faster. The point coordinates of meshes (`IfcCartesianPointList3D`), most of the data of such files, are no longer loaded with the file: each element's coordinates are read from the file when its geometry is first needed. The geometry is the same as before. Measured outside Rhino on the 1.6 GB city model: **Read IFC** takes 56 s instead of 79 s and keeps 5.9 GB instead of 12.5 GB; with every element's geometry loaded, the process peaks at 12.2 GB instead of 18.7 GB. **Keep the file unchanged after Read IFC**: if it is changed, moved or deleted, previews of elements not shown yet warn that the file must be read again, and anything else that needs their geometry (deconstructing it, writing the model to a new file) fails with the same message; recompute **Read IFC** to fix it. Writing back in place already required an unchanged file.
+
+### Known issues
+
+- Objects placed along a curve with transitions other than clothoids and polynomial curves (e.g. Bloss, cosine or sine), or on a grid, have no placement in the model. **Read IFC** warns about them, and a file with them cannot be moved or converted to another IFC version. Cant is ignored.
+- The net8.0 build ships System.Drawing.Common and System.Resources.Extensions 10.x; their effect on Rhino 8 for Mac is unverified. [#51](https://github.com/IfcHopper/grasshopper-code/issues/51)
+- Previews are not prepared again after undoing a preview change, and in hosts that raise no unit-change event; they are then computed on the first redraw.
+- Faces of tessellated meshes (`IfcTriangulatedFaceSet`, `IfcPolygonalFaceSet`) are still loaded with the file, so very large tessellated models still need several GB after **Read IFC**.
+
+### Validation
+
+- Release (2026-12-19), Windows x64, SDK 10.0.401: the Release build had no warnings; all 367 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. The new tests compare the geometry, faces and colours read with deferred coordinates against a full read of IFC2X3, IFC4 and IFC4X3 files, including the public buildingSMART fixtures, and cover malformed, changed and deleted files. All 17 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The runtime-message, custom-preview, cut-body, input, goo, saved-sample, large-coordinate and class-colour checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.2.26342.13001 (.NET 10). The saved-sample, input and runtime-message checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
+- On the 1.6 GB city model, every element's geometry, face and colour was identical to 1.0.0 (checksum over every vertex). In the Rhino 9.2 window (.NET 10), a development build of the same code read the model and showed all 253,688 objects found by **Find Objects** without messages.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.0.0
 

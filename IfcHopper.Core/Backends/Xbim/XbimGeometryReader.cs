@@ -34,14 +34,23 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly XbimAlignments _alignments;
         private readonly ICollection<string> _skipped;
         private readonly FacetCache _mappedFacets;
+        private readonly StyleIndex _styles;
+        private readonly XbimRawEntities _raw;
         private readonly HashSet<IIfcMappedItem> _mapping = new HashSet<IIfcMappedItem>();
 
-        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets)
+        /// <param name="raw">The point lists the model was parsed without (<see cref="XbimDocumentCache.RawEntitiesOf"/>); null for a full model.</param>
+        /// <remarks>
+        /// With <paramref name="raw"/>, reading face sets and indexed poly curves reads the file; a changed source file then throws
+        /// <see cref="XbimSourceChangedException"/> from <see cref="Read(IIfcProduct)"/> and <see cref="Read(IIfcTypeProduct)"/>.
+        /// </remarks>
+        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles, XbimRawEntities raw = null)
         {
             _toMetres = toMetres;
             _alignments = alignments;
             _skipped = skipped;
-            _mappedFacets = mappedFacets;
+            _mappedFacets = mappedFacets ?? throw new ArgumentNullException(nameof(mappedFacets));
+            _styles = styles ?? throw new ArgumentNullException(nameof(styles));
+            _raw = raw;
         }
 
         public List<MeshGeometry> Read(IIfcProduct product)
@@ -99,7 +108,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var maps = BodyMaps(type).ToList();
             var items = BodyRepresentations(product).SelectMany(r => r.Items).ToList();
             var mapped = items.OfType<IIfcMappedItem>().ToList();
-            if (maps.Count == 0 || mapped.Count != items.Count || mapped.Count != maps.Count || mapped.Any(m => m.StyledByItem.Any())
+            if (maps.Count == 0 || mapped.Count != items.Count || mapped.Count != maps.Count || mapped.Any(m => _styles.Of(m).Count > 0)
                 || maps.Any(map => !mapped.Any(m => m.MappingSource == map)))
                 return null;
 
@@ -127,7 +136,7 @@ namespace IfcHopper.Core.Backends.Xbim
             return maps.Where(m => body.Contains((IIfcShapeRepresentation)m.MappedRepresentation));
         }
 
-        private static Colour StyleColour(IIfcRepresentationItem item) => SurfaceColour(item.StyledByItem);
+        private Colour StyleColour(IIfcRepresentationItem item) => SurfaceColour(_styles.Of(item));
 
         /// <summary>Colour of the first surface style of styled items (IFC4 styles or IFC2X3 style assignments), or null.</summary>
         internal static Colour SurfaceColour(IEnumerable<IIfcStyledItem> styledItems)
@@ -185,7 +194,8 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 _skipped.Add(e.Message == item.ExpressType.Name ? e.Message : $"{item.ExpressType.Name} ({e.Message})");
             }
-            catch (Exception e)
+            // Failing to read the source file (changed since it was read, locked) is not a problem of this item: let the caller report it.
+            catch (Exception e) when (!(e is IOException) && !(e is UnauthorizedAccessException))
             {
                 _skipped.Add($"{item.ExpressType.Name} #{item.EntityLabel} ({e.GetType().Name})");
             }
@@ -207,6 +217,44 @@ namespace IfcHopper.Core.Backends.Xbim
                 Computations++;
                 return _facets[item.EntityLabel] = facet(item);
             }
+        }
+
+        /// <summary>
+        /// The styled items (IfcStyledItem) of each representation item of one model, indexed once on first use.
+        /// </summary>
+        /// <remarks>
+        /// xBIM's in-memory model evaluates the inverse <c>IfcRepresentationItem.StyledByItem</c> by scanning every IfcStyledItem of the
+        /// model (Xbim.Essentials 6.1.605). Reading every body then costs styled items × items: city models with one style per mesh
+        /// (250,000 of each) spent about 13 ms per element, close to an hour for the model. The index makes each lookup constant time.
+        /// It holds the model's entities, so it must not outlive the model; the loader owns it, like <see cref="FacetCache"/>.
+        /// The index is valid while the model is unchanged: read models are never edited, because writes reopen the source file.
+        /// Thread-safe: built once under a lock, then only read.
+        /// </remarks>
+        internal sealed class StyleIndex
+        {
+            private static readonly IReadOnlyList<IIfcStyledItem> None = Array.Empty<IIfcStyledItem>();
+            private readonly Lazy<Dictionary<IIfcRepresentationItem, List<IIfcStyledItem>>> _byItem;
+
+            /// <param name="model">The model whose styled items are indexed on the first lookup.</param>
+            public StyleIndex(IModel model)
+            {
+                if (model == null) throw new ArgumentNullException(nameof(model));
+                _byItem = new Lazy<Dictionary<IIfcRepresentationItem, List<IIfcStyledItem>>>(() =>
+                {
+                    var index = new Dictionary<IIfcRepresentationItem, List<IIfcStyledItem>>();
+                    foreach (var styled in model.Instances.OfType<IIfcStyledItem>())
+                    {
+                        if (styled.Item == null) continue;
+                        if (!index.TryGetValue(styled.Item, out var list)) index[styled.Item] = list = new List<IIfcStyledItem>(1);
+                        list.Add(styled);
+                    }
+                    return index;
+                }, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            }
+
+            /// <summary>The styled items of <paramref name="item"/> in file order; empty when it has none. Do not change the result.</summary>
+            public IReadOnlyList<IIfcStyledItem> Of(IIfcRepresentationItem item) =>
+                _byItem.Value.TryGetValue(item, out var styles) ? styles : None;
         }
 
         private LocalMesh Facet(IIfcRepresentationItem item)
@@ -251,19 +299,34 @@ namespace IfcHopper.Core.Backends.Xbim
             return world.IsClosed && world.SignedVolume() < 0 ? world.Flip() : world;
         }
 
-        private static LocalMesh TriangulatedFaceSet(IIfcTriangulatedFaceSet faceSet)
+        /// <summary>
+        /// Points of the point list of <paramref name="owner"/> (padded to three coordinates, file units): from the model, or from the
+        /// file when the model was parsed without 3D point lists (then <paramref name="points"/> is null).
+        /// </summary>
+        private List<double[]> PointsOf(IPersistEntity owner, IIfcCartesianPointList points)
+        {
+            switch (points)
+            {
+                case IIfcCartesianPointList3D list: return list.CoordList.Select(Coordinates).ToList();
+                case IIfcCartesianPointList2D list: return list.CoordList.Select(Coordinates).ToList();
+                case null: return _raw?.CoordinatesOf(owner.EntityLabel) ?? throw new InvalidDataException("Missing point list.");
+                default: throw Unsupported(points);
+            }
+        }
+
+        private LocalMesh TriangulatedFaceSet(IIfcTriangulatedFaceSet faceSet)
         {
             var mesh = new LocalMesh { Closed = faceSet.Closed == true };
-            mesh.Vertices.AddRange(faceSet.Coordinates.CoordList.Select(Coordinates));
+            mesh.Vertices.AddRange(PointsOf(faceSet, faceSet.Coordinates));
             var map = PointIndexMap(faceSet.PnIndex);
             foreach (var triangle in faceSet.CoordIndex) mesh.AddFace(triangle.Select(i => map(Int(i))).ToList());
             return mesh;
         }
 
-        private static LocalMesh PolygonalFaceSet(IIfcPolygonalFaceSet faceSet)
+        private LocalMesh PolygonalFaceSet(IIfcPolygonalFaceSet faceSet)
         {
             var mesh = new LocalMesh { Closed = faceSet.Closed == true };
-            mesh.Vertices.AddRange(faceSet.Coordinates.CoordList.Select(Coordinates));
+            mesh.Vertices.AddRange(PointsOf(faceSet, faceSet.Coordinates));
             var map = PointIndexMap(faceSet.PnIndex);
             foreach (var face in faceSet.Faces)
             {

@@ -268,8 +268,9 @@ namespace IfcHopper.Tests
             var product = ifc.Instances.OfType<IfcElement>().Single();
             var facets = new XbimGeometryReader.FacetCache();
             var alignments = new XbimAlignments();
-            var first = new XbimGeometryReader(0.001, alignments, new List<string>(), facets);
-            var second = new XbimGeometryReader(0.001, alignments, new List<string>(), facets);
+            var styles = new XbimGeometryReader.StyleIndex(ifc);
+            var first = new XbimGeometryReader(0.001, alignments, new List<string>(), facets, styles);
+            var second = new XbimGeometryReader(0.001, alignments, new List<string>(), facets, styles);
             var firstMesh = Assert.Single(first.Read(product));
             var secondMesh = Assert.Single(second.Read(product));
             Assert.NotSame(firstMesh, secondMesh);

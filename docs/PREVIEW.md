@@ -2,7 +2,21 @@
 
 IfcHopper uses Grasshopper's standard preview and selection colours by default. IFC surface styles and assigned/inherited materials remain model data; they do not automatically tint the viewport. Object mesh casts, Deconstruct Object Geometry and Deconstruct Element Type Geometry have no vertex colours, so a supplied preview shader controls their appearance.
 
-Use Grasshopper's native **Custom Preview** component:
+## Colour Preview
+
+**Colour Preview** (IfcHopper > Utilities) shows IFC objects in their stored colours without deconstructing them. Connect objects to **Objects**, for example Find Objects' Elements or Deconstruct Model's Project, and hide the upstream previews so their standard shading does not cover the colours.
+
+- Each mesh is drawn in its own surface style (IfcStyledItem), else in the colour of its element's material (assigned or inherited from the type), with transparency. Meshes with neither take the **Fallback** colour, or Grasshopper's standard preview colour when Fallback is empty.
+- Elements show with their parts. A spatial object or the project shows every element below it, loading them. Each element is drawn once, also when it is connected twice or reached through more than one input. Element types are not previewed: preview their occurrences.
+- It draws the same opening-cut meshes as the standard previews (see [Preview cost](#preview-cost)): they are computed once per element and shared, so showing colours copies no geometry, and a model whose standard preview was already computed shows its colours without new work. With its preview off, Colour Preview computes nothing.
+- When selected, it draws in Grasshopper's selection colour. Baking it bakes each element as an Element parameter does: one mesh object per element (or a block instance for type geometry), named after it, with its IFC colours, class and GlobalId.
+- Elements whose geometry cannot be read are reported in one warning, with the first one named.
+
+Sample **06 Geometry and colour** shows coloured, transparent and uncoloured objects and an assembly through Colour Preview.
+
+## Custom Preview
+
+Use Grasshopper's native **Custom Preview** component to choose the colours yourself:
 
 - Connect an IFC object directly to Geometry, or use the Geometry output of Deconstruct Object/Deconstruct Element Type.
 - Connect a colour, a native Grasshopper material, or an IFC Material to Material. An IFC material supplies its display colour and transparency; a material set uses its first styled part, matching Deconstruct Material's Colour output. An unstyled IFC material cannot supply a shader: choose a colour/material explicitly.
@@ -15,7 +29,7 @@ Custom Preview's supplied material wins, including its transparency. This is why
 
 Baking an IFC element still preserves its stored IFC colours, including mesh parts and type/block styling. IFC export is unchanged. Baking Custom Preview itself uses that component's native behavior and is distinct from baking the IFC element.
 
-Sample **08 Materials** includes a colour-free slab Geometry plus IFC concrete Material wired to native Custom Preview. The source/deconstruct previews are hidden for that branch. No additional IfcHopper preview component is needed for this workflow. For explicit class-based display colours, use [Class Colours](CLASS_COLOURS.md), demonstrated in sample **17 Class colours**. Attribute palettes and wireframe styling remain future extensions.
+Sample **08 Materials** includes a colour-free slab Geometry plus IFC concrete Material wired to native Custom Preview. The source/deconstruct previews are hidden for that branch. For the stored colours without wiring, use [Colour Preview](#colour-preview). For explicit class-based display colours, use [Class Colours](CLASS_COLOURS.md), demonstrated in sample **17 Class colours**. Attribute palettes and wireframe styling remain future extensions.
 
 ## Preview cost
 
@@ -55,6 +69,7 @@ Beta.3 deliberately changes the earlier beta behavior: automatic IFC-coloured pr
 ```powershell
 dotnet build IfcHopper/IfcHopper.csproj
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-custom-preview
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-colour-preview
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- 6 7 8 11
 ```
 

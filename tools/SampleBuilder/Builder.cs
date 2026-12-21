@@ -79,6 +79,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-colour-preview"))
+                {
+                    ColourPreviewChecks.Run();
+                    return 0;
+                }
+
                 if (args.Contains("--check-runtime-messages"))
                 {
                     RuntimeMessageChecks.Run();

@@ -20,7 +20,9 @@ namespace IfcHopper.Core.IO
         /// and each object keeps a link to its source entity for in-place writing.
         /// </summary>
         /// <remarks>Use the resulting model and lazy values from the same source on one thread at a time.
-        /// Read again for a fresh object graph after a lazy loader reports a failure.</remarks>
+        /// Read again for a fresh object graph after a lazy loader reports a failure.
+        /// Loading geometry may read the file again: when it changed, moved or was deleted since this read, that loading throws
+        /// an <see cref="System.IO.IOException"/> asking to read the file again.</remarks>
         IfcHopperModel Read(string path);
 
         /// <summary>
