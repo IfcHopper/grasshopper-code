@@ -131,7 +131,7 @@ Each step can be merged into this branch separately.
 9. (Done) Design from vertices, see [below](#designing-from-vertices-step-9).
 10. (Done) Facilities and facility parts that reference alignments, see [below](#facilities-that-reference-alignments-step-10).
 11. (Done) Offset alignments (`IfcOffsetCurveByDistances`), see [below](#offset-alignments-step-11).
-12. Width and superelevation events, and road edges from widths.
+12. (Done) Width and superelevation events, and road edges from widths, see [below](#width-and-superelevation-events-step-12).
 13. Fitting a horizontal layout to a freeform Rhino curve.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
@@ -282,6 +282,16 @@ IFC 4.3 lists `IfcOffsetCurveByDistances` among the shape representations of `If
 - **Components:** Offset Alignment (Distances, Lateral, Vertical; one value for all, or one per distance), and three last outputs on Deconstruct Alignment: Offset Distances, Lateral Offsets and Vertical Offsets. Sample 18 has a cable trough along the track.
 
 Checked by OffsetAlignmentTests (interpolation, line against the parent, segments within the tolerance, lines and arcs kept, refused offsets, writing and reading, 2D parents, placements along the parent, schema validity, in-place edits of the offsets and of the parent, deletion, Move Model), the sample 18 test and `--check-alignments`.
+
+## Width and superelevation events (step 12)
+
+IFC 4.3 gives the width and the cross slope of a road at points along its alignment as referents: `IfcReferent` of type WIDTHEVENT with `Pset_Width` (Side, NominalWidth, TransitionWidth) and of type SUPERELEVATIONEVENT with `Pset_Superelevation` (Side, Superelevation, TransitionSuperelevation). Side is BOTH, LEFT or RIGHT ("the same value is applied to BOTH sides"); TransitionWidth is CONST or LINEAR "between the previous event and this event"; TransitionSuperelevation is LINEAR. The specification does not define CONST further, nor the sign of the ratio.
+
+- **Core:** `Referent.NewWidthEvent` and `Referent.NewSuperelevationEvent` set the type and the property set; `Referent.Width` and `Referent.Superelevation` read them, from any referent with the property set. Choices where IFC is silent: CONST keeps the previous width up to the event, where it changes; a positive superelevation rises away from the line. Without Side, an event applies to both sides.
+- **Road edges:** `RoadEdges.Of` turns the events into the offsets of a left and a right offset alignment: the width on the side, and the width times the cross slope in height. Widths follow their transitions, cross slopes change linearly, and both keep their values before the first and after the last event. A CONST change is spread over 1 mm (`RoadEdges.Step`), since an offset curve cannot jump. Width times slope is quadratic between events, so points are added until the linear offsets are within the tolerance (|Δw·Δs| / 4n² per part). Two events of a kind for one side at one distance are an error.
+- **Components:** Width Event and Superelevation Event (Name, Description, Distance, Side, their values, Station, property sets, classifications, GlobalId; a referent to connect to Alignment). Road Edges takes the referents and gives Left and Right as offset alignments with ids derived from the component, to connect to the Alignments input of the road: taking the referents instead of the alignment avoids a cycle. Deconstruct Referent has four new last outputs: Side, Width, Superelevation and Transition. The plan view draws a width event across the line on its sides, and the views add the values of events to their labels. Sample 19 has widths, cross slopes and the edges of its road.
+
+Checked by RoadEventTests (property sets, writing and reading in millimetres, edges against the widths and slopes, CONST changes, refused events, edges written as offset alignments) and the sample 19 test.
 
 ## Tests
 

@@ -307,6 +307,15 @@
   <data name="HorizontalLayoutFromVertices" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Icons\HorizontalLayoutFromVertices.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="WidthEvent" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Icons\WidthEvent.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="SuperelevationEvent" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Icons\SuperelevationEvent.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="RoadEdges" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Icons\RoadEdges.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="OffsetAlignment" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Icons\OffsetAlignment.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>

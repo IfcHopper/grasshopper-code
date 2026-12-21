@@ -52,6 +52,19 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void AlignmentFromVerticesSample_HasEventsAndEdges()
+        {
+            var road = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices")).Project.Alignments.Single();
+            Assert.Equal(new[] { 3.5, 4.5, 3.5 }, road.Referents.Where(r => r.Width.HasValue).Select(r => r.Width.Value.Width));
+            Assert.Equal(4, road.Referents.Count(r => r.Superelevation.HasValue));
+            Assert.Equal(new[] { "Left edge", "Right edge" }, road.Alignments.Select(a => a.Name));
+            var left = road.Alignments[0];
+            Assert.Empty(left.PathWarnings);
+            Assert.Equal(4.5, left.Offsets.At(150).Lateral, 6);
+            Assert.Equal(-4.5, road.Alignments[1].Offsets.At(150).Lateral, 6);
+        }
+
+        [Fact]
         public void AlignmentFromVerticesSample_ContainsTheRoadAlignment()
         {
             var model = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices"));

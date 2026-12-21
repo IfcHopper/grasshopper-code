@@ -361,7 +361,7 @@ namespace IfcHopper.Core.Model
     }
 
     /// <summary>IfcReferent: a named point along an alignment, e.g. a station.</summary>
-    public class Referent : TypedModelObject
+    public partial class Referent : TypedModelObject
     {
         public const string IfcClass = "IfcReferent";
 

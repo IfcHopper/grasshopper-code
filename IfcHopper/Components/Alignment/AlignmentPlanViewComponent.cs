@@ -82,6 +82,10 @@ namespace IfcHopper.Components
                 if (referent.DistanceAlong is double distance)
                 {
                     var frame = Frame(units.FromMetres(distance));
+                    // A width event shows its width across the line, on its side or both.
+                    if (referent.Width is WidthEvent width && width.Width > 0)
+                        foreach (var side in new[] { EventSide.Left, EventSide.Right }.Where(s => width.Side == EventSide.Both || width.Side == s))
+                            drawing.AddLine(frame.Origin, frame.Origin + frame.YAxis * (side == EventSide.Left ? 1 : -1) * units.FromMetres(width.Width), ReferentColour, 2);
                     var end = point.Value - frame.YAxis * tick * 3;
                     drawing.AddLine(point.Value, end, ReferentColour);
                     var label = new Plane(end - frame.YAxis * gap / 2, -frame.YAxis, frame.XAxis);
@@ -119,10 +123,19 @@ namespace IfcHopper.Components
             return referent.Placement != null ? units.ToPlane(referent.Placement).Origin : (Point3d?)null;
         }
 
-        internal static string ReferentText(Referent referent, ViewSettings settings) =>
-            referent.Station is double station
+        /// <summary>Name, station, and the value of a width or superelevation event.</summary>
+        internal static string ReferentText(Referent referent, ViewSettings settings)
+        {
+            var text = referent.Station is double station
                 ? $"{referent.Name ?? "Referent"} {FormatStation(settings.Units.FromMetres(station), 3, settings.Units.System)}"
                 : referent.Name ?? "Referent";
+            string Side(EventSide side) => side == EventSide.Both ? "" : " " + side.ToString().ToLowerInvariant();
+            if (referent.Width is WidthEvent width)
+                text += $"  W {Number(settings.Units.FromMetres(width.Width))}{Side(width.Side)}{(width.Transition == WidthTransition.Constant ? " const" : "")}";
+            if (referent.Superelevation is SuperelevationEvent slope)
+                text += $"  SE {Number(slope.Slope * 100)} %{Side(slope.Side)}";
+            return text;
+        }
 
         protected override Bitmap Icon => Properties.Resources.AlignmentPlanView;
 

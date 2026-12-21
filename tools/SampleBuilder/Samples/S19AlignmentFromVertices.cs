@@ -61,7 +61,8 @@ namespace SampleBuilder.Samples
                 plan, terrain, ground, groundView, length);
 
             // 4. Vertical vertices: the last one at the end of the plan.
-            const float heightY = Top + 620;
+            // Below Deconstruct Alignment of step 3 with all its outputs.
+            const float heightY = Top + 720;
             var stations = List(c, 0, heightY, "Stations", "0\n200\n430");
             var end = c.Native("Merge", 120, heightY);
             c.Wire(stations, end, "Data 1");
@@ -92,6 +93,37 @@ namespace SampleBuilder.Samples
             var view3D = c.Ifc("Alignment 3D View", Canvas.RightOf(profileView), heightY);
             c.Wire(road, view3D, "Alignment");
             c.Group("5. The road: plan, long section over the ground (heights x5) and 3D on the terrain", Canvas.Colours.Output, road, planView, profileView, view3D);
+
+            // 6. Widths and cross slopes as events along the road, and its edges from them.
+            const float eventY = heightY + 400;
+            var widthNames = List(c, 0, eventY, "Names", "Width 1\nWidth 2\nWidth 3");
+            var widthAt = List(c, 120, eventY, "Distances", "0\n150\n300");
+            var widthValues = List(c, 240, eventY, "Widths", "3.5\n4.5\n3.5");
+            var widths = c.Ifc("Width Event", 380, eventY);
+            c.Wire(widthNames, widths, "Name");
+            c.Wire(widthAt, widths, "Distance");
+            c.Wire(widthValues, widths, "Width");
+            var slopeY = eventY + 240;
+            var slopeNames = List(c, 0, slopeY, "Names", "Crown\nCurve left\nCurve right\nCrown again");
+            var slopeAt = List(c, 120, slopeY, "Distances", "0\n180\n180\n400");
+            var slopeSides = List(c, 240, slopeY, "Sides", "BOTH\nLEFT\nRIGHT\nBOTH");
+            var slopeValues = List(c, 360, slopeY, "Slopes", "-0.025\n0.03\n-0.03\n-0.025");
+            var slopes = c.Ifc("Superelevation Event", 500, slopeY);
+            c.Wire(slopeNames, slopes, "Name");
+            c.Wire(slopeAt, slopes, "Distance");
+            c.Wire(slopeSides, slopes, "Side");
+            c.Wire(slopeValues, slopes, "Superelevation");
+            var events = c.Native("Merge", Canvas.RightOf(slopes, 60), eventY);
+            c.Wire(widths, events, "Data 1");
+            c.Wire(slopes, events, "Data 2");
+            var edges = c.Ifc("Road Edges", Canvas.RightOf(events, 60), eventY);
+            c.Wire(events, edges, "Referents");
+            Canvas.Set(edges, "Type", "Edge");
+            c.Wire(events, road, "Referents");
+            c.Wire(edges, road, "Alignments", "Left");
+            c.Wire(edges, road, "Alignments", "Right");
+            c.Group("6. Width events (3.5 m each side, 4.5 m at 150 m) and cross slopes (2.5 % fall, tilted into the curve), at the road and as its edges",
+                Canvas.Colours.Ifc, widthNames, widthAt, widthValues, widths, slopeNames, slopeAt, slopeSides, slopeValues, slopes, events, edges);
 
             var project = c.Ifc("Project", Canvas.RightOf(view3D, 80), heightY);
             Canvas.Set(project, "Name", "Alignment from vertices");

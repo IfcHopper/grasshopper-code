@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using Grasshopper.Kernel;
+using IfcHopper.Core.Model;
 using IfcHopper.Types;
 
 namespace IfcHopper.Components
@@ -30,7 +31,16 @@ namespace IfcHopper.Components
             pManager.AddParameter(new PropertySetParam(), ComponentPropertySets.Name, ComponentPropertySets.NickName, ComponentPropertySets.OutputDescription, GH_ParamAccess.list);
             ComponentClassifications.RegisterOutput(this);
             RegisterPlacementOutput(pManager);
+            pManager.AddTextParameter(Side, "Si", "Width or superelevation event: LEFT, RIGHT or BOTH. Empty for other referents.", GH_ParamAccess.item);
+            pManager.AddNumberParameter(Width, "W", "Width event: the width from the line in document units, on the side or on each side (Pset_Width NominalWidth).", GH_ParamAccess.item);
+            pManager.AddNumberParameter(Superelevation, "SE", "Superelevation event: the cross slope as a ratio, positive rising away from the line.", GH_ParamAccess.item);
+            pManager.AddTextParameter(Transition, "Tr", "Width event: LINEAR, or CONST when the previous width holds up to here.", GH_ParamAccess.item);
         }
+
+        private const string Side = "Side", Width = "Width", Superelevation = "Superelevation", Transition = "Transition";
+
+        protected override bool IsAdvancedOutput(IGH_Param parameter) =>
+            base.IsAdvancedOutput(parameter) || parameter.Name == Side || parameter.Name == Width || parameter.Name == Superelevation || parameter.Name == Transition;
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
@@ -44,6 +54,17 @@ namespace IfcHopper.Components
             if (referent.DistanceAlong is double distance) DA.SetData(4, units.FromMetres(distance));
             if (referent.Station is double station) DA.SetData(5, units.FromMetres(station));
             SetMetadataOutputs(DA, referent, 6, 8);
+            if (referent.Width is WidthEvent width)
+            {
+                DA.SetData(Side, width.Side.ToString().ToUpperInvariant());
+                DA.SetData(Width, units.FromMetres(width.Width));
+                DA.SetData(Transition, width.Transition == WidthTransition.Constant ? "CONST" : "LINEAR");
+            }
+            if (referent.Superelevation is SuperelevationEvent slope)
+            {
+                DA.SetData(Side, slope.Side.ToString().ToUpperInvariant());
+                DA.SetData(Superelevation, slope.Slope);
+            }
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructReferent;
