@@ -35,7 +35,10 @@ namespace IfcHopper.Components
             ComponentClassifications.RegisterOutput(this);
             RegisterPlacementOutput(pManager);
             RegisterLinearPlacementOutput(pManager);
+            pManager.AddParameter(new AlignmentParam(), ComponentAlignments.ReferencesName, ComponentAlignments.ReferencesNickName, ComponentAlignments.ReferencesOutputDescription("part"), GH_ParamAccess.list);
         }
+
+        protected override bool IsAdvancedOutput(IGH_Param parameter) => base.IsAdvancedOutput(parameter) || ComponentAlignments.IsReferences(parameter);
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
@@ -52,6 +55,7 @@ namespace IfcHopper.Components
             DA.SetDataList(8, part.Elements.Select(e => new ElementGoo(e)));
             SetMetadataOutputs(DA, part, 9, 11);
             SetLinearPlacement(DA, part);
+            DA.SetDataList(ComponentAlignments.ReferencesName, part.ReferencedAlignments.Select(a => new AlignmentGoo(a)));
         }
 
         protected override Bitmap Icon => Properties.Resources.DeconstructFacilityPart;

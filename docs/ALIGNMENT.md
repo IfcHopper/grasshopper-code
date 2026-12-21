@@ -8,7 +8,7 @@ Status: **draft.** Steps 1 to 6 and Move Model are implemented. Scope comes from
 2. Create alignments in Grasshopper and write them as valid IFC4X3.
 3. Place objects along an alignment and write the placement as `IfcLinearPlacement`, so that it stays linked to the alignment.
 
-Out of scope for 1.1: solids swept along an alignment (1.2), offset curves (`IfcOffsetCurveByDistances`), width and superelevation events, and fitting transition curves to freeform Rhino curves.
+Out of scope for 1.1: solids swept along an alignment (1.2). Added on 2026-12-21 (steps 10 to 13): facilities that reference alignments, offset alignments (`IfcOffsetCurveByDistances`), width and superelevation events, and fitting transition curves to freeform Rhino curves.
 
 ## What 1.0 needs before release
 
@@ -128,6 +128,11 @@ Each step can be merged into this branch separately.
 6. (Done) Referent component, and Modify Alignment with in-place editing, including the objects placed on it, see [referents](#referents-step-6) and [editing](#editing-alignments-step-6).
 7. (Done) Move Model support (see [below](#moving-models-step-7)), documentation pages and release notes. Sample 18 shows creating alignments and placing objects along them.
 8. (Done) Plan, profile and 3D views, see [below](#viewing-alignments-step-8).
+9. (Done) Design from vertices, see [below](#designing-from-vertices-step-9).
+10. (Done) Facilities and facility parts that reference alignments, see [below](#facilities-that-reference-alignments-step-10).
+11. Offset alignments (`IfcOffsetCurveByDistances`).
+12. Width and superelevation events, and road edges from widths.
+13. Fitting a horizontal layout to a freeform Rhino curve.
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
 
@@ -252,6 +257,18 @@ A designer sets out a line in another order than IFC stores it: the straights be
 
 Checked by LayoutDesignTests (tangent lengths against the classical clothoid formulas, quarter-turn arcs, right turns, Bloss and Helmert transitions, overlaps and other errors; parabolas and circular arcs in height) and headless by --check-alignments in metres and millimetres, far from the origin: a clothoid curve between straights, draped over a sloping plane mesh every 10 m, the profile view with only the ground and with the heights, gradients with a parabola along the whole line, and an error for a curve larger than its straights.
 
+## Facilities that reference alignments (step 10)
+
+IFC 4.3 aggregates every alignment to the project or to a parent alignment and does not allow it to be contained in a spatial element. A spatial element can reference it with `IfcRelReferencedInSpatialStructure` ("Alignments can be related to a spatial element using IfcRelReferencedInSpatialStructure", concept Alignment Spatial Reference). The specification allows this; it neither requires nor recommends it.
+
+- **Core:** `Facility` and `FacilityPart` implement `IReferencesAlignments`: `ReferencedAlignments`, loaded on first access like the children. They are references, not children, so an alignment must also be in the project. Other spatial elements (sites, storeys, spaces) are not covered.
+- **Read:** the alignments in the `ReferencesElements` of the facility or part, by the IFC4X3 classes: xBIM 6.1 does not implement `RelatedElements` of the IFC4X3 relationship through the IFC4 interface. Each is the same object as in the project.
+- **Write:** one `IfcRelReferencedInSpatialStructure` per element, after the alignments. An alignment that is not in the model is an error, as for an object placed on it; one that is not written (IFC4, IFC2X3, or left out) is left out with a warning.
+- **In place:** only when the list was accessed. Alignments left out are removed from the element's relationships, which are deleted when empty; others in them (e.g. groups) stay. A deleted alignment leaves the relationships that referred to it.
+- **Components:** a last input Alignments on the six facility components, Railway Part and the other part components, Modify Facility and Modify Facility Part, and a last output on Deconstruct Facility and Deconstruct Facility Part. They are shown with the advanced parameters, unlike the Alignments of Project. Sample 18 references the track from the railway.
+
+Checked by AlignmentReferenceTests (write, read, refusal, IFC4, in-place edit and deletion, copies) and the sample 18 test.
+
 ## Tests
 
 - Positions of the fixture's signals and referents against the `CartesianPosition` values in the file.
@@ -269,3 +286,10 @@ Agreed on 2026-12-16:
 2. **Transition types:** all horizontal, vertical and cant types of IFC 4.3 can be created. (Until 2026-12-18 Helmert, Viennese bend and vertical clothoid were read only.)
 3. **Linear Placement input:** a distance along or a station value. Where a station occurs more than once the first place is used, with a warning; in the gap of a forward jump it is an error. (Until 2026-12-18 distance only.)
 4. **Child alignments** (several vertical layouts on one horizontal layout) can be created: Alignment without a horizontal layout, connected to the Alignments input of its parent. (Until 2026-12-18 read only.)
+
+Agreed on 2026-12-21:
+
+5. **Scope:** the features that were out of scope go into 1.1 rather than a later release.
+6. **Offsets:** offset curves are offset alignments, children of the alignment they follow, whose line is an `IfcOffsetCurveByDistances` on the line of the parent. Offsets change linearly with the distance along, which the specification does not prescribe.
+7. **Events:** width and superelevation events get their own components and are read and drawn; widths can also give the edges as offset alignments.
+8. **Fitting:** a new Horizontal Layout from Curve component fits lines, arcs and transitions to a freeform curve within a tolerance. Horizontal Layout keeps refusing freeform spans.

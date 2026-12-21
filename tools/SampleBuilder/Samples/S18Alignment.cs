@@ -152,7 +152,9 @@ namespace SampleBuilder.Samples
             c.Wire(site, project, "Sites");
             c.Wire(track, project, "Alignments");
             c.Wire(road, project, "Alignments");
-            c.Group("10. Objects go to the railway (flattened), alignments directly to the project", Canvas.Colours.Ifc, railway, site, project);
+            // The railway only references its track: the alignment itself belongs to the project.
+            c.Wire(track, railway, "Alignments");
+            c.Group("10. Objects go to the railway (flattened), alignments to the project; the railway references its track", Canvas.Colours.Ifc, railway, site, project);
             WriteFile(c, Canvas.RightOf(project, 80), Top, project, IfcName);
 
             // Construction curves and the profile, which is not where the road is.

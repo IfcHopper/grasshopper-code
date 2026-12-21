@@ -29,6 +29,16 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void AlignmentSample_RailwayReferencesItsTrack()
+        {
+            var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;
+            var railway = project.Sites.SelectMany(s => s.Facilities).Single(f => f.Type == FacilityType.Railway);
+            var track = Assert.Single(railway.ReferencedAlignments);
+            Assert.Contains(track, project.Alignments);
+            Assert.Equal("Railway", track.ObjectType);
+        }
+
+        [Fact]
         public void AlignmentFromVerticesSample_ContainsTheRoadAlignment()
         {
             var model = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices"));

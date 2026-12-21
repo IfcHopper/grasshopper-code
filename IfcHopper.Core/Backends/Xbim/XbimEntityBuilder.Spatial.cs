@@ -80,6 +80,7 @@ namespace IfcHopper.Core.Backends.Xbim
             AddPropertySets(child, entity);
             Classify(entity, child.Classifications);
             AddChildren(child, entity, childFrame);
+            if (child is IReferencesAlignments referencing) AddAlignmentReferences((IIfcSpatialElement)entity, referencing);
             return entity;
         }
 

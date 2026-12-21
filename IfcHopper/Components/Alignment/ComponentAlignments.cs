@@ -9,6 +9,23 @@ namespace IfcHopper.Components
     /// <summary>Layout and referent inputs shared by the components that create and modify alignments.</summary>
     internal static class ComponentAlignments
     {
+        /// <summary>Name of the input and output with the alignments a facility or facility part references; shown with the advanced parameters.</summary>
+        public const string ReferencesName = "Alignments";
+
+        public const string ReferencesNickName = "Als";
+
+        public static string ReferencesDescription(string owner) =>
+            $"Alignments that run through the {owner}, e.g. the tracks of a railway, referenced by it (IfcRelReferencedInSpatialStructure). " +
+            "An alignment belongs to the project: connect it to the Alignments input of Project or Modify Project too. Written to IFC4X3 files only.";
+
+        public const string ModifyReferencesNote =
+            " Connected: replaces the references, including clearing them when empty; the alignments themselves stay in the project. Unconnected: unchanged.";
+
+        public static string ReferencesOutputDescription(string owner) => $"Alignments the {owner} references (IfcRelReferencedInSpatialStructure).";
+
+        /// <summary>True for the references input or output, which components with metadata show with their advanced parameters.</summary>
+        public static bool IsReferences(IGH_Param parameter) => parameter.Name == ReferencesName && parameter is AlignmentParam;
+
         /// <summary>Difference in metres between the lengths of the layouts that is not reported.</summary>
         private const double LengthTolerance = 0.001;
 

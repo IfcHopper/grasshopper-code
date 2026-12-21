@@ -41,8 +41,11 @@ namespace IfcHopper.Components
             ComponentClassifications.RegisterInput(this, ComponentClassifications.Description);
             ComponentPlacement.RegisterInput(this, ComponentPlacement.Description);
             pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item);
-            for (int i = 5; i < 11; i++) pManager[i].Optional = true;
+            pManager.AddParameter(new AlignmentParam(), ComponentAlignments.ReferencesName, ComponentAlignments.ReferencesNickName, ComponentAlignments.ReferencesDescription("part"), GH_ParamAccess.list);
+            for (int i = 5; i < 12; i++) pManager[i].Optional = true;
         }
+
+        protected override bool IsAdvancedInput(IGH_Param parameter) => base.IsAdvancedInput(parameter) || ComponentAlignments.IsReferences(parameter);
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
@@ -68,6 +71,7 @@ namespace IfcHopper.Components
             if (!ApplyIdentityAndMetadata(DA, part, 10, 7, 9)) return;
             part.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, 5));
             part.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, 6));
+            part.ReferencedAlignments.AddRange(ComponentInputs.ValidItems<Alignment>(DA, 11));
             DA.SetData(0, new FacilityPartGoo(part));
         }
     }

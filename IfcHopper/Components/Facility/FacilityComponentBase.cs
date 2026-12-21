@@ -48,8 +48,11 @@ namespace IfcHopper.Components
             ComponentClassifications.RegisterInput(this, ComponentClassifications.Description);
             ComponentPlacement.RegisterInput(this, ComponentPlacement.Description);
             pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item);
-            for (int i = ChildrenIndex; i <= ChildrenIndex + 6; i++) pManager[i].Optional = true;
+            pManager.AddParameter(new AlignmentParam(), ComponentAlignments.ReferencesName, ComponentAlignments.ReferencesNickName, ComponentAlignments.ReferencesDescription("facility"), GH_ParamAccess.list);
+            for (int i = ChildrenIndex; i <= ChildrenIndex + 7; i++) pManager[i].Optional = true;
         }
+
+        protected override bool IsAdvancedInput(IGH_Param parameter) => base.IsAdvancedInput(parameter) || ComponentAlignments.IsReferences(parameter);
 
         /// <summary>Registers the children input at <see cref="ChildrenIndex"/>. Defaults to facility parts.</summary>
         protected virtual void RegisterChildrenInput(GH_InputParamManager pManager)
@@ -75,6 +78,7 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"'{type}' is not a predefined type; written as USERDEFINED.");
             facility.Spaces.AddRange(ComponentInputs.ValidItems<Space>(DA, ChildrenIndex + 1));
             facility.Elements.AddRange(ComponentInputs.ValidItems<Element>(DA, ChildrenIndex + 2));
+            facility.ReferencedAlignments.AddRange(ComponentInputs.ValidItems<Alignment>(DA, ChildrenIndex + 7));
             if (!ApplyIdentityAndMetadata(DA, facility, ChildrenIndex + 6, ChildrenIndex + 3, ChildrenIndex + 5)) return;
             DA.SetData(0, new FacilityGoo(facility));
         }

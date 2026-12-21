@@ -65,6 +65,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (element is Opening opening && opening.FillsLoaded && entity is IIfcOpeningElement ifcOpening) ApplyFills(opening, ifcOpening);
             }
             if (obj is Alignment alignment) ApplyAlignment(alignment, (IfcAlignment)entity, (Alignment)baseline);
+            // Alignments of the project are applied before the spatial tree, so new ones are found here.
+            if (obj is IReferencesAlignments referencing && referencing.ReferencedAlignmentsLoaded && entity is IIfcSpatialElement spatial)
+                Builder.SetAlignmentReferences(spatial, referencing, Delete);
             ApplyChildren(obj, entity, scope);
         }
 

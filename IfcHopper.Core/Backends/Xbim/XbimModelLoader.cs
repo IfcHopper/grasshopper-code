@@ -186,6 +186,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             var facility = Init(type == FacilityType.Building ? new Building() : new Facility(type.Value), entity);
             if (facility.HasPredefinedType) ReadPredefinedType(facility, entity);
+            facility.LoadReferencedAlignments(() => ReferencedAlignments(entity).Select(LoadAlignment));
             return LoadChildren(facility, entity);
         }
 
@@ -205,8 +206,18 @@ namespace IfcHopper.Core.Backends.Xbim
             ReadPredefinedType(part, entity);
             var usage = entity.GetType().GetProperty("UsageType")?.GetValue(entity)?.ToString();
             part.Usage = Enum.TryParse(usage, true, out FacilityUsage parsed) ? parsed : FacilityUsage.NotDefined;
+            part.LoadReferencedAlignments(() => ReferencedAlignments(entity).Select(LoadAlignment));
             return LoadChildren(part, entity);
         }
+
+        /// <summary>Alignments a spatial element references (IfcRelReferencedInSpatialStructure), in file order. Files without alignments have none.</summary>
+        /// <remarks>
+        /// By the IFC4X3 classes: their RelatedElements has another type than in IFC4, and xBIM 6.1 does not implement it through the IFC4 interface.
+        /// </remarks>
+        internal static IEnumerable<IfcAlignment> ReferencedAlignments(IIfcSpatialElement entity) =>
+            entity is global::Xbim.Ifc4x3.ProductExtension.IfcSpatialElement spatial
+                ? spatial.ReferencesElements.SelectMany(r => r.RelatedElements).OfType<IfcAlignment>().Distinct()
+                : Enumerable.Empty<IfcAlignment>();
 
         private Space LoadSpace(IIfcSpace entity)
         {
