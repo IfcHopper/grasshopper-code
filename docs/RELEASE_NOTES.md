@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.1.0 (unreleased)
+## 1.1.0
 
 Alignments and linear referencing for IFC 4.3: read, create and edit `IfcAlignment` with its layouts and referents, place objects along an alignment with `IfcLinearPlacement`, and draw alignments in plan, profile and 3D. Requirements are unchanged from 1.0.0.
 
@@ -52,7 +52,9 @@ Definitions saved with 1.0.2, 1.0.1 or 1.0.0 open with their wires and values. N
 
 ### Validation
 
-To be recorded when the release is made.
+- Release (2026-12-21), Windows x64, SDK 10.0.401: the Release build had no warnings; all 791 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 19 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. The added-parameter, alignment, alignment-view, class-colour, colour-preview, custom-preview, cut-body, goo, input, large-coordinate, runtime-message and saved-sample checks passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.2.26342.13001 (.NET 10). The saved-sample, input, runtime-message, added-parameter, alignment and alignment-view checks also passed with the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP.
+- The maintainer tested a build of the same code (1.1.0-alpha.14) by hand in the Rhino 9.2.26342.13001 window (.NET 10) before the release.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino 8 window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.0.2
 
