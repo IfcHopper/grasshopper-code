@@ -33,6 +33,7 @@ namespace SampleBuilder
                 ("8cc28d3c-9137-4103-bc05-1d9c37bfcc95", "Name|Description|Type|Horizontal|Vertical|Cant|Start Station|Property Sets|Classifications|GlobalId|Referents|Alignments", "Alignment", -1),
                 ("5f0e2b7a-c814-4d69-a3f5-96b1d7e8402c", "Alignment|Name|Description|Type|Horizontal|Vertical|Cant|Start Station|Referents|Property Sets|Classifications|Alignments", "Alignment", 1),
                 ("c4b07d1e-58f3-4a92-9e6d-2f71a80b3c65", "Name|Description|Type|Distance|Station|Property Sets|Classifications|GlobalId", "Referent", -1),
+                ("ab24b0e4-e401-4f9b-94fc-7da73fbb06bf", "Curve|Tolerance|Transition|Min Length", "Layout|Deviation", -1),
                 ("7ee84710-9572-42c0-a937-8d4982e9fda0", "Name|Description|Distance|Side|Width|Transition|Station|Property Sets|Classifications|GlobalId", "Referent", -1),
                 ("371a6fc9-9bb8-453e-84b1-710887343697", "Name|Description|Distance|Side|Superelevation|Station|Property Sets|Classifications|GlobalId", "Referent", -1),
                 ("e9b13ad0-c8d3-43a8-ab23-b94d49428b8e", "Referents|Left Name|Right Name|Type", "Left|Right", 3),

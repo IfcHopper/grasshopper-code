@@ -132,7 +132,7 @@ Each step can be merged into this branch separately.
 10. (Done) Facilities and facility parts that reference alignments, see [below](#facilities-that-reference-alignments-step-10).
 11. (Done) Offset alignments (`IfcOffsetCurveByDistances`), see [below](#offset-alignments-step-11).
 12. (Done) Width and superelevation events, and road edges from widths, see [below](#width-and-superelevation-events-step-12).
-13. Fitting a horizontal layout to a freeform Rhino curve.
+13. (Done) Fitting a horizontal layout to a freeform Rhino curve, see [below](#fitting-a-layout-to-a-curve-step-13).
 
 Steps 1 and 2 can ship in an early beta: they are useful on their own and do not write anything.
 
@@ -292,6 +292,17 @@ IFC 4.3 gives the width and the cross slope of a road at points along its alignm
 - **Components:** Width Event and Superelevation Event (Name, Description, Distance, Side, their values, Station, property sets, classifications, GlobalId; a referent to connect to Alignment). Road Edges takes the referents and gives Left and Right as offset alignments with ids derived from the component, to connect to the Alignments input of the road: taking the referents instead of the alignment avoids a cycle. Deconstruct Referent has four new last outputs: Side, Width, Superelevation and Transition. The plan view draws a width event across the line on its sides, and the views add the values of events to their labels. Sample 19 has widths, cross slopes and the edges of its road.
 
 Checked by RoadEventTests (property sets, writing and reading in millimetres, edges against the widths and slopes, CONST changes, refused events, edges written as offset alignments) and the sample 19 test.
+
+## Fitting a layout to a curve (step 13)
+
+A sketched line is a freeform curve; a layout is lines, arcs and transitions. Horizontal Layout keeps refusing freeform spans, so nothing is approximated without asking; Horizontal Layout from Curve fits them.
+
+- **Model:** the curvature of a layout is constant on lines and arcs and follows the shape of its transition type between their curvatures (`TransitionShape`), so clothoid, Bloss, cosine, sine and Helmert transitions can be fitted. Cubic transitions are polynomials in x rather than a shape of the curvature, and Viennese bends need a gravity centre line: they are not offered.
+- **Segmentation:** the curvature diagram of the samples, smoothed over about 1 % of them, is simplified (Douglas-Peucker in curvature). Flat runs at least Min Length long become lines (near 0) and arcs; between two of them is one transition, or two that meet at curvature 0 between curves that turn opposite ways. If that is not within the tolerance, transitions are split where the simplified diagram bends, with a free curvature there, which follows sketches whose curvature changes all along. Both are tried from a coarse diagram to a fine one, and the first layout within the tolerance is kept, so designed lines come back with their own segments.
+- **Fit:** Levenberg-Marquardt on the lengths and the free curvatures, with the points of the layout at the distances of the samples against the samples, and the length of the layout against that of the curve. The layout starts at the start of the curve in its direction. The deviation is the largest distance from a sample to the layout.
+- **Component:** Horizontal Layout from Curve (Curve, Tolerance (default ten times the document tolerance), Transition, Min Length; Layout and Deviation). It samples the plan of the curve every 0.5 m, from 200 to 2000 samples, warns when the result is not within the tolerance (corners cannot be followed) and lists the segment types in a remark. Sample 19 fits a sketched path.
+
+Checked by LayoutFitTests: layouts of clothoids and of reverse Bloss curves come back with their own segments (within 1e-11 m); with noisy curvature; a sine wave and a cubic within 5 cm in 7 parts; refused inputs. In Rhino 8, the interpolated curve of sample 19 fits within 5 cm in 7 clothoids.
 
 ## Tests
 

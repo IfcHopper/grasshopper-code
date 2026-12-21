@@ -54,7 +54,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void AlignmentFromVerticesSample_HasEventsAndEdges()
         {
-            var road = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices")).Project.Alignments.Single();
+            var road = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices")).Project.Alignments.Single(a => a.Name == "Road");
             Assert.Equal(new[] { 3.5, 4.5, 3.5 }, road.Referents.Where(r => r.Width.HasValue).Select(r => r.Width.Value.Width));
             Assert.Equal(4, road.Referents.Count(r => r.Superelevation.HasValue));
             Assert.Equal(new[] { "Left edge", "Right edge" }, road.Alignments.Select(a => a.Name));
@@ -65,10 +65,22 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void AlignmentFromVerticesSample_HasTheSketchedPathFitted()
+        {
+            var sketched = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices")).Project.Alignments.Single(a => a.Name == "Sketched path");
+            Assert.Empty(sketched.PathWarnings);
+            Assert.True(sketched.Horizontal.Segments.Count >= 3);
+            Assert.Contains(sketched.Horizontal.Segments, s => s.Type == "CLOTHOID");
+            // The curve runs 400 m along X from (0, -250) to (400, -240).
+            var end = sketched.Path.PlacementAt(sketched.Path.Length).Origin;
+            Assert.True(System.Math.Abs(end[0] - 400) < 0.05 && System.Math.Abs(end[1] + 240) < 0.05, $"{end[0]}, {end[1]}");
+        }
+
+        [Fact]
         public void AlignmentFromVerticesSample_ContainsTheRoadAlignment()
         {
             var model = IfcBackend.Reader.Read(SampleIfc("19 Alignment from Vertices"));
-            var alignment = Assert.Single(model.Project.Alignments);
+            var alignment = Assert.Single(model.Project.Alignments, a => a.Name == "Road");
             Assert.True(alignment.Horizontal?.Length > 0, "The road has no horizontal layout.");
             Assert.NotNull(alignment.Vertical);
         }

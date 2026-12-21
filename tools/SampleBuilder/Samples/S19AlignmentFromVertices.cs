@@ -15,7 +15,7 @@ namespace SampleBuilder.Samples
             "A road designed in the usual order: the straights between vertices with a radius and transitions at each, then the line draped over the terrain, then the gradients between vertical vertices with a vertical curve at each.\n" +
             "The layouts are the same as from segments: IFC keeps the segments, not the vertices. Lengths are in metres, radii are given without sign.";
 
-        public override System.Collections.Generic.IEnumerable<string> ExpectedMessages => new[] { "only the ground is drawn" };
+        public override System.Collections.Generic.IEnumerable<string> ExpectedMessages => new[] { "only the ground is drawn", "segments: " };
 
         protected override void BuildBody(Canvas c)
         {
@@ -125,9 +125,24 @@ namespace SampleBuilder.Samples
             c.Group("6. Width events (3.5 m each side, 4.5 m at 150 m) and cross slopes (2.5 % fall, tilted into the curve), at the road and as its edges",
                 Canvas.Colours.Ifc, widthNames, widthAt, widthValues, widths, slopeNames, slopeAt, slopeSides, slopeValues, slopes, events, edges);
 
+            // 7. A sketched line: an interpolated curve, fitted with lines, arcs and clothoids within 5 cm.
+            var sketchY = slopeY + 280;
+            var sketch = c.Native("Interpolate", 0, sketchY);
+            Canvas.Set(sketch, "Vertices", new Point3d(0, -250, 0), new Point3d(120, -215, 0), new Point3d(260, -280, 0), new Point3d(400, -240, 0));
+            var fitted = c.Ifc("Horizontal Layout from Curve", Canvas.RightOf(sketch, 80), sketchY);
+            c.Wire(sketch, fitted, "Curve");
+            Canvas.Set(fitted, "Tolerance", 0.05);
+            var sketched = c.Ifc("Alignment", Canvas.RightOf(fitted, 80), sketchY);
+            Canvas.Set(sketched, "Name", "Sketched path");
+            c.Wire(fitted, sketched, "Horizontal", "Layout");
+            var sketchedLine = c.Ifc("Deconstruct Alignment", Canvas.RightOf(sketched), sketchY);
+            c.Wire(sketched, sketchedLine, "Alignment");
+            c.Group("7. A sketched curve (Interpolate), fitted with lines, arcs and clothoids within 5 cm: Deviation tells how close", Canvas.Colours.Ifc, sketch, fitted, sketched, sketchedLine);
+
             var project = c.Ifc("Project", Canvas.RightOf(view3D, 80), heightY);
             Canvas.Set(project, "Name", "Alignment from vertices");
             c.Wire(road, project, "Alignments");
+            c.Wire(sketched, project, "Alignments");
             WriteFile(c, Canvas.RightOf(project, 80), heightY, project, IfcName);
 
             // The first profile view is only the ground; the road's own one replaces it below.
