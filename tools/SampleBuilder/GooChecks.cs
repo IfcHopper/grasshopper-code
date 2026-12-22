@@ -46,7 +46,7 @@ namespace SampleBuilder
             if (unitsGoo.Read(invalidUnits) || unitsGoo.IsValid)
                 throw new InvalidOperationException("An unknown saved unit must invalidate the Units value.");
 
-            foreach (var name in new[] { "ElementParam", "PlacementParam", "ProfileParam" })
+            foreach (var name in new[] { "ElementParam", "PlacementParam", "ProfileParam", "SolidParam" })
             {
                 var type = plugin.GetType("IfcHopper.Types." + name, throwOnError: true);
                 var parameter = (IGH_Param)Activator.CreateInstance(type);

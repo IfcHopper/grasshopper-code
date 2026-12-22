@@ -232,13 +232,15 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
-        public void SolidsAreWrittenFaceted_UntilWritingSolidsIsSupported()
+        public void Solids_AreWrittenAsSolids_RelativeToThePlacement()
         {
             var element = new Element { Placement = Placement.Translation(1, 0, 0) };
             element.Body.Add(Box(position: Rotation(0, new[] { 1.0, 0, 0 })));
 
             var read = GeometryReadTests.ReadElement(GeometryTests.Write(element));
-            var mesh = Assert.IsType<MeshGeometry>(Assert.Single(read.Body));
+            var solid = Assert.IsType<ExtrudedAreaSolid>(Assert.Single(read.Body));
+            Assert.Equal(new[] { 1.0, 0, 0 }, solid.Position.Origin);
+            var mesh = solid.ToMesh();
             Assert.True(mesh.IsClosed);
             Assert.Equal(24, mesh.SignedVolume(), 6);
             Assert.Equal(0, mesh.Vertices.Min(v => v[0]), 6);

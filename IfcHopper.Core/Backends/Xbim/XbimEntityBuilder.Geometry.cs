@@ -21,28 +21,57 @@ namespace IfcHopper.Core.Backends.Xbim
             New<IIfcProductDefinitionShape>(s => s.Representations.AddRange(representations));
 
         /// <summary>
-        /// Body representation relative to the element placement: one IfcPolygonalFaceSet per mesh, or in IFC2X3 one IfcFacetedBrep per
-        /// mesh (IfcFaceBasedSurfaceModels when a mesh is open).
+        /// Body representation relative to the element placement. Extruded and revolved solids are written as solids (see
+        /// XbimEntityBuilder.Solids.cs); meshes, and solids the schema cannot hold, as one IfcPolygonalFaceSet each, or in IFC2X3 as one
+        /// IfcFacetedBrep each (IfcFaceBasedSurfaceModels when a mesh is open). The type follows IfcShapeRepresentationTypes: Tessellation,
+        /// SweptSolid, AdvancedSweptSolid or SurfaceOrSolidModel; in IFC2X3 Brep, SweptSolid, SolidModel or SurfaceModel. IFC2X3 cannot mix
+        /// open meshes with solids, so such a body is written faceted as a SurfaceModel, with a warning.
         /// </summary>
-        internal IIfcShapeRepresentation NewBodyRepresentation(IEnumerable<MeshGeometry> meshes, Placement placement)
+        /// <param name="body">The items, in the coordinates the placement is given in (world for elements), metres.</param>
+        /// <param name="placement">The placement the representation is relative to.</param>
+        /// <param name="reuse">An existing IFC item to use for a body item instead of writing it (in-place edits keep unchanged solids); null to write.</param>
+        internal IIfcShapeRepresentation NewBodyRepresentation(IEnumerable<BodyItem> body, Placement placement, Func<BodyItem, IIfcRepresentationItem> reuse = null)
         {
-            var local = meshes.Select(m => m.Transform(placement.PointToLocal)).ToList();
+            var items = body.ToList();
+            var toLocal = placement.ToAffine().Inverse();
+            var local = items.Select(i => i.Transform(toLocal)).ToList();
+            var faceted = false;
+            if (_schema == IfcSchema.Ifc2x3 && local.Any(i => i is SweptAreaSolid) && local.Any(i => !(i is SweptAreaSolid) && !i.ToMesh().IsClosed))
+            {
+                Warn("IFC2X3 bodies cannot mix open meshes with solids: such bodies are written faceted as surface models.");
+                faceted = true;
+            }
+            var solids = new List<IIfcRepresentationItem>();
+            var meshes = new List<MeshGeometry>();
+            foreach (var (item, original) in local.Zip(items, (l, o) => (l, o)))
+            {
+                var kept = faceted ? null : reuse?.Invoke(original);
+                if (kept != null)
+                {
+                    solids.Add(kept);
+                    continue;
+                }
+                var solid = !faceted && item is SweptAreaSolid swept ? NewSolid(swept) : null;
+                if (solid != null) solids.Add(Styled(solid, item.Colour));
+                else meshes.Add(item.ToMesh());
+            }
+
             string type;
-            List<IIfcRepresentationItem> items;
+            List<IIfcRepresentationItem> written;
             if (_schema != IfcSchema.Ifc2x3)
             {
-                type = "Tessellation";
-                items = local.Select(m => Styled(NewFaceSet(m), m.Colour)).ToList();
+                written = solids.Concat(meshes.Select(m => Styled(NewFaceSet(m), m.Colour))).ToList();
+                type = solids.Count == 0 ? "Tessellation" : SolidRepresentationType(solids, meshes.Count);
             }
-            else if (local.All(m => m.IsClosed))
+            else if (meshes.All(m => m.IsClosed))
             {
-                type = "Brep";
-                items = local.Select(m => Styled(New<IIfcFacetedBrep>(b => b.Outer = New<IIfcClosedShell>(s => s.CfsFaces.AddRange(NewFaces(m)))), m.Colour)).ToList();
+                written = solids.Concat(meshes.Select(m => Styled(New<IIfcFacetedBrep>(b => b.Outer = New<IIfcClosedShell>(s => s.CfsFaces.AddRange(NewFaces(m)))), m.Colour))).ToList();
+                type = solids.Count == 0 ? "Brep" : meshes.Count == 0 ? "SweptSolid" : "SolidModel";
             }
             else
             {
                 type = "SurfaceModel";
-                items = local.Select(m => Styled(New<IIfcFaceBasedSurfaceModel>(s =>
+                written = meshes.Select(m => Styled(New<IIfcFaceBasedSurfaceModel>(s =>
                     s.FbsmFaces.Add(New<IIfcConnectedFaceSet>("IfcConnectedFaceSet", f => f.CfsFaces.AddRange(NewFaces(m))))), m.Colour)).ToList();
             }
             return New<IIfcShapeRepresentation>(r =>
@@ -50,7 +79,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 r.ContextOfItems = BodyContext();
                 r.RepresentationIdentifier = BodyIdentifier;
                 r.RepresentationType = type;
-                r.Items.AddRange(items);
+                r.Items.AddRange(written);
             });
         }
 

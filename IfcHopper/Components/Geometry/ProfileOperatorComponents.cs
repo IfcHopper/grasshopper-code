@@ -52,7 +52,7 @@ namespace IfcHopper.Components
             }
             catch (ArgumentException e)
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message);
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, MessageOf(e));
             }
         }
 
@@ -120,7 +120,7 @@ namespace IfcHopper.Components
             }
             catch (ArgumentException e)
             {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message);
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, MessageOf(e));
             }
         }
 

@@ -274,7 +274,7 @@ namespace IfcHopper.Tests
             var firstMesh = Assert.Single(first.Read(product));
             var secondMesh = Assert.Single(second.Read(product));
             Assert.NotSame(firstMesh, secondMesh);
-            Assert.Equal(mesh.SignedVolume(), secondMesh.SignedVolume(), 9);
+            Assert.Equal(mesh.SignedVolume(), secondMesh.ToMesh().SignedVolume(), 9);
             Assert.Equal(1, facets.Computations);
         }
 

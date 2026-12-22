@@ -17,5 +17,7 @@ namespace IfcHopper.Core.IO
         public static IIfcWriter Writer { get; } = new XbimIfcWriter(Schema);
         /// <summary>Profiles saved as text and read back.</summary>
         public static IProfileText ProfileText { get; } = new XbimProfileText(Schema);
+        /// <summary>Extruded and revolved solids saved as text and read back.</summary>
+        public static ISolidText SolidText { get; } = new XbimSolidText(Schema);
     }
 }

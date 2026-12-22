@@ -10,6 +10,12 @@ namespace IfcHopper.Core.Geometry
         public readonly List<int[]> Faces = new List<int[]>();
         public bool Closed;
 
+        public int AddPoint(double[] point)
+        {
+            Vertices.Add(point);
+            return Vertices.Count - 1;
+        }
+
         public List<int> AddLoop(IEnumerable<double[]> points) =>
             points.Select(p => { Vertices.Add(p); return Vertices.Count - 1; }).ToList();
 

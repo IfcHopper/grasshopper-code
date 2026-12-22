@@ -33,6 +33,12 @@ namespace IfcHopper.Core.Model
         /// <summary>The area of the profile as closed regions (an outer loop with holes) in the profile's XY plane; empty for a curve.</summary>
         internal abstract List<Region> Regions();
 
+        /// <summary>The same profile with every length multiplied by <paramref name="factor"/> (positive), e.g. to convert units; angles are kept.</summary>
+        internal abstract Profile Scaled(double factor);
+
+        private protected static Affine ScaledOrigin(Affine transform, double factor) =>
+            transform == null ? null : new Affine(Vector3.Scale(transform.Origin, factor), transform.X, transform.Y, transform.Z);
+
         /// <summary>The open polylines of a curve profile in its XY plane; empty for an area.</summary>
         internal virtual List<List<double[]>> Lines() => new List<List<double[]>>();
 
@@ -78,6 +84,9 @@ namespace IfcHopper.Core.Model
         /// <inheritdoc />
         public override IReadOnlyList<CompositeCurve> Curves() => new[] { Outer }.Concat(_holes).ToList();
 
+        internal override Profile Scaled(double factor) =>
+            new ArbitraryProfile(Outer.Transform(Affine.Scaling(factor)), _holes.Select(h => h.Transform(Affine.Scaling(factor))), Name);
+
         /// <summary>
         /// True when the curves bound an area: no curve crosses itself or another, and the holes lie inside the outer curve (checked on the
         /// faceted curves). Profiles read from files are not refused when false, so that slightly invalid outlines still show.
@@ -107,6 +116,8 @@ namespace IfcHopper.Core.Model
         internal override List<Region> Regions() => new List<Region>();
 
         internal override List<List<double[]>> Lines() => new List<List<double[]>> { Curve.Points() };
+
+        internal override Profile Scaled(double factor) => new OpenProfile(Curve.Transform(Affine.Scaling(factor)), Name);
 
         /// <inheritdoc />
         public override IReadOnlyList<CompositeCurve> Curves() => new[] { Curve };
@@ -142,6 +153,8 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() =>
             new List<Region> { new Region { Outer = _loops[0].ToList(), Holes = _loops.Skip(1).Select(l => l.ToList()).ToList() } };
+
+        internal override Profile Scaled(double factor) => new CenterLineProfile(Curve.Transform(Affine.Scaling(factor)), Thickness * factor, Name);
 
         /// <inheritdoc />
         public override IReadOnlyList<CompositeCurve> Curves() =>
@@ -207,6 +220,9 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() => new List<Region>();
 
+        internal override Profile Scaled(double factor) =>
+            new OpenCrossProfile(HorizontalWidths, _widths.Select(w => w * factor), _slopes, _tags, _offset?.Select(c => c * factor).ToArray(), Name);
+
         /// <inheritdoc />
         /// <remarks>Empty when all widths are 0.</remarks>
         public override IReadOnlyList<CompositeCurve> Curves()
@@ -271,6 +287,9 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() => Parent.Regions().Select(r => r.Transform(Operator)).ToList();
 
+        // Scaling commutes with the operator's linear part, so only its origin scales.
+        internal override Profile Scaled(double factor) => new DerivedProfile(Parent.Scaled(factor), ScaledOrigin(Operator, factor), Name, Label);
+
         /// <inheritdoc />
         public override IReadOnlyList<CompositeCurve> Curves() => Parent.Curves().Select(c => c.Transform(Operator)).ToList();
 
@@ -304,6 +323,8 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() => Parent.Regions().Select(r => r.Transform(Mirror)).ToList();
 
+        internal override Profile Scaled(double factor) => new MirroredProfile(Parent.Scaled(factor), Name, Label);
+
         /// <inheritdoc />
         public override IReadOnlyList<CompositeCurve> Curves() => Parent.Curves().Select(c => c.Transform(Mirror)).ToList();
 
@@ -336,6 +357,8 @@ namespace IfcHopper.Core.Model
         public override bool IsCurve => _profiles[0].IsCurve;
 
         internal override List<Region> Regions() => _profiles.SelectMany(p => p.Regions()).ToList();
+
+        internal override Profile Scaled(double factor) => new CompositeProfile(_profiles.Select(p => p.Scaled(factor)), Name, Label);
 
         /// <inheritdoc />
         public override IReadOnlyList<CompositeCurve> Curves() => _profiles.SelectMany(p => p.Curves()).ToList();

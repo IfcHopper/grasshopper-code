@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Tapered Extrusion: a red prism narrowing from its front face (start profile) to a smaller back face (end profile). -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M3.5,10.5 L13.5,3.5 H18.5 L13.5,10.5 Z" fill="#F7A3A8" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M13.5,10.5 L18.5,3.5 V8.5 L13.5,20.5 Z" fill="#C01E2A" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="3.5" y="10.5" width="10" height="10" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="4" y="11" width="9" height="1" fill="#F7A3A8"/>
+</svg>

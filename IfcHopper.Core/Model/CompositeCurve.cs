@@ -143,11 +143,21 @@ namespace IfcHopper.Core.Model
         public override CurveSegment Reversed() => new ArcSegment(Position, SemiAxis1, SemiAxis2, StartAngle + Sweep, -Sweep, _end, _start);
 
         /// <summary>The arc moved by a rigid transform; any other transform (scaling, mirroring, shear) gives the exact B-spline of the arc, transformed.</summary>
-        internal override CurveSegment Transform(Affine transform) =>
-            IsRigid(transform)
-                ? new ArcSegment(transform.Compose(Position), SemiAxis1, SemiAxis2, StartAngle, Sweep, _start == null ? null : transform.Apply(_start),
-                    _end == null ? null : transform.Apply(_end))
-                : ToNurbs().Transform(transform);
+        internal override CurveSegment Transform(Affine transform)
+        {
+            if (IsRigid(transform))
+                return new ArcSegment(transform.Compose(Position), SemiAxis1, SemiAxis2, StartAngle, Sweep, _start == null ? null : transform.Apply(_start),
+                    _end == null ? null : transform.Apply(_end));
+            // A uniform scale times a rotation keeps an arc an arc, with its semi-axes scaled (units, similar solids).
+            if (transform.UniformScale is double s)
+            {
+                var placed = transform.Compose(Position);
+                var position = new Affine(placed.Origin, Scale(placed.X, 1 / s), Scale(placed.Y, 1 / s), Scale(placed.Z, 1 / s));
+                return new ArcSegment(position, SemiAxis1 * s, SemiAxis2 * s, StartAngle, Sweep, _start == null ? null : transform.Apply(_start),
+                    _end == null ? null : transform.Apply(_end));
+            }
+            return ToNurbs().Transform(transform);
+        }
 
         /// <summary>
         /// The same arc as a rational quadratic B-spline: one piece per quarter turn or less, each with its middle weight cos(Δ/2), so the

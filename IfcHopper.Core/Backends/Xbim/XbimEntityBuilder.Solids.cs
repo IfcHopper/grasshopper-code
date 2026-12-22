@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using IfcHopper.Core.Geometry;
+using IfcHopper.Core.IO;
+using IfcHopper.Core.Model;
+using Xbim.Ifc4.Interfaces;
+using Xbim.Ifc4.MeasureResource;
+
+namespace IfcHopper.Core.Backends.Xbim
+{
+    /// <summary>
+    /// Writes extruded and revolved solids, plain and tapered (step 3 of the 1.2 design, docs/PARAMETRIC_GEOMETRY.md). In the coordinates
+    /// of the element placement, lengths in the file's length unit and angles in its plane angle unit.
+    /// </summary>
+    /// <remarks>
+    /// Downgrades, each with a warning: IFC2X3 has no tapered solids, so they are faceted; a tapered solid whose end profile cannot be
+    /// written as IfcTaperedSweptAreaProfiles asks (a crane rail start in IFC4 and later, a sheared derived end) is faceted too.
+    /// </remarks>
+    internal sealed partial class XbimEntityBuilder
+    {
+        /// <summary>
+        /// The solid as an IFC item, or null when it is to be faceted (with a warning). <paramref name="solid"/> is in the coordinates of the
+        /// representation, in metres.
+        /// </summary>
+        private IIfcRepresentationItem NewSolid(SweptAreaSolid solid)
+        {
+            var tapered = solid is ExtrudedAreaSolidTapered || solid is RevolvedAreaSolidTapered;
+            if (tapered && _schema == IfcSchema.Ifc2x3)
+            {
+                Warn("Tapered extruded and revolved solids are written faceted in IFC2X3, which has no tapered solids.");
+                return null;
+            }
+            if (tapered && !TaperWritable(solid))
+            {
+                Warn("Tapered solids whose end profile IFC cannot pair with the start profile (a crane rail start, a sheared derived end) are written faceted.");
+                return null;
+            }
+
+            var area = NewProfile(solid.SweptArea);
+            var position = NewAxis(solid.Position);
+            switch (solid)
+            {
+                case ExtrudedAreaSolidTapered t:
+                    return New<IIfcExtrudedAreaSolidTapered>(s => Extruded(s, t, area, position, NewProfile(t.EndSweptArea)));
+                case ExtrudedAreaSolid e:
+                    return New<IIfcExtrudedAreaSolid>(s => Extruded(s, e, area, position, null));
+                case RevolvedAreaSolidTapered t:
+                    return New<IIfcRevolvedAreaSolidTapered>(s => Revolved(s, t, area, position, NewProfile(t.EndSweptArea)));
+                case RevolvedAreaSolid r:
+                    return New<IIfcRevolvedAreaSolid>(s => Revolved(s, r, area, position, null));
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>The solid with its colour as an IfcStyledItem, or null when it would be faceted (with a warning); for saved solids.</summary>
+        internal IIfcRepresentationItem NewStyledSolid(SweptAreaSolid solid)
+        {
+            var item = NewSolid(solid);
+            return item == null ? null : Styled(item, solid.Colour);
+        }
+
+        private void Extruded(IIfcExtrudedAreaSolid s, ExtrudedAreaSolid solid, IIfcProfileDef area, IIfcAxis2Placement3D position, IIfcProfileDef end)
+        {
+            s.SweptArea = area;
+            s.Position = position;
+            s.ExtrudedDirection = NewDirection(solid.Direction);
+            s.Depth = new IfcPositiveLengthMeasure(solid.Depth * _fromMetres);
+            if (s is IIfcExtrudedAreaSolidTapered tapered) tapered.EndSweptArea = end;
+        }
+
+        private void Revolved(IIfcRevolvedAreaSolid s, RevolvedAreaSolid solid, IIfcProfileDef area, IIfcAxis2Placement3D position, IIfcProfileDef end)
+        {
+            s.SweptArea = area;
+            s.Position = position;
+            s.Axis = New<IIfcAxis1Placement>(a =>
+            {
+                a.Location = NewPoint(solid.AxisOrigin.Select(v => v * _fromMetres));
+                a.Axis = NewDirection(solid.AxisDirection);
+            });
+            s.Angle = new IfcPlaneAngleMeasure(solid.Angle / _units.Angle.ToSi);
+            if (s is IIfcRevolvedAreaSolidTapered tapered) tapered.EndSweptArea = end;
+        }
+
+        /// <summary>
+        /// Whether the written start and end profiles keep IfcTaperedSweptAreaProfiles: a crane rail start becomes an arbitrary profile after
+        /// IFC2X3, and a sheared derived end a faceted arbitrary one, so neither pairs with the other profile any more.
+        /// </summary>
+        private bool TaperWritable(SweptAreaSolid solid)
+        {
+            var end = solid is ExtrudedAreaSolidTapered e ? e.EndSweptArea : ((RevolvedAreaSolidTapered)solid).EndSweptArea;
+            if (end is DerivedProfile derived) return !IsShear(derived.Operator);
+            return !(solid.SweptArea is CraneRailAShapeProfile || solid.SweptArea is CraneRailFShapeProfile);
+        }
+
+        /// <summary>A rigid placement in metres as an IfcAxis2Placement3D in file units; the default axes are left out.</summary>
+        private IIfcAxis2Placement3D NewAxis(Affine placement) => NewAxis(new Placement(placement.Origin, placement.X, placement.Z));
+
+        /// <summary>Representation type for items, by the IFC 4.3 IfcShapeRepresentationTypes function.</summary>
+        private static string SolidRepresentationType(IReadOnlyCollection<IIfcRepresentationItem> solids, int others)
+        {
+            if (others > 0) return "SurfaceOrSolidModel";
+            return solids.Any(s => s is IIfcExtrudedAreaSolidTapered || s is IIfcRevolvedAreaSolidTapered) ? "AdvancedSweptSolid" : "SweptSolid";
+        }
+    }
+}

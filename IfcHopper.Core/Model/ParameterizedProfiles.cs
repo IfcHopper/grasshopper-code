@@ -54,6 +54,13 @@ namespace IfcHopper.Core.Model
         /// <remarks>The outline at <see cref="Position"/>, outer loop first; crane rails without their head radius, as drawn.</remarks>
         public sealed override IReadOnlyList<CompositeCurve> Curves() => Position == null ? Outline() : Outline().Select(c => c.Transform(Position)).ToList();
 
+        internal sealed override Profile Scaled(double factor)
+        {
+            var type = ProfileType.Of(this);
+            var values = type.Values(this).Select((v, i) => type.Dimensions[i].Kind == ProfileDimensionKind.Length ? v * factor : v).ToList();
+            return type.Create(values, ScaledOrigin(Position, factor), Name);
+        }
+
         internal sealed override List<Region> Regions()
         {
             var region = new Region { Outer = _loops[0].ToList(), Holes = _loops.Skip(1).Select(l => l.ToList()).ToList() };

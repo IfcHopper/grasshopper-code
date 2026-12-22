@@ -52,9 +52,13 @@ namespace IfcHopper.Core.Backends.Xbim
             _raw = raw;
         }
 
-        public List<MeshGeometry> Read(IIfcProduct product)
+        /// <summary>
+        /// Items of the Body of a product in world coordinates (metres): extruded and revolved solids (plain and tapered) as solids, other
+        /// items faceted. Items that cannot be read are listed in the skipped collection.
+        /// </summary>
+        public List<BodyItem> Read(IIfcProduct product)
         {
-            var meshes = new List<MeshGeometry>();
+            var meshes = new List<BodyItem>();
             var items = BodyRepresentations(product).SelectMany(r => r.Items).ToList();
             if (items.Count == 0) return meshes;
 
@@ -78,10 +82,10 @@ namespace IfcHopper.Core.Backends.Xbim
             return meshes;
         }
 
-        /// <summary>Meshes of the Body representation maps of a type, in type coordinates (metres).</summary>
-        public List<MeshGeometry> Read(IIfcTypeProduct type)
+        /// <summary>Items of the Body representation maps of a type, in type coordinates (metres), as for products.</summary>
+        public List<BodyItem> Read(IIfcTypeProduct type)
         {
-            var meshes = new List<MeshGeometry>();
+            var meshes = new List<BodyItem>();
             foreach (var map in BodyMaps(type))
             {
                 Affine origin;
@@ -137,6 +141,9 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private Colour StyleColour(IIfcRepresentationItem item) => SurfaceColour(_styles.Of(item));
 
+        /// <summary>The colour of the item's own style, or null.</summary>
+        internal Colour StyleColourOf(IIfcRepresentationItem item) => StyleColour(item);
+
         /// <summary>Colour of the first surface style of styled items (IFC4 styles or IFC2X3 style assignments), or null.</summary>
         internal static Colour SurfaceColour(IEnumerable<IIfcStyledItem> styledItems)
         {
@@ -168,7 +175,7 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Adds the meshes of an item; its own style wins over <paramref name="inherited"/> (the style of an enclosing mapped item).</summary>
-        private void AddItem(IIfcRepresentationItem item, Affine transform, Colour inherited, List<MeshGeometry> meshes, bool isMappedSource = false)
+        private void AddItem(IIfcRepresentationItem item, Affine transform, Colour inherited, List<BodyItem> meshes, bool isMappedSource = false)
         {
             try
             {
@@ -183,6 +190,17 @@ namespace IfcHopper.Core.Backends.Xbim
                         foreach (var inner in source.MappedRepresentation.Items) AddItem(inner, mappedTransform, colour, meshes, isMappedSource: true);
                     }
                     finally { _mapping.Remove(mapped); }
+                    return;
+                }
+
+                // Solids stay solids: built in file units, moved, then scaled to metres. A solid of a type's map is built once and shared.
+                var solid = isMappedSource ? _mappedFacets.GetSolid(item, Solid) : Solid(item);
+                if (solid != null)
+                {
+                    var placed = solid.Transform(transform).Scaled(_toMetres).WithColour(colour);
+                    // The entity is kept for in-place edits only for the product's own items, not for those of a type's map.
+                    if (!isMappedSource) placed.Source = item;
+                    meshes.Add(placed);
                     return;
                 }
 
@@ -208,7 +226,19 @@ namespace IfcHopper.Core.Backends.Xbim
         internal sealed class FacetCache
         {
             private readonly Dictionary<int, LocalMesh> _facets = new Dictionary<int, LocalMesh>();
+            private readonly Dictionary<int, SweptAreaSolid> _solids = new Dictionary<int, SweptAreaSolid>();
+
+            /// <summary>Facets and solids built for mapped source items.</summary>
             internal int Computations { get; private set; }
+
+            /// <summary>The solid of a mapped source item, built once (null when the item is not a solid IfcHopper keeps).</summary>
+            internal SweptAreaSolid GetSolid(IIfcRepresentationItem item, Func<IIfcRepresentationItem, SweptAreaSolid> build)
+            {
+                if (_solids.TryGetValue(item.EntityLabel, out var cached)) return cached;
+                var solid = build(item);
+                if (solid != null) Computations++;
+                return _solids[item.EntityLabel] = solid;
+            }
 
             internal LocalMesh Get(IIfcRepresentationItem item, Func<IIfcRepresentationItem, LocalMesh> facet)
             {
@@ -265,7 +295,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcFacetedBrep brep: return Faces(brep.Outer.CfsFaces, true);
                 case IIfcShellBasedSurfaceModel model: return Faces(model.SbsmBoundary.OfType<IIfcConnectedFaceSet>().SelectMany(s => s.CfsFaces), false);
                 case IIfcFaceBasedSurfaceModel model: return Faces(model.FbsmFaces.SelectMany(s => s.CfsFaces), false);
-                case IIfcExtrudedAreaSolid solid: return Extrusion(solid).FacetLocal();
+                case IIfcExtrudedAreaSolid _:
+                case IIfcRevolvedAreaSolid _:
+                    return Solid(item).FacetLocal();
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid: return SectionedSolid(solid);
                 case IIfcBooleanResult boolean: return Clipping(boolean);
                 default: throw Unsupported(item);
@@ -369,9 +401,40 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         /// <exception cref="NotSupportedException">The profile is not supported.</exception>
         /// <exception cref="ArgumentException">The extrusion is invalid, e.g. a direction in the profile plane.</exception>
-        internal ExtrudedAreaSolid Extrusion(IIfcExtrudedAreaSolid solid) =>
-            new ExtrudedAreaSolid(ProfileOf(solid.SweptArea), solid.Position != null ? Axis(solid.Position) : Affine.Identity,
-                Direction(solid.ExtrudedDirection), Double(solid.Depth));
+        internal ExtrudedAreaSolid Extrusion(IIfcExtrudedAreaSolid solid) => (ExtrudedAreaSolid)Solid(solid);
+
+        /// <summary>
+        /// The Core solid of an extruded or revolved area solid, plain or tapered, in file units and the coordinates of its representation;
+        /// null for other items. Angles are converted to radians with the file's angle unit.
+        /// </summary>
+        /// <exception cref="NotSupportedException">A profile is not supported.</exception>
+        /// <exception cref="ArgumentException">The solid is invalid, e.g. a direction in the profile plane or an axis across the profile.</exception>
+        internal SweptAreaSolid Solid(IIfcRepresentationItem item)
+        {
+            if (!(item is IIfcSweptAreaSolid swept) || !(item is IIfcExtrudedAreaSolid || item is IIfcRevolvedAreaSolid)) return null;
+            var position = swept.Position != null ? Axis(swept.Position) : Affine.Identity;
+            var area = ProfileOf(swept.SweptArea);
+            switch (item)
+            {
+                case IIfcExtrudedAreaSolidTapered tapered:
+                    return new ExtrudedAreaSolidTapered(area, ProfileOf(tapered.EndSweptArea), position, Direction(tapered.ExtrudedDirection), Double(tapered.Depth));
+                case IIfcExtrudedAreaSolid extruded:
+                    return new ExtrudedAreaSolid(area, position, Direction(extruded.ExtrudedDirection), Double(extruded.Depth));
+                case IIfcRevolvedAreaSolid revolved:
+                    {
+                        var axis = revolved.Axis ?? throw new InvalidDataException("A revolved solid has no axis.");
+                        var origin = Point(axis.Location);
+                        // IfcAxis1Placement.Axis defaults to Z, which IfcRevolvedAreaSolid.AxisDirectionInXY refuses.
+                        var direction = axis.Axis != null ? Direction(axis.Axis) : new[] { 0.0, 0, 1 };
+                        var angle = Double(revolved.Angle) * item.Model.ModelFactors.AngleToRadiansConversionFactor;
+                        return revolved is IIfcRevolvedAreaSolidTapered tapered
+                            ? new RevolvedAreaSolidTapered(area, ProfileOf(tapered.EndSweptArea), position, origin, direction, angle)
+                            : new RevolvedAreaSolid(area, position, origin, direction, angle);
+                    }
+                default:
+                    return null;
+            }
+        }
 
         /// <summary>
         /// Cross sections swept along the directrix: each profile lies in the vertical plane across the horizontal tangent

@@ -76,6 +76,8 @@ namespace IfcHopper.Core.Model
         private protected override BodyItem Recoloured(Colour colour) => WithColour(colour);
         private protected override BodyItem Transformed(Affine transform) => Transform(transform);
 
+        internal override BodyItem Scaled(double factor) => Transform(Affine.Scaling(factor));
+
         /// <summary>Signed enclosed volume in m³ (divergence theorem): positive when the faces of a closed mesh point outwards.</summary>
         public double SignedVolume()
         {

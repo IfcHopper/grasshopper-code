@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using GH_IO.Serialization;
@@ -15,6 +16,14 @@ namespace IfcHopper.Components
         {
             // Turning the component preview on prepares its element outputs, not the next redraw (#55).
             ObjectChanged += ElementPreviews.OnObjectChanged;
+        }
+
+        /// <summary>The message of a refused value without the parameter name .NET appends to it, for runtime messages.</summary>
+        internal static string MessageOf(ArgumentException e)
+        {
+            if (string.IsNullOrEmpty(e.ParamName)) return e.Message;
+            // .NET: "Text (Parameter 'name')"; .NET Framework: "Text\r\nParameter name: name".
+            return e.Message.Replace($" (Parameter '{e.ParamName}')", "").Replace($"{Environment.NewLine}Parameter name: {e.ParamName}", "");
         }
 
         /// <summary>Reads the component; parameters added since the definition was saved keep their defaults.</summary>

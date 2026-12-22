@@ -22,6 +22,23 @@ namespace IfcHopper.Core.Model
             _mesh = new Lazy<MeshGeometry>(Facet, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
+        /// <summary>
+        /// An item whose mesh is <paramref name="source"/>'s mesh moved by <paramref name="transform"/>: copies of one solid (moved elements,
+        /// type instances) facet it once and share that work.
+        /// </summary>
+        private protected BodyItem(Colour colour, BodyItem source, Affine transform)
+        {
+            Colour = colour;
+            Source = source.Source;
+            _mesh = new Lazy<MeshGeometry>(() => source.ToMesh().Transform(transform).WithColour(colour), LazyThreadSafetyMode.ExecutionAndPublication);
+        }
+
+        /// <summary>
+        /// The file entity the item was read from, set by the reader (opaque to Core); kept by copies, so an in-place edit can keep the
+        /// entity of an item that is unchanged relative to its element. Null for items made in Grasshopper.
+        /// </summary>
+        internal object Source { get; set; }
+
         /// <summary>Surface colour, written as an IfcStyledItem; null when not styled.</summary>
         public Colour Colour { get; }
 
@@ -40,6 +57,9 @@ namespace IfcHopper.Core.Model
         /// <exception cref="ArgumentNullException"><paramref name="transform"/> is null.</exception>
         public BodyItem Transform(Affine transform) =>
             Transformed(transform ?? throw new ArgumentNullException(nameof(transform)));
+
+        /// <summary>The same item with every length multiplied by <paramref name="factor"/> (positive): unit conversion; solids stay solids.</summary>
+        internal abstract BodyItem Scaled(double factor);
 
         private protected abstract MeshGeometry Facet();
         private protected abstract BodyItem Recoloured(Colour colour);

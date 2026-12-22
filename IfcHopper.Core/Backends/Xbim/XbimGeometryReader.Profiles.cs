@@ -21,6 +21,16 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <exception cref="ArgumentException">The profile's values do not make a valid profile.</exception>
         internal Profile ProfileOf(IIfcProfileDef profile)
         {
+            // One Core profile per entity, so profiles shared in the file stay shared (written once again) and the end profile of a tapered
+            // solid derived from its start profile has that very profile as its parent (IfcTaperedSweptAreaProfiles).
+            if (_profiles.TryGetValue(profile, out var known)) return known;
+            return _profiles[profile] = NewProfileOf(profile);
+        }
+
+        private readonly Dictionary<IIfcProfileDef, Profile> _profiles = new Dictionary<IIfcProfileDef, Profile>();
+
+        private Profile NewProfileOf(IIfcProfileDef profile)
+        {
             var name = profile.ProfileName?.ToString();
             switch (profile)
             {

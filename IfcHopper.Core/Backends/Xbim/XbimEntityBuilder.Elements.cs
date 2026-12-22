@@ -31,7 +31,7 @@ namespace IfcHopper.Core.Backends.Xbim
             RelateToType(ifcElement, element.Type);
             AssociateMaterial(ifcElement, element.OwnMaterial);
 
-            var body = NewInstanceBody(element, world) ?? (element.Geometry.Count > 0 ? NewBodyRepresentation(element.Geometry, world) : null);
+            var body = NewInstanceBody(element, world) ?? (element.Body.Count > 0 ? NewBodyRepresentation(element.Body, world) : null);
             if (body != null) ifcElement.Representation = NewShape(new[] { body });
             return ifcElement;
         }
@@ -225,7 +225,7 @@ namespace IfcHopper.Core.Backends.Xbim
 
             foreach (var set in type.PropertySets.Where(s => !s.FromType))
                 entity.HasPropertySets.Add(NewPropertySet(set, entity, NewItems(set)));
-            if (type.Geometry.Count > 0) entity.RepresentationMaps.Add(NewRepresentationMap(type.Geometry));
+            if (type.Body.Count > 0) entity.RepresentationMaps.Add(NewRepresentationMap(type.Body));
             AssociateMaterial(entity, type.Material);
             Classify(entity, type.Classifications);
             SetAttributes(entity, type.Tag, type.Attributes);
@@ -233,11 +233,11 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Body representation map of type geometry, at the type's origin.</summary>
-        internal IIfcRepresentationMap NewRepresentationMap(IEnumerable<MeshGeometry> meshes) =>
+        internal IIfcRepresentationMap NewRepresentationMap(IEnumerable<BodyItem> body) =>
             New<IIfcRepresentationMap>(m =>
             {
                 m.MappingOrigin = NewAxis(Placement.World);
-                m.MappedRepresentation = NewBodyRepresentation(meshes, Placement.World);
+                m.MappedRepresentation = NewBodyRepresentation(body, Placement.World);
             });
 
         /// <summary>
