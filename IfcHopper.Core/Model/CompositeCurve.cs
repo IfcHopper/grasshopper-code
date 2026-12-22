@@ -23,7 +23,7 @@ namespace IfcHopper.Core.Model
         /// <summary>Points from start to end; arcs are divided as <see cref="ProfileOutlines.CircleSegments"/> says.</summary>
         internal abstract List<double[]> Points();
 
-        /// <summary>The segment moved by <paramref name="transform"/>, which must be rigid and not mirror (arcs keep their shape).</summary>
+        /// <summary>The segment transformed exactly (an arc under a transform that is not rigid becomes a B-spline).</summary>
         internal abstract CurveSegment Transform(Affine transform);
 
         private protected static double[] CheckedPoint(double[] point, string parameter)
@@ -142,9 +142,39 @@ namespace IfcHopper.Core.Model
         /// <inheritdoc />
         public override CurveSegment Reversed() => new ArcSegment(Position, SemiAxis1, SemiAxis2, StartAngle + Sweep, -Sweep, _end, _start);
 
+        /// <summary>The arc moved by a rigid transform; any other transform (scaling, mirroring, shear) gives the exact B-spline of the arc, transformed.</summary>
         internal override CurveSegment Transform(Affine transform) =>
-            new ArcSegment(transform.Compose(Position), SemiAxis1, SemiAxis2, StartAngle, Sweep, _start == null ? null : transform.Apply(_start),
-                _end == null ? null : transform.Apply(_end));
+            IsRigid(transform)
+                ? new ArcSegment(transform.Compose(Position), SemiAxis1, SemiAxis2, StartAngle, Sweep, _start == null ? null : transform.Apply(_start),
+                    _end == null ? null : transform.Apply(_end))
+                : ToNurbs().Transform(transform);
+
+        /// <summary>
+        /// The same arc as a rational quadratic B-spline: one piece per quarter turn or less, each with its middle weight cos(Δ/2), so the
+        /// curve is exact. Its ends are the arc's exact end points only up to rounding.
+        /// </summary>
+        public NurbsSegment ToNurbs()
+        {
+            var pieces = Math.Max(1, (int)Math.Ceiling(Math.Abs(Sweep) / (Math.PI / 2) - 1e-9));
+            var delta = Sweep / pieces;
+            var w = Math.Cos(delta / 2);
+            double[] Local(double angle, double scale) => Position.Apply(new[] { SemiAxis1 * Math.Cos(angle) * scale, SemiAxis2 * Math.Sin(angle) * scale, 0.0 });
+            var points = new List<double[]> { Local(StartAngle, 1) };
+            var weights = new List<double> { 1 };
+            var knots = new List<double> { 0, 0, 0 };
+            for (int i = 0; i < pieces; i++)
+            {
+                var start = StartAngle + i * delta;
+                points.Add(Local(start + delta / 2, 1 / w));
+                points.Add(Local(start + delta, 1));
+                weights.Add(w);
+                weights.Add(1);
+                knots.Add(i + 1);
+                knots.Add(i + 1);
+            }
+            knots.Add(pieces);
+            return new NurbsSegment(2, points, knots, weights);
+        }
 
         /// <summary>The point at <paramref name="angle"/> (radians) on the full circle or ellipse.</summary>
         internal double[] At(double angle) => Position.Apply(new[] { SemiAxis1 * Math.Cos(angle), SemiAxis2 * Math.Sin(angle), 0.0 });
@@ -167,6 +197,134 @@ namespace IfcHopper.Core.Model
             const double tolerance = 1e-9;
             return Math.Abs(Dot(x, x) - 1) < tolerance && Math.Abs(Dot(y, y) - 1) < tolerance && Math.Abs(Dot(z, z) - 1) < tolerance
                 && Math.Abs(Dot(x, y)) < tolerance && Math.Abs(Dot(y, z)) < tolerance && Math.Abs(Dot(z, x)) < tolerance && !a.IsMirrored;
+        }
+    }
+
+    /// <summary>
+    /// Non-uniform rational B-spline (IfcBSplineCurveWithKnots, IfcRationalBSplineCurveWithKnots): the points
+    /// <c>Σ Nᵢ(t)·wᵢ·Pᵢ / Σ Nᵢ(t)·wᵢ</c> for t from <c>Knots[Degree]</c> to <c>Knots[n]</c>, where n is the number of control points.
+    /// </summary>
+    /// <remarks>
+    /// The knot vector is complete: n + Degree + 1 knots, as IFC's knots expanded by their multiplicities. Rhino lists two knots fewer;
+    /// repeating its first and last knot gives this vector, and those two knots do not change the curve.
+    /// </remarks>
+    public sealed class NurbsSegment : CurveSegment
+    {
+        /// <summary>Chords per knot span when faceting a curved span, as many as a quarter circle gets (<see cref="ProfileOutlines.CircleSegments"/>).</summary>
+        internal const int ChordsPerSpan = ProfileOutlines.CircleSegments / 4;
+
+        private readonly double[][] _points;
+        private readonly double[] _weights, _knots;
+
+        /// <summary>Creates a B-spline from copies of the given values.</summary>
+        /// <param name="degree">Degree, 1 or more.</param>
+        /// <param name="controlPoints">Control points, 3 coordinates each; at least <paramref name="degree"/> + 1.</param>
+        /// <param name="knots">Complete knot vector: control points + degree + 1 values, not decreasing, with a span of positive length.</param>
+        /// <param name="weights">One positive weight per control point; null for a non-rational curve (all weights 1).</param>
+        /// <exception cref="ArgumentException">A value is out of range or the counts do not match.</exception>
+        public NurbsSegment(int degree, IEnumerable<double[]> controlPoints, IEnumerable<double> knots, IEnumerable<double> weights = null)
+        {
+            if (degree < 1) throw new ArgumentException("The degree must be 1 or more.", nameof(degree));
+            Degree = degree;
+            _points = (controlPoints ?? throw new ArgumentNullException(nameof(controlPoints))).Select(p => CheckedPoint(p, nameof(controlPoints))).ToArray();
+            if (_points.Length < degree + 1) throw new ArgumentException("A B-spline needs at least degree + 1 control points.", nameof(controlPoints));
+            _knots = (knots ?? throw new ArgumentNullException(nameof(knots))).ToArray();
+            if (_knots.Length != _points.Length + degree + 1) throw new ArgumentException("Give control points + degree + 1 knots.", nameof(knots));
+            if (_knots.Any(k => double.IsNaN(k) || double.IsInfinity(k)) || _knots.Zip(_knots.Skip(1), (a, b) => b < a).Any(d => d))
+                throw new ArgumentException("Knots must be finite and not decrease.", nameof(knots));
+            if (!(_knots[_points.Length] > _knots[degree])) throw new ArgumentException("The knots leave the curve no length.", nameof(knots));
+            if (weights != null)
+            {
+                _weights = weights.ToArray();
+                if (_weights.Length != _points.Length || _weights.Any(w => !(w > 0) || double.IsInfinity(w)))
+                    throw new ArgumentException("Give one positive, finite weight per control point.", nameof(weights));
+                if (_weights.All(w => w == 1)) _weights = null;
+            }
+        }
+
+        /// <summary>Degree of the curve.</summary>
+        public int Degree { get; }
+
+        /// <summary>Copies of the control points.</summary>
+        public IReadOnlyList<double[]> ControlPoints => _points.Select(p => (double[])p.Clone()).ToList();
+
+        /// <summary>The complete knot vector.</summary>
+        public IReadOnlyList<double> Knots => _knots;
+
+        /// <summary>The weights; null when the curve is not rational (all weights 1).</summary>
+        public IReadOnlyList<double> Weights => _weights;
+
+        /// <summary>True when some weight is not 1.</summary>
+        public bool IsRational => _weights != null;
+
+        /// <summary>Parameter of the start.</summary>
+        public double StartParameter => _knots[Degree];
+
+        /// <summary>Parameter of the end.</summary>
+        public double EndParameter => _knots[_points.Length];
+
+        /// <inheritdoc />
+        public override double[] StartPoint => At(StartParameter);
+
+        /// <inheritdoc />
+        public override double[] EndPoint => At(EndParameter);
+
+        /// <inheritdoc />
+        public override CurveSegment Reversed()
+        {
+            double first = _knots[0], last = _knots[_knots.Length - 1];
+            return new NurbsSegment(Degree, _points.Reverse(), _knots.Reverse().Select(k => first + last - k), _weights?.Reverse());
+        }
+
+        /// <summary>The control points transformed; any affine transform maps a B-spline exactly, so this one may scale and mirror.</summary>
+        internal override CurveSegment Transform(Affine transform) => new NurbsSegment(Degree, _points.Select(transform.Apply), _knots, _weights);
+
+        /// <summary>
+        /// Points from start to end: the control points of a degree 1 curve, else <see cref="ChordsPerSpan"/> chords per knot span of
+        /// positive length.
+        /// </summary>
+        internal override List<double[]> Points()
+        {
+            var points = new List<double[]> { StartPoint };
+            for (int span = Degree; span < _points.Length; span++)
+            {
+                double a = _knots[span], b = _knots[span + 1];
+                if (!(b > a)) continue;
+                var chords = Degree == 1 ? 1 : ChordsPerSpan;
+                for (int i = 1; i <= chords; i++) points.Add(At(a + (b - a) * i / chords, span));
+            }
+            return points;
+        }
+
+        /// <summary>The point at parameter <paramref name="t"/>, by de Boor's algorithm in homogeneous coordinates.</summary>
+        internal double[] At(double t) => At(t, Span(t));
+
+        private int Span(double t)
+        {
+            var span = Degree;
+            while (span < _points.Length - 1 && t >= _knots[span + 1]) span++;
+            return span;
+        }
+
+        private double[] At(double t, int span)
+        {
+            var d = new double[Degree + 1][];
+            for (int j = 0; j <= Degree; j++)
+            {
+                var p = _points[span - Degree + j];
+                var w = _weights?[span - Degree + j] ?? 1;
+                d[j] = new[] { p[0] * w, p[1] * w, p[2] * w, w };
+            }
+            for (int r = 1; r <= Degree; r++)
+                for (int j = Degree; j >= r; j--)
+                {
+                    int i = span - Degree + j;
+                    double denominator = _knots[i + Degree - r + 1] - _knots[i];
+                    var alpha = denominator == 0 ? 0 : (t - _knots[i]) / denominator;
+                    for (int c = 0; c < 4; c++) d[j][c] = (1 - alpha) * d[j - 1][c] + alpha * d[j][c];
+                }
+            var h = d[Degree];
+            return new[] { h[0] / h[3], h[1] / h[3], h[2] / h[3] };
         }
     }
 
@@ -201,8 +359,8 @@ namespace IfcHopper.Core.Model
             return points;
         }
 
-        /// <summary>The curve moved by <paramref name="transform"/>, which must be rigid and not mirror.</summary>
-        internal CompositeCurve Transform(Affine transform) => new CompositeCurve(_segments.Select(s => s.Transform(transform)));
+        /// <summary>The curve transformed; arcs stay arcs under rigid transforms and become B-splines under others, so the curve stays exact.</summary>
+        public CompositeCurve Transform(Affine transform) => new CompositeCurve(_segments.Select(s => s.Transform(transform)));
 
         /// <summary>The points of a closed curve, without repeating the first point at the end.</summary>
         internal List<double[]> LoopPoints()

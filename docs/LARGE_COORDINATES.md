@@ -10,7 +10,7 @@ Viewport display, other Grasshopper components and mesh booleans can still be in
 
 ## Move Model
 
-Find **Move Model** in **IfcHopper > 7 - Utilities**. Connect `Read IFC > Move Model > Find Objects` to inspect the translated elements, or connect the output to Write IFC to save explicitly. The inputs are Model, X, Y and Keep Map Location. X and Y are signed offsets in Rhino document units; they default to zero. Keep Map Location defaults to true. The component outputs a copy and leaves upstream object values and the source file unchanged. Repeated solves apply the offset to the input model once; chaining two Move Model components adds their offsets.
+Find **Move Model** in **IfcHopper > 8 - Utilities**. Connect `Read IFC > Move Model > Find Objects` to inspect the translated elements, or connect the output to Write IFC to save explicitly. The inputs are Model, X, Y and Keep Map Location. X and Y are signed offsets in Rhino document units; they default to zero. Keep Map Location defaults to true. The component outputs a copy and leaves upstream object values and the source file unchanged. Repeated solves apply the offset to the input model once; chaining two Move Model components adds their offsets.
 
 Three coordinate concepts matter:
 

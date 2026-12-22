@@ -177,6 +177,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IfcPolyline polyline:
                     result = Polyline(polyline.Points.Select(p => Point(p)).ToList(), polyline.Points.All(p => p.Coordinates.Count == 3));
                     break;
+                case IIfcIndexedPolyCurve indexed:
+                    result = IndexedPolyCurve(indexed);
+                    break;
                 default:
                     throw Unsupported(curve);
             }
@@ -224,19 +227,120 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>Polyline as straight horizontal segments with straight grades between the point heights (3D only).</summary>
         private static AlignmentCurve Polyline(List<double[]> points, bool threeD)
         {
-            var horizontal = new List<CurveSegment2D>();
-            var vertical = new List<CurveSegment2D>();
-            var distance = 0.0;
-            for (int i = 0; i + 1 < points.Count; i++)
+            var path = new PathBuilder();
+            for (int i = 0; i + 1 < points.Count; i++) path.Line(points[i], points[i + 1]);
+            return path.Curve(threeD);
+        }
+
+        /// <summary>
+        /// Indexed poly curve, 2D or 3D. Lines are read as in <see cref="Polyline"/>. An arc in 2D, or a 3D arc whose points are at one
+        /// height, is a horizontal circle on a level grade; a 3D arc in a vertical plane is a straight line in plan with a vertical circle.
+        /// </summary>
+        /// <exception cref="NotSupportedException">A 3D arc is tilted (its plan is an ellipse), or a vertical arc is not traversed forwards in plan.</exception>
+        /// <exception cref="InvalidDataException">A segment refers to a point that is not in the list.</exception>
+        private static AlignmentCurve IndexedPolyCurve(IIfcIndexedPolyCurve curve)
+        {
+            List<double[]> points;
+            bool threeD;
+            switch (curve.Points)
             {
-                double[] a = points[i], b = points[i + 1];
-                double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], length = Math.Sqrt(dx * dx + dy * dy);
-                if (length == 0) continue;
-                horizontal.Add(new CurveSegment2D(new LineCurve(new[] { 0.0, 0 }, 0), 0, length, new[] { a[0], a[1] }, Math.Atan2(dy, dx)));
-                vertical.Add(new CurveSegment2D(new LineCurve(new[] { 0.0, 0 }, 0), 0, Math.Sqrt(length * length + dz * dz), new[] { distance, a[2] }, Math.Atan2(dz, length)));
-                distance += length;
+                case IIfcCartesianPointList3D list:
+                    points = list.CoordList.Select(c => new[] { Double(c[0]), Double(c[1]), Double(c[2]) }).ToList();
+                    threeD = true;
+                    break;
+                case IIfcCartesianPointList2D list:
+                    points = list.CoordList.Select(c => new[] { Double(c[0]), Double(c[1]), 0.0 }).ToList();
+                    threeD = false;
+                    break;
+                default:
+                    throw Unsupported(curve.Points);
             }
-            return new AlignmentCurve(new Polycurve2D(horizontal), threeD ? new Polycurve2D(vertical) : null);
+            if (curve.Segments == null || curve.Segments.Count == 0) return Polyline(points, threeD);
+
+            var path = new PathBuilder();
+            foreach (var segment in curve.Segments)
+            {
+                var indices = ((System.Collections.IEnumerable)((global::Xbim.Common.IExpressValueType)segment).Value).Cast<object>()
+                    .Select(o => (int)Double(o) - 1).ToList();
+                if (indices.Any(i => i < 0 || i >= points.Count))
+                    throw new InvalidDataException("A segment of the indexed poly curve refers to a point that is not in its list.");
+                if (segment.GetType().Name == "IfcArcIndex" && indices.Count == 3) path.Arc(points[indices[0]], points[indices[1]], points[indices[2]], threeD);
+                else for (int i = 0; i + 1 < indices.Count; i++) path.Line(points[indices[i]], points[indices[i + 1]]);
+            }
+            return path.Curve(threeD);
+        }
+
+        /// <summary>Horizontal and vertical segments of a path through points, by distance along the plan.</summary>
+        private sealed class PathBuilder
+        {
+            private readonly List<CurveSegment2D> _horizontal = new List<CurveSegment2D>();
+            private readonly List<CurveSegment2D> _vertical = new List<CurveSegment2D>();
+            private double _distance;
+
+            public void Line(double[] a, double[] b)
+            {
+                double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], length = Math.Sqrt(dx * dx + dy * dy);
+                if (length == 0) return;
+                _horizontal.Add(Straight(new[] { a[0], a[1] }, length, Math.Atan2(dy, dx)));
+                _vertical.Add(Straight(new[] { _distance, a[2] }, Math.Sqrt(length * length + dz * dz), Math.Atan2(dz, length)));
+                _distance += length;
+            }
+
+            public void Arc(double[] a, double[] m, double[] b, bool threeD)
+            {
+                var size = new[] { a, m, b }.SelectMany(p => p.Select(Math.Abs)).Max() + Distance(a, b);
+                var tolerance = 1e-9 * Math.Max(size, 1e-300);
+                if (!threeD || Math.Abs(m[2] - a[2]) <= tolerance && Math.Abs(b[2] - a[2]) <= tolerance)
+                {
+                    var arc = Circular(new[] { a[0], a[1] }, new[] { m[0], m[1] }, new[] { b[0], b[1] }, tolerance);
+                    if (arc == null) { Line(a, m); Line(m, b); return; }
+                    _horizontal.Add(arc);
+                    _vertical.Add(Straight(new[] { _distance, a[2] }, arc.Length, 0));
+                    _distance += arc.Length;
+                    return;
+                }
+                double dx = b[0] - a[0], dy = b[1] - a[1], length = Math.Sqrt(dx * dx + dy * dy);
+                double side = length == 0 ? 0 : ((m[0] - a[0]) * dy - (m[1] - a[1]) * dx) / length;
+                if (length == 0 || Math.Abs(side) > tolerance)
+                    throw new NotSupportedException("A tilted arc of an indexed poly curve is an ellipse in plan, which alignments do not have; only level arcs and arcs in a vertical plane are supported.");
+                var along = ((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / length;
+                if (!(along > 0 && along < length))
+                    throw new NotSupportedException("An arc of an indexed poly curve in a vertical plane must run forwards in plan.");
+                var vertical = Circular(new[] { _distance, a[2] }, new[] { _distance + along, m[2] }, new[] { _distance + length, b[2] }, tolerance);
+                if (vertical == null) { Line(a, m); Line(m, b); return; }
+                _horizontal.Add(Straight(new[] { a[0], a[1] }, length, Math.Atan2(dy, dx)));
+                _vertical.Add(vertical);
+                _distance += length;
+            }
+
+            public AlignmentCurve Curve(bool threeD) => new AlignmentCurve(new Polycurve2D(_horizontal), threeD ? new Polycurve2D(_vertical) : null);
+
+            private static CurveSegment2D Straight(double[] origin, double length, double angle) =>
+                new CurveSegment2D(new LineCurve(new[] { 0.0, 0 }, 0), 0, length, origin, angle);
+
+            /// <summary>Circular segment from <paramref name="a"/> through <paramref name="m"/> to <paramref name="b"/>; null when they are in a line.</summary>
+            private static CurveSegment2D Circular(double[] a, double[] m, double[] b, double tolerance)
+            {
+                double px = m[0] - a[0], py = m[1] - a[1], qx = b[0] - a[0], qy = b[1] - a[1];
+                double cross = px * qy - py * qx, chord = Math.Sqrt(qx * qx + qy * qy);
+                if (chord == 0 || Math.Abs(cross) / chord <= tolerance) return null;
+                double p2 = px * px + py * py, q2 = qx * qx + qy * qy, d = 2 * cross;
+                // Centre relative to a.
+                double ux = (qy * p2 - py * q2) / d, uy = (px * q2 - qx * p2) / d, radius = Math.Sqrt(ux * ux + uy * uy);
+                bool left = cross > 0;
+                double from = Math.Atan2(-uy, -ux), to = Math.Atan2(qy - uy, qx - ux);
+                double sweep = left ? Positive(to - from) : Positive(from - to);
+                var length = radius * sweep;
+                var tangent = from + (left ? Math.PI / 2 : -Math.PI / 2);
+                // A clockwise arc runs backwards along the counterclockwise circle.
+                return new CurveSegment2D(new CircleCurve(new[] { 0.0, 0 }, 0, radius), 0, left ? length : -length, a, tangent);
+            }
+
+            private static double Positive(double angle)
+            {
+                angle %= 2 * Math.PI;
+                return angle <= 0 ? angle + 2 * Math.PI : angle;
+            }
         }
 
         private static Polycurve2D Polycurve(IfcBoundedCurve curve) =>

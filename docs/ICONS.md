@@ -47,10 +47,12 @@ IfcHopper palette: the four IFC colours, one per family of icons. Each colour ha
 | Colour | Ramp | Used for |
 | --- | --- | --- |
 | Blue `#0E519C` | `#8DB8EA`, `#3D7FD0` → `#0E519C`, `#0B4483`, outline `#072D57` | Project, Model, Read/Write IFC, Apply Edits, Pset |
-| Red `#DE2633` | `#F7A3A8`, `#F2626B` → `#DE2633`, `#C01E2A`, outline `#6E0A12` | Element/Object, Opening, Context, Georeference |
+| Red `#DE2633` | `#F7A3A8`, `#F2626B` → `#DE2633`, `#C01E2A`, outline `#6E0A12` | Element/Object, Opening, Context, Georeference, Geometry (profiles; the shapes of objects) |
 | Purple `#9A3B89` | `#E3A6D6`, `#C468B3` → `#9A3B89`, `#833274`, outline `#4D1C44` | Qto, Units, Classification |
 | Teal `#2A9DAE` | `#A6E0E8`, `#5CC4D2` → `#2A9DAE`, `#238595`, outline `#124A52` | Site, Material, facilities, facility parts, Storey, Space |
 
-Alignment icons (panel 6 and their parameters) are the one exception to two colour families: they draw an alignment as a thin curve coloured by segment type, as the alignment views do: blue straights and constant gradients, purple transitions, red circular and vertical curves. White dots mark segment joins in layouts; the plain curve with an arrow is the Alignment; ticks, posts and a datum line mark the views. They use symbols, not panels or physical tracks. The existing ground (Ground Profile, and the ground in Alignment Profile View) is brown, `#B07D4C` outlined `#4A3320`; a black square marks a vertex where straights or gradients meet.
+Alignment icons (panel 7 and their parameters) are the one exception to two colour families: they draw an alignment as a thin curve coloured by segment type, as the alignment views do: blue straights and constant gradients, purple transitions, red circular and vertical curves. White dots mark segment joins in layouts; the plain curve with an arrow is the Alignment; ticks, posts and a datum line mark the views. They use symbols, not panels or physical tracks. The existing ground (Ground Profile, and the ground in Alignment Profile View) is brown, `#B07D4C` outlined `#4A3320`; a black square marks a vertex where straights or gradients meet.
+
+Geometry icons (panel 6) draw profiles end on: red shapes with the red ramp, the I-section standing for a profile in general. A grey shape stands for the input of an operation (the profile a Derived or Mirrored Profile starts from), a dashed `#454545` line for a mirror axis.
 
 Neutrals: greys `#E8E8E8`–`#454545`, white, `#191919` ink, `#F0D8A8` pencil wood. The Read/Write IFC body lines use all four colours. Parameter icons stay grey (see above). Grasshopper's own amber/green palette is no longer used.

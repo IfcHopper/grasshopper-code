@@ -467,19 +467,26 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// A curve in the XY plane, in the file's units: an IfcIndexedPolyCurve of line and arc indices (IFC4 and later) when it has only
-        /// lines and circular arcs; else an IfcPolyline when it has only lines, or an IfcCompositeCurve of polylines and trimmed circles and
-        /// ellipses (IFC2X3 has no indexed poly curves; IfcArcIndex takes only circular arcs). Gaps between segments are bridged by
-        /// straight lines, as <see cref="CompositeCurve"/> draws them.
+        /// lines and circular arcs; else an IfcPolyline when it has only lines, or an IfcCompositeCurve of polylines, trimmed circles and
+        /// ellipses and B-splines (IFC2X3 has no indexed poly curves; IfcArcIndex takes only circular arcs). IFC2X3 has no B-splines with
+        /// knots either, so there they are faceted into polylines, with a warning. Gaps between segments are bridged by straight lines, as
+        /// <see cref="CompositeCurve"/> draws them.
         /// </summary>
         /// <param name="close">Close the curve with a straight line when it does not end where it starts.</param>
         /// <exception cref="ArgumentException">The curve does not lie in the XY plane.</exception>
         private IIfcBoundedCurve NewCurve(CompositeCurve curve, bool close)
         {
             var pieces = Pieces(curve, close);
+            if (_schema == IfcSchema.Ifc2x3 && pieces.Any(p => p is NurbsSegment))
+            {
+                Warn("NURBS profile curves are written as polylines through their faceted points (IFC2X3 has no B-spline curves with knots).");
+                pieces = pieces.Select(p => p is NurbsSegment nurbs ? new PolylineSegment(nurbs.Points()) : p).ToList();
+            }
+            var nurbsCurves = pieces.Any(p => p is NurbsSegment);
             var closed = Same(pieces[0].StartPoint, pieces[pieces.Count - 1].EndPoint);
             var arcs = pieces.OfType<ArcSegment>().ToList();
-            if (_schema != IfcSchema.Ifc2x3 && arcs.All(IsCircle)) return NewIndexedPolyCurve(pieces);
-            if (arcs.Count == 0) return NewPolyline(pieces.SelectMany(p => ((PolylineSegment)p).Vertices).ToList());
+            if (_schema != IfcSchema.Ifc2x3 && !nurbsCurves && arcs.All(IsCircle)) return NewIndexedPolyCurve(pieces);
+            if (arcs.Count == 0 && !nurbsCurves) return NewPolyline(pieces.SelectMany(p => ((PolylineSegment)p).Vertices).ToList());
             return NewCompositeCurve(pieces, closed);
         }
 
@@ -510,9 +517,10 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private static void CheckInPlane(CurveSegment segment)
         {
-            var inPlane = segment is ArcSegment arc
-                ? Math.Abs(arc.Position.Origin[2]) < 1e-9 && Math.Abs(Math.Abs(arc.Position.Z[2]) - 1) < 1e-9
-                : ((PolylineSegment)segment).Vertices.All(p => Math.Abs(p[2]) < 1e-9);
+            bool InPlane(IEnumerable<double[]> points) => points.All(p => Math.Abs(p[2]) < 1e-9);
+            var inPlane = segment is ArcSegment arc ? Math.Abs(arc.Position.Origin[2]) < 1e-9 && Math.Abs(Math.Abs(arc.Position.Z[2]) - 1) < 1e-9
+                : segment is NurbsSegment nurbs ? InPlane(nurbs.ControlPoints)
+                : InPlane(((PolylineSegment)segment).Vertices);
             if (!inPlane) throw new ArgumentException("Profile curves must lie in the XY plane of the profile.");
         }
 
@@ -565,6 +573,11 @@ namespace IfcHopper.Core.Backends.Xbim
                     parents.Add(NewTrimmedArc(arc));
                     continue;
                 }
+                if (pieces[i] is NurbsSegment nurbs)
+                {
+                    parents.Add(NewBSpline(nurbs));
+                    continue;
+                }
                 var run = new List<double[]>();
                 for (; i < pieces.Count && pieces[i] is PolylineSegment line; i++) run.AddRange(line.Vertices);
                 i--;
@@ -583,6 +596,37 @@ namespace IfcHopper.Core.Backends.Xbim
                     s.ParentCurve = parent;
                 })));
             });
+        }
+
+        /// <summary>
+        /// A B-spline with its knots (IFC4 and later): distinct knots with their multiplicities, as IfcConstraintsParamBSpline asks; rational
+        /// curves with their weights. Its form and knot type are left UNSPECIFIED, and whether it crosses itself unknown.
+        /// </summary>
+        private IIfcBSplineCurveWithKnots NewBSpline(NurbsSegment nurbs)
+        {
+            var knots = new List<double>();
+            var multiplicities = new List<int>();
+            var range = nurbs.Knots[nurbs.Knots.Count - 1] - nurbs.Knots[0];
+            foreach (var knot in nurbs.Knots)
+            {
+                if (knots.Count > 0 && knot - knots[knots.Count - 1] <= 1e-12 * range) multiplicities[multiplicities.Count - 1]++;
+                else
+                {
+                    knots.Add(knot);
+                    multiplicities.Add(1);
+                }
+            }
+            var curve = nurbs.IsRational ? New<IIfcRationalBSplineCurveWithKnots>() : New<IIfcBSplineCurveWithKnots>();
+            curve.Degree = nurbs.Degree;
+            curve.ControlPointsList.AddRange(nurbs.ControlPoints.Select(NewPoint2D));
+            curve.CurveForm = IfcBSplineCurveForm.UNSPECIFIED;
+            curve.ClosedCurve = Same(nurbs.StartPoint, nurbs.EndPoint);
+            curve.SelfIntersect = new IfcLogical((bool?)null);
+            curve.KnotMultiplicities.AddRange(multiplicities.Select(m => new IfcInteger(m)));
+            curve.Knots.AddRange(knots.Select(k => new IfcParameterValue(k)));
+            curve.KnotSpec = IfcKnotType.UNSPECIFIED;
+            if (curve is IIfcRationalBSplineCurveWithKnots rational) rational.WeightsData.AddRange(nurbs.Weights.Select(w => new IfcReal(w)));
+            return curve;
         }
 
         /// <summary>

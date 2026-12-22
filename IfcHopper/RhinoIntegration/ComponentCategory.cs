@@ -12,8 +12,9 @@ namespace IfcHopper
         public const string Facility = "3 - Facility";
         public const string FacilityPart = "4 - Facility Part";
         public const string Object = "5 - Object";
-        public const string Alignment = "6 - Alignment";
-        public const string Utilities = "7 - Utilities";
-        public const string Params = "8 - Params";
+        public const string Geometry = "6 - Geometry";
+        public const string Alignment = "7 - Alignment";
+        public const string Utilities = "8 - Utilities";
+        public const string Params = "9 - Params";
     }
 }

@@ -24,6 +24,12 @@ namespace IfcHopper.Core.Model
         /// <summary>True when the profile is a curve (ProfileType CURVE) that bounds no area; false when it is an area.</summary>
         public virtual bool IsCurve => false;
 
+        /// <summary>
+        /// The exact curves of the profile in its XY plane: the outer boundary and the holes of each area (closed curves), or the lines of a
+        /// curve profile. Centre line profiles give the boundary of their area, made of straight lines.
+        /// </summary>
+        public abstract IReadOnlyList<CompositeCurve> Curves();
+
         /// <summary>The area of the profile as closed regions (an outer loop with holes) in the profile's XY plane; empty for a curve.</summary>
         internal abstract List<Region> Regions();
 
@@ -68,6 +74,22 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() =>
             new List<Region> { new Region { Outer = Outer.LoopPoints(), Holes = _holes.Select(h => h.LoopPoints()).ToList() } };
+
+        /// <inheritdoc />
+        public override IReadOnlyList<CompositeCurve> Curves() => new[] { Outer }.Concat(_holes).ToList();
+
+        /// <summary>
+        /// True when the curves bound an area: no curve crosses itself or another, and the holes lie inside the outer curve (checked on the
+        /// faceted curves). Profiles read from files are not refused when false, so that slightly invalid outlines still show.
+        /// </summary>
+        public bool IsValidArea
+        {
+            get
+            {
+                var region = Regions()[0];
+                return IsValidRegion(new[] { region.Outer }.Concat(region.Holes).ToList());
+            }
+        }
     }
 
     /// <summary>An open curve (IfcArbitraryOpenProfileDef), swept into a surface.</summary>
@@ -85,6 +107,9 @@ namespace IfcHopper.Core.Model
         internal override List<Region> Regions() => new List<Region>();
 
         internal override List<List<double[]>> Lines() => new List<List<double[]>> { Curve.Points() };
+
+        /// <inheritdoc />
+        public override IReadOnlyList<CompositeCurve> Curves() => new[] { Curve };
     }
 
     /// <summary>
@@ -117,6 +142,10 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() =>
             new List<Region> { new Region { Outer = _loops[0].ToList(), Holes = _loops.Skip(1).Select(l => l.ToList()).ToList() } };
+
+        /// <inheritdoc />
+        public override IReadOnlyList<CompositeCurve> Curves() =>
+            _loops.Select(l => new CompositeCurve(new[] { new PolylineSegment(l.Concat(new[] { l[0] })) })).ToList();
     }
 
     /// <summary>
@@ -178,6 +207,16 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() => new List<Region>();
 
+        /// <inheritdoc />
+        /// <remarks>Empty when all widths are 0.</remarks>
+        public override IReadOnlyList<CompositeCurve> Curves()
+        {
+            var points = new List<double[]>();
+            foreach (var point in Lines()[0])
+                if (points.Count == 0 || Vector3.Distance(points[points.Count - 1], point) > 1e-12) points.Add(point);
+            return points.Count < 2 ? new CompositeCurve[0] : new[] { new CompositeCurve(new[] { new PolylineSegment(points) }) };
+        }
+
         internal override List<List<double[]>> Lines()
         {
             double x = _offset?[0] ?? 0, y = _offset?[1] ?? 0;
@@ -232,6 +271,9 @@ namespace IfcHopper.Core.Model
 
         internal override List<Region> Regions() => Parent.Regions().Select(r => r.Transform(Operator)).ToList();
 
+        /// <inheritdoc />
+        public override IReadOnlyList<CompositeCurve> Curves() => Parent.Curves().Select(c => c.Transform(Operator)).ToList();
+
         internal override List<List<double[]>> Lines() => Parent.Lines().Select(l => l.Select(Operator.Apply).ToList()).ToList();
     }
 
@@ -239,7 +281,7 @@ namespace IfcHopper.Core.Model
     public sealed class MirroredProfile : Profile
     {
         /// <summary>The mirror about the Y axis: X becomes −X.</summary>
-        internal static readonly Affine Mirror = new Affine(new[] { 0.0, 0, 0 }, new[] { -1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 });
+        public static readonly Affine Mirror = new Affine(new[] { 0.0, 0, 0 }, new[] { -1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 });
 
         /// <summary>Creates a mirrored profile.</summary>
         /// <param name="parent">The profile mirrored.</param>
@@ -261,6 +303,9 @@ namespace IfcHopper.Core.Model
         public override bool IsCurve => Parent.IsCurve;
 
         internal override List<Region> Regions() => Parent.Regions().Select(r => r.Transform(Mirror)).ToList();
+
+        /// <inheritdoc />
+        public override IReadOnlyList<CompositeCurve> Curves() => Parent.Curves().Select(c => c.Transform(Mirror)).ToList();
 
         internal override List<List<double[]>> Lines() => Parent.Lines().Select(l => l.Select(Mirror.Apply).ToList()).ToList();
     }
@@ -291,6 +336,9 @@ namespace IfcHopper.Core.Model
         public override bool IsCurve => _profiles[0].IsCurve;
 
         internal override List<Region> Regions() => _profiles.SelectMany(p => p.Regions()).ToList();
+
+        /// <inheritdoc />
+        public override IReadOnlyList<CompositeCurve> Curves() => _profiles.SelectMany(p => p.Curves()).ToList();
 
         internal override List<List<double[]>> Lines() => _profiles.SelectMany(p => p.Lines()).ToList();
     }

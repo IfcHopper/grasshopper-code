@@ -57,6 +57,8 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-class-colo
 
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-cut-bodies # cut element meshes computed once per element during the solve, shared, reused and rebuilt on a unit change
 
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-profiles # every Profile type in millimetres, type switch with wires and undo, Curve Profile, the profile operators, Deconstruct Profile, internalised profiles saved and reopened
+
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --profile synthetic:5000 --mode solve # times previews on a large model (solve, toggle or draw; an IFC path or synthetic:N), see docs/PREVIEW.md
 ```
 

@@ -15,5 +15,7 @@ namespace IfcHopper.Core.IO
         public static IIfcReader Reader { get; } = new XbimIfcReader(Schema);
         /// <summary>Writer for new IFC files and supported edits to existing files.</summary>
         public static IIfcWriter Writer { get; } = new XbimIfcWriter(Schema);
+        /// <summary>Profiles saved as text and read back.</summary>
+        public static IProfileText ProfileText { get; } = new XbimProfileText(Schema);
     }
 }

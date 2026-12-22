@@ -50,6 +50,10 @@ namespace IfcHopper.Core.Model
         /// <summary>The exact outline centred on the origin, outer loop first, then holes.</summary>
         internal abstract List<CompositeCurve> Outline();
 
+        /// <inheritdoc />
+        /// <remarks>The outline at <see cref="Position"/>, outer loop first; crane rails without their head radius, as drawn.</remarks>
+        public sealed override IReadOnlyList<CompositeCurve> Curves() => Position == null ? Outline() : Outline().Select(c => c.Transform(Position)).ToList();
+
         internal sealed override List<Region> Regions()
         {
             var region = new Region { Outer = _loops[0].ToList(), Holes = _loops.Skip(1).Select(l => l.ToList()).ToList() };

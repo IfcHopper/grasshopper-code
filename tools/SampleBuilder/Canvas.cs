@@ -39,7 +39,7 @@ namespace SampleBuilder
 
         /// <summary>An IfcHopper component or parameter by its name, e.g. "Object" or "Write IFC".</summary>
         public IGH_DocumentObject Ifc(string name, float x, float y, bool parameter = false) =>
-            Add(Find(p => p.Desc.Category == "IfcHopper" && p.Desc.Name == name && (p.Desc.SubCategory == "8 - Params") == parameter, $"IfcHopper '{name}'"), x, y);
+            Add(Find(p => p.Desc.Category == "IfcHopper" && p.Desc.Name == name && (p.Desc.SubCategory == "9 - Params") == parameter, $"IfcHopper '{name}'"), x, y);
 
         /// <summary>A Grasshopper component by its name, e.g. "Center Box".</summary>
         public IGH_DocumentObject Native(string name, float x, float y) =>

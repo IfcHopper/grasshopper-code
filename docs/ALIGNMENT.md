@@ -35,14 +35,14 @@ Not tested yet: a definition saved with 1.0 and opened in the Grasshopper window
 ## What exists already
 
 - `Geometry/Alignment.cs` and `Spirals.cs` evaluate horizontal and vertical curves made of lines, circles, polynomials and spirals, and cant.
-- `XbimAlignments` builds those curves from `IfcCompositeCurve`, `IfcGradientCurve`, `IfcSegmentedReferenceCurve` and `IfcPolyline`, and resolves `IfcLinearPlacement`.
+- `XbimAlignments` builds those curves from `IfcCompositeCurve`, `IfcGradientCurve`, `IfcSegmentedReferenceCurve`, `IfcPolyline` and `IfcIndexedPolyCurve`, and resolves `IfcLinearPlacement`.
 - `Alignment`, `AlignmentLayout`, `Referent` and `AlignmentPath` read alignments as objects, see [step 2](#read-support-step-2).
 - The pinned fixture `linear-placement-of-signal.ifc` has an alignment with horizontal, vertical and cant layouts and 23 referents.
 
 - `XbimEntityBuilder.NewAlignments` writes alignments with their layouts, curves and start station, see [step 5](#writing-alignments-step-5).
 - `XbimInPlaceEditor.Alignments` edits and deletes alignments of a file, see [step 6](#editing-alignments-step-6).
 
-Missing: `IfcIndexedPolyCurve`.
+`IfcIndexedPolyCurve` (1.2) is read like `IfcPolyline` for its lines. A 2D arc, or a 3D arc whose three points are at one height, is a horizontal circular segment on a level grade. A 3D arc in a vertical plane is a straight segment in plan with a circular vertical segment, and must run forwards in plan. Other 3D arcs are tilted circles, which are ellipses in plan; alignment curves have no ellipses, so they are refused as not supported. Without segments the curve is a polyline through all its points.
 
 ## IFC rules that shape the design
 

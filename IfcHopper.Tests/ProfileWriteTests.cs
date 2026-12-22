@@ -88,6 +88,16 @@ namespace IfcHopper.Tests
             ["mirrored"] = () => new MirroredProfile(new UShapeProfile(0.3, 0.1, 0.01, 0.016, 0.016), "UPN mirrored", "m"),
             ["composite"] = () => DoubleAngle(),
             ["nested composite"] = () => new CompositeProfile(new Profile[] { DoubleAngle(), new RectangleProfile(0.01, 0.2) }, "nested"),
+            ["arbitrary with a NURBS"] = () => new ArbitraryProfile(new CompositeCurve(new CurveSegment[]
+            {
+                new PolylineSegment(new[] { new[] { -0.2, 0, 0 }, new[] { 0.2, 0, 0 } }),
+                new ArcSegment(Affine.Identity, 0.2, 0.2, 0, Math.PI).ToNurbs(),
+            })),
+            ["open NURBS"] = () => new OpenProfile(new CompositeCurve(new[]
+            {
+                new NurbsSegment(3, new[] { new[] { 0.0, 0, 0 }, new[] { 0.3, 0.4, 0 }, new[] { 0.7, -0.2, 0 }, new[] { 1.0, 0.1, 0 }, new[] { 1.4, 0, 0 } },
+                    new[] { 0.0, 0, 0, 0, 0.4, 1, 1, 1, 1 }),
+            })),
             ["shear"] = () => new DerivedProfile(new RectangleProfile(0.2, 0.1),
                 new Affine(new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 0.5, 1, 0 }, Up)),
         };
@@ -116,6 +126,9 @@ namespace IfcHopper.Tests
                 case "open cross": return schema == IfcSchema.Ifc4x3 ? null : typeof(OpenProfile);
                 case "mirrored": return schema == IfcSchema.Ifc2x3 ? typeof(DerivedProfile) : null;
                 case "shear": return typeof(ArbitraryProfile);
+                // Faceted into polylines: IFC2X3 has no B-splines with knots.
+                case "arbitrary with a NURBS": return schema == IfcSchema.Ifc2x3 ? typeof(ArbitraryProfile) : null;
+                case "open NURBS": return schema == IfcSchema.Ifc2x3 ? typeof(OpenProfile) : null;
                 // Its mirrored part becomes a derived profile in IFC2X3.
                 case "composite": return schema == IfcSchema.Ifc2x3 ? typeof(CompositeProfile) : null;
                 // Flattened into one composite profile.
@@ -175,6 +188,114 @@ namespace IfcHopper.Tests
             var derived = Assert.IsType<DerivedProfile>(RoundTrip(Cases["mirrored"](), IfcSchema.Ifc2x3).Read);
             Assert.Equal("m", derived.Label);
             AssertAffine(MirroredProfile.Mirror, derived.Operator, 1);
+        }
+
+        [Theory]
+        [MemberData(nameof(CaseNames))]
+        public void Profiles_SavedAsText_ReadBackAsTheyAre(string name)
+        {
+            var written = Cases[name]();
+            var text = IfcBackend.ProfileText.Write(written, out var changes);
+            Assert.StartsWith("IfcHopperProfile 1\n", text);
+            var read = IfcBackend.ProfileText.Read(text);
+            // Only what IFC cannot express changes: shears, nested composites.
+            if (name == "shear" || name == "nested composite") Assert.NotEmpty(changes);
+            else
+            {
+                Assert.Empty(changes);
+                AssertSameValues(written, read, 1);
+            }
+            Assert.InRange(OutlineDistance(written, read, 1), 0, 1e-9);
+            // Saved again, it reads back the same (the text may number entities differently).
+            AssertSameValues(read, IfcBackend.ProfileText.Read(IfcBackend.ProfileText.Write(read, out _)), 1);
+        }
+
+        public static IEnumerable<object[]> CaseNames() => Cases.Keys.Select(k => new object[] { k });
+
+        [Fact]
+        public void SavedText_OfALaterVersionOrDamaged_IsRefused()
+        {
+            var text = IfcBackend.ProfileText.Write(new RectangleProfile(1, 2), out _);
+            Assert.Throws<FormatException>(() => IfcBackend.ProfileText.Read(text.Replace("IfcHopperProfile 1", "IfcHopperProfile 2")));
+            Assert.Throws<FormatException>(() => IfcBackend.ProfileText.Read("rectangle"));
+            Assert.Throws<FormatException>(() => IfcBackend.ProfileText.Read(text.Replace(" #", " #999")));
+        }
+
+        [Fact]
+        public void ProfileTypes_CreateEveryTypeFromItsValues()
+        {
+            var samples = Cases.Values.Select(c => c()).OfType<ParameterizedProfile>().ToList();
+            Assert.All(ProfileType.All, type => Assert.Contains(samples, s => s.GetType() == type.ProfileClass));
+            foreach (var sample in samples)
+            {
+                var type = ProfileType.Of(sample);
+                Assert.Same(type, ProfileType.Find(type.IfcClass));
+                Assert.Same(type, ProfileType.Find(type.Name.ToLowerInvariant()));
+                AssertSameValues(sample, type.Create(type.Values(sample), sample.Position, sample.Name), 1);
+                // Nicknames are unique and leave Position and Name free.
+                var nicknames = type.Dimensions.Select(d => d.Nickname).Concat(new[] { "P", "N" }).ToList();
+                Assert.Equal(nicknames.Count, nicknames.Distinct().Count());
+            }
+            var i = ProfileType.Find("I");
+            Assert.Equal("Overall Width", i.Dimensions[0].DisplayName);
+            Assert.Throws<ArgumentException>(() => i.Create(new double?[] { 0.2, 0.4, 0.01, null, null, null, null }));
+            Assert.Throws<ArgumentException>(() => i.Create(new double?[] { 0.2, 0.4 }));
+            Assert.Throws<ArgumentException>(() => i.Values(new RectangleProfile(1, 1)));
+        }
+
+        [Theory]
+        [MemberData(nameof(CaseNames))]
+        public void Curves_AreTheExactOutline(string name)
+        {
+            var profile = Cases[name]();
+            var curves = profile.Curves();
+            Assert.NotEmpty(curves);
+            // Faceted again, the curves bound the same area (arcs under scaling and mirrors are B-splines, faceted a little differently).
+            if (profile.IsCurve || profile is CompositeProfile) return;
+            var area = Math.Abs(new ArbitraryProfile(curves[0], curves.Skip(1)).Regions().Sum(r => Math.Abs(ProfileOutlines.Area(r.Outer)) - r.Holes.Sum(h => Math.Abs(ProfileOutlines.Area(h)))));
+            Assert.Equal(Area(profile), area, 3);
+        }
+
+        [Fact]
+        public void ArcsAsNurbs_StayOnTheirCircle()
+        {
+            foreach (var sweep in new[] { 0.3, Math.PI / 2, 2.5, -4.0, 2 * Math.PI })
+            {
+                var arc = new ArcSegment(Rotation(0.4, new[] { 1.0, 2, 0 }), 0.5, 0.5, 0.7, sweep);
+                var nurbs = arc.ToNurbs();
+                Assert.Equal(arc.StartPoint, nurbs.StartPoint, new Close());
+                Assert.Equal(arc.EndPoint, nurbs.EndPoint, new Close());
+                for (int i = 0; i <= 50; i++)
+                {
+                    var p = nurbs.At(nurbs.StartParameter + (nurbs.EndParameter - nurbs.StartParameter) * i / 50);
+                    Assert.Equal(0.5, Math.Sqrt((p[0] - 1) * (p[0] - 1) + (p[1] - 2) * (p[1] - 2)), 12);
+                }
+                var reversed = (NurbsSegment)nurbs.Reversed();
+                Assert.Equal(nurbs.EndPoint, reversed.StartPoint, new Close());
+                Assert.Equal(nurbs.At(nurbs.StartParameter + 0.3 * (nurbs.EndParameter - nurbs.StartParameter)),
+                    reversed.At(reversed.StartParameter + 0.7 * (reversed.EndParameter - reversed.StartParameter)), new Close());
+            }
+            // A mirror keeps the curve exact: the mirrored arc as a B-spline.
+            var mirrored = new CompositeCurve(new[] { new ArcSegment(Affine.Identity, 1, 1, 0, Math.PI / 2) }).Transform(MirroredProfile.Mirror);
+            var spline = Assert.IsType<NurbsSegment>(mirrored.Segments.Single());
+            Assert.Equal(new[] { 0.0, 1, 0 }, spline.EndPoint, new Close());
+            Assert.Throws<ArgumentException>(() => new NurbsSegment(2, new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 } }, new[] { 0.0, 0, 0, 1, 1 }));
+            Assert.Throws<ArgumentException>(() => new NurbsSegment(1, new[] { new[] { 0.0, 0, 0 }, new[] { 1.0, 0, 0 } }, new[] { 0.0, 1, 0.5, 1 }));
+        }
+
+        [Fact]
+        public void NurbsCurves_AreBSplinesFromIfc4_AndPolylinesInIfc2x3()
+        {
+            WithBuilder(IfcSchema.Ifc4, false, (builder, reader) =>
+            {
+                var open = (IIfcArbitraryOpenProfileDef)builder.NewProfile(Cases["open NURBS"]());
+                var spline = Assert.IsAssignableFrom<IIfcBSplineCurveWithKnots>(((IIfcCompositeCurve)open.Curve).Segments.Cast<IIfcCompositeCurveSegment>().Single().ParentCurve);
+                Assert.Equal(new[] { 4, 1, 4 }, spline.KnotMultiplicities.Select(m => (int)(long)m.Value));
+                var closed = (IIfcArbitraryClosedProfileDef)builder.NewProfile(Cases["arbitrary with a NURBS"]());
+                var parents = ((IIfcCompositeCurve)closed.OuterCurve).Segments.Cast<IIfcCompositeCurveSegment>().Select(s => s.ParentCurve).ToList();
+                Assert.IsAssignableFrom<IIfcRationalBSplineCurveWithKnots>(parents[1]);
+            });
+            Assert.Contains(RoundTrip(Cases["open NURBS"](), IfcSchema.Ifc2x3).Warnings, w => w.Contains("no B-spline curves with knots"));
         }
 
         [Fact]

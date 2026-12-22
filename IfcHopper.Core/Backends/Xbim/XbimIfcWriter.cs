@@ -135,7 +135,7 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        private static IEntityFactory Factory(IfcSchema schema)
+        internal static IEntityFactory Factory(IfcSchema schema)
         {
             switch (schema)
             {

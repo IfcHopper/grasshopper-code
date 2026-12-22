@@ -156,6 +156,8 @@ namespace IfcHopper.Core.Backends.Xbim
                     }
                 case IIfcTrimmedCurve trimmed:
                     return new List<CurveSegment> { TrimmedCurve(trimmed) };
+                case IIfcBSplineCurveWithKnots spline:
+                    return new List<CurveSegment> { BSpline(spline) };
                 default:
                     throw Unsupported(curve);
             }
@@ -199,6 +201,14 @@ namespace IfcHopper.Core.Backends.Xbim
                 default:
                     throw Unsupported(curve.BasisCurve);
             }
+        }
+
+        /// <summary>A B-spline with knots (IFC4 and later), with its weights when it is rational; its knots expanded by their multiplicities.</summary>
+        private static CurveSegment BSpline(IIfcBSplineCurveWithKnots spline)
+        {
+            var knots = spline.Knots.Zip(spline.KnotMultiplicities, (k, m) => Enumerable.Repeat(Double(k), Int(m))).SelectMany(k => k);
+            var weights = spline is IIfcRationalBSplineCurveWithKnots rational ? rational.WeightsData.Select(w => Double(w)).ToList() : null;
+            return new NurbsSegment((int)spline.Degree, spline.ControlPointsList.Select(Point), knots, weights);
         }
 
         /// <summary>The Cartesian point of a trim (null when the parameter is preferred or missing) and its parameter.</summary>

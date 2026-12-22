@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Composite Profile: a rectangle and a circle profile combined into one. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <rect x="3.5" y="9.5" width="11" height="11" fill="url(#red)" stroke="#6E0A12"/>
+  <rect x="4" y="10" width="10" height="1" fill="#F7A3A8"/>
+  <circle cx="15.5" cy="8.5" r="5.5" fill="url(#red)" stroke="#6E0A12"/>
+  <path d="M12.5,5.5 A4,4 0 0 1 16.5,4.0" fill="none" stroke="#F7A3A8"/>
+</svg>
