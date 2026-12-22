@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-  <!-- Profile parameter: Grasshopper hexagon with a light Profile glyph (I-section). -->
+  <!-- Profile parameter: Grasshopper hexagon with a light Profile glyph (hollow I-section with origin dot). -->
   <!-- Grasshopper parameter hexagon (from grasshopper-icons parameters/mesh-face.svg), scaled from its 100-unit grid. -->
   <defs>
     <radialGradient id="hexFill" gradientUnits="userSpaceOnUse" cx="1431.25" cy="-868.77" r="73.89">
@@ -21,6 +21,7 @@
     <path d="M1471.89 -891.69 C1472.64 -891.69 1473.33 -891.29 1473.71 -890.65 L1484.39 -872.32 L1480.77 -870.21 L1470.69 -887.49 L1429.35 -887.49 L1408.7 -852.09 L1420.62 -831.65 L1416.99 -829.54 L1404.45 -851.03 C1404.07 -851.68 1404.07 -852.49 1404.45 -853.15 L1426.33 -890.65 C1426.7 -891.29 1427.39 -891.69 1428.14 -891.69 Z" fill="url(#hexHigh)"/>
   </g>
   <g transform="translate(5.4,5.4) scale(0.55)">
-    <path d="M3.5,3.5 H20.5 V7.5 H13.5 V16.5 H20.5 V20.5 H3.5 V16.5 H10.5 V7.5 H3.5 Z" fill="#b4b4b4" stroke="#ffffff" stroke-linejoin="round"/>
+    <path d="M3,3 H21 V8 H16 V16 H21 V21 H3 V16 H8 V8 H3 Z" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+    <circle cx="12" cy="12" r="2" fill="#b4b4b4" stroke="#ffffff"/>
   </g>
 </svg>

@@ -1,15 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-  <!-- Deconstruct Profile: Profile glyph (I-section) scaled down above, parts below. -->
+  <!-- Deconstruct Profile: Profile glyph (hollow I-section) scaled down above, parts below. -->
   <g transform="translate(4.8,1) scale(0.6)">
   <defs>
-    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="red" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21">
       <stop offset="0" stop-color="#F2626B"/>
       <stop offset="1" stop-color="#DE2633"/>
     </linearGradient>
   </defs>
-    <path d="M3.5,3.5 H20.5 V7.5 H13.5 V16.5 H20.5 V20.5 H3.5 V16.5 H10.5 V7.5 H3.5 Z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
-    <rect x="4" y="4" width="16" height="1" fill="#F7A3A8"/>
-    <rect x="12" y="8" width="1" height="8" fill="#C01E2A"/>
+    <path d="M3,3 H21 V8 H16 V16 H21 V21 H3 V16 H8 V8 H3 Z" fill="none" stroke="url(#red)" stroke-width="2.5"/>
+    <circle cx="12" cy="12" r="2" fill="#FFFFFF" stroke="#6E0A12" stroke-width="1.5"/>
   </g>
 
   <!-- Parts below, linked by pixel dashes -->
