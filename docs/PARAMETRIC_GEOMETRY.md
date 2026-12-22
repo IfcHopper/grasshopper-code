@@ -376,60 +376,68 @@ Limits: StartParam and EndParam that trim the directrix are not read (the item i
 
 ## Solids along alignments (step 7)
 
-- **Core:** `AlignmentSolid` is the base of `SectionedSolidHorizontal` (cross sections: a profile, a distance along, and lateral and vertical offsets) and `AlignmentSweptAreaSolid` (a profile, and optional start and end distances; empty means the ends of the alignment). Both are in world metres and refer to their alignment by GlobalId, as a linear placement does. Each profile is placed across the alignment: its X axis is to the left, its Y axis is up and its normal is along the horizontal tangent. With Follow Cant, the profile is raised and tilted by the cant. Between two cross sections, every point of the profile moves straight from one to the other. Core refuses:
+- **Core:** `AlignmentSolid` is the base of `SectionedSolidHorizontal` (cross sections: a profile, a distance along, and lateral and vertical offsets) and `AlignmentSweptAreaSolid` (a profile, and optional start and end distances; empty means the ends of the alignment). Both are in world metres and refer to their alignment by GlobalId, as a linear placement does. Each profile is placed across the alignment, its X axis to the left and its Y axis up:
+  - **square to the alignment in 3D** by default: its normal is the tangent of the line, so on a gradient the section leans back by the gradient's angle. IFC 4.3 places a section this way on an `IfcAxis2PlacementLinear` without axes (RefDirection defaults to the curve tangent, Axis to the normal in its vertical plane), and so does IfcOpenShell 0.9; a derived reference sweep follows the directrix in 3D the same way;
+  - **in a vertical plane** across the horizontal tangent with `VerticalSections` (sectioned solids only), e.g. for walls that stay plumb.
+
+  With Follow Cant, the profile is raised and tilted by the cant, around the tangent. Between two cross sections, every point of the profile moves straight from one to the other. Lateral offsets are horizontal and vertical offsets perpendicular to the line in its vertical plane, either way. Core refuses:
   - offset alignments and alignments without a vertical layout;
   - fewer than two cross sections, or distances that do not increase or that lie off the line;
   - profiles of different types, or with different numbers of loops and points;
   - open profiles.
 
   `FollowsCant` is false on an alignment without cant. A transform other than the identity, or a scale, gives the faceted mesh. Move Model links the solids to the moved copy of their alignment. `Element.MoveGeometry` makes them meshes, since they would otherwise leave the alignment.
-- **Faceting:** `AlignmentPath.Sectioned` places the regions at the alignment's sample distances, within a chord tolerance of 5 mm, and at the cross sections. Interpolation is linear between cross sections. A sweep is faceted as two equal cross sections. Uncapped solids are open meshes.
+- **Faceting:** `AlignmentPath.Sectioned` places the regions at the alignment's sample distances, within a chord tolerance of 5 mm, and at the cross sections, in frames pitched up by the gradient (`AlignmentCurve.SectionFrame`) unless the sections are vertical. Linear placements keep their level frames. Interpolation is linear between cross sections. A sweep is faceted as two equal cross sections. Uncapped solids are open meshes.
 - **Writing** (`XbimEntityBuilder.AlignmentSolids.cs`):
   - Entities, both in IFC4X3 with the representation type `AdvancedSweptSolid`:
-    - **`IfcSectionedSolidHorizontal`:** written on the alignment's `IfcGradientCurve`, or on its `IfcSegmentedReferenceCurve` when the solid follows the cant. Each position is an `IfcAxis2PlacementLinear` with no axes, holding an `IfcPointByDistanceExpression` (a length DistanceAlong, and the lateral and vertical offsets in file units).
+    - **`IfcSectionedSolidHorizontal`:** written on the alignment's `IfcGradientCurve`, or on its `IfcSegmentedReferenceCurve` when the solid follows the cant. Each position is an `IfcAxis2PlacementLinear` holding an `IfcPointByDistanceExpression` (a length DistanceAlong, and the lateral and vertical offsets in file units), with no axes for sections square to the alignment. Vertical sections give RefDirection, the horizontal tangent, and Axis, up and tilted by the cant when the solid follows it, as directions in the coordinates of the element, which is how IfcOpenShell 0.9 reads them and how IfcHopper writes the axes of linear placements.
     - **`IfcDirectrixDerivedReferenceSweptAreaSolid`:** written on the same curve. StartParam and EndParam are `IfcLengthMeasure`, written only when set. FixedReference, which IFC requires, is the horizontal left direction at the start.
   - **Conditions:** a solid is written as its entity only in IFC4X3, only when it is capped, and only when its element is placed where the alignment is, because IFC evaluates the directrix in the element's coordinates. Both default to the world origin. Otherwise it is written faceted with a warning: IFC4 and IFC2X3 have no alignments, IFC has no uncapped surfaces of this kind, and an element placed elsewhere would move the solid.
   - **Errors:** a solid along an alignment that is not in the model is an error, as for linear placements.
 - **Reading:** the reader rebuilds either entity as these items only when all of the following hold:
   - its directrix is the gradient curve or the segmented reference curve of an alignment of the file;
   - the element is placed where that alignment is;
-  - its positions have no axes and no longitudinal offset, and a length DistanceAlong on the same curve.
+  - its positions have no axes (sections square to the alignment), or all have the axes of vertical sections as IfcHopper writes them; no longitudinal offset; and a length DistanceAlong on the same curve.
 
-  The alignment is loaded on first use. Any other case is read as a mesh, as before, including parameter values (`IfcParameterValue`), which are not supported.
-- **In place:** a solid along an alignment keeps its entity when it is unchanged: the same cross sections or ends, cant, cap and alignment, with the element placed where it was. Saved text refuses these solids, so Solid parameters do not internalise them, as with Placement.
+  The alignment is loaded on first use. Any other case is read as a mesh, as before, including parameter values (`IfcParameterValue`), which are not supported; its sections are vertical when the positions have the axes of vertical sections and otherwise square to the directrix (other axes are not read). **Changed from 1.1** (for the 1.2 release notes): sectioned solids and derived reference sweeps read from files were faceted with vertical sections; their sections are now square to the directrix, as IFC 4.3 and IfcOpenShell place them. The difference grows with the gradient: at 2 % a section leans 1.1°.
+- **In place:** a solid along an alignment keeps its entity when it is unchanged: the same cross sections or ends, cant, vertical sections, cap and alignment, with the element placed where it was. Saved text refuses these solids, so Solid parameters do not internalise them, as with Placement.
 - **Components** (panel 6, after Swept Disk):
-  - **Sectioned Solid:** Alignment; Profiles; Distances (one per profile); Lateral and Vertical (optional lists, one value per profile or one for all); Follow Cant; Cap. Its Brep lofts each profile curve through sections at the sample distances (5 cm chord) and at the cross sections. Each section is blended point by point between the cross sections on either side, and the ends get planar caps.
+  - **Sectioned Solid:** Alignment; Profiles; Distances (one per profile); Lateral and Vertical (optional lists, one value per profile or one for all); Follow Cant; Vertical Sections (false by default: square to the alignment); Cap. Its Brep lofts each profile curve through sections at the sample distances (5 cm chord) and at the cross sections. Each section is blended point by point between the cross sections on either side, and the ends get planar caps.
   - **Alignment Sweep:** Alignment, Profile, Start, End (optional), Follow Cant and Cap. Its Brep is built the same way, with two equal cross sections.
   - **Deconstruct Solid** gets these outputs at the end:
     - Alignment;
     - Profiles, Lateral and Vertical, for the cross sections of a sectioned solid;
     - Distances: those of the cross sections, or the start and end of a sweep, resolved;
-    - Follows Cant.
+    - Follows Cant;
+    - Vertical Sections.
 
   Kind is `IfcSectionedSolidHorizontal` or `IfcDirectrixDerivedReferenceSweptAreaSolid`. Profile is the profile of a sweep.
 
 **Checked by AlignmentSolidTests:**
 - the frame: X to the left and Y up;
+- on a 10 % gradient, sections square to the line (a prism of the full section along the sloping length, its start leaning back) and vertical sections (sheared, the same horizontal extent); a sweep the same as the perpendicular sectioned solid; placements of sections pitched, linear placements level;
 - interpolation and offsets;
 - a sweep equal to two cross sections;
 - cant tilt and height;
 - arcs within 1e-3 of Pappus;
 - refused values and transforms;
-- IFC4X3 round trips in millimetres and degrees, with and without cant, keeping the volumes within 1e-6 (relative);
+- IFC4X3 round trips in millimetres and degrees, with and without cant, keeping the volumes within 1e-6 (relative); both orientations, with and without cant, written with and without axes and read back with their orientation, volume and bounds;
 - IFC4 and IFC2X3 faceted with the warning; an element placed elsewhere written faceted; an uncapped solid written as an open mesh;
 - an alignment missing from the model gives an error;
-- in place keeps the entity;
+- in place keeps the entity, and switching to vertical sections rewrites the positions with axes;
+- SectionedSolidTests: a section of a file at the end of a clothoid with cant, pitched back by the gradient of the line with cant;
 - Move Model links the solid to the moved alignment.
 
 **In headless Rhino 8** (8.38, .NET 8, Windows x64), SampleBuilder `--check-alignment-solids`, in a millimetre document:
-- Sectioned solids and sweeps along a straight alignment, and along a curved alignment with gradient and cant, give closed Breps. On the straight alignment the Breps have the exact volumes (100 m³). On the curved one the sectioned solid is within 0.01 % of its faceting, and the circle sweep is within 1.3 %: a 24-gon has 1.1 % less area than its circle.
-- Deconstruct Solid gives the kinds, alignments, distances, offsets and cant.
+- Sectioned solids (square to the alignment, and with vertical sections) and sweeps along a straight alignment, and along a curved alignment with gradient and cant, give closed Breps. On the straight alignment the Breps have the exact volumes (100 m³). On the curved one the sectioned solid is within 0.01 % of its faceting, and the circle sweep is within 1.3 %: a 24-gon has 1.1 % less area than its circle.
+- Deconstruct Solid gives the kinds, alignments, distances, offsets, cant and vertical sections; vertical sections read back as such.
 - Seven refused values give errors.
 - IFC4X3 is written without warnings and read back as the same kinds and volumes. IFC4 is written faceted with the warning and read back as meshes.
 - The other host checks pass; `--check-added-parameters` covers 106 components.
 
 **IfcOpenShell 0.9.0.post1** (2026-12-22) finds no schema or rule errors in the IFC4X3 file.
-- It draws both entities in the same frame as Core: profile X to the left and Y up, tilted by the cant on the segmented reference curve, which it raises by half the cant, as Core does. Sections cut across the alignment match Core within 6 mm (Core's chords), and the cant tilt within 0.03°.
+- It draws both entities in the same frame as Core: profile X to the left and Y up, square to the line in 3D, tilted by the cant on the segmented reference curve, which it raises by half the cant, as Core does. Sections cut across the alignment match Core within 6 mm (Core's chords), and the cant tilt within 0.03°. On a straight line at 10 %, the start section spans the same 19.801 to 20.199 m and 10.01 to 13.99 m in both.
+- **Axes of the positions:** IfcOpenShell reads Axis and RefDirection as directions in the coordinates of the element, not relative to the curve: an Axis straight up and a horizontal RefDirection give a vertical section (20 m and 10 to 14 m, as Core's), while the same section given in the curve's frame stays square to the line. Between two positions with axes it follows the curve in plan, but not the cant: along a curved, canted line at 10 %, vertical sections match Core within 12 mm where the cant is the same at both positions, but where the cant changes between them (0 at 20 m to 0.15 at 120 m) it draws them without tilt (0.2 m from Core at the corners of a 2 x 4 m section at 110 m). IFC does not say how sections between positions with axes turn.
 - It ignores FixedReference, as this frame expects.
 - Its meshes of these solids are not closed, so its volumes cannot be compared.
 - It ignores StartParam and EndParam, written either as lengths or as parameter values, and draws a partial sweep along the whole alignment.
@@ -440,7 +448,9 @@ Not checked: the ifclite viewer, Rhino 9, macOS, and net48 in Rhino.
 Limits:
 - offset alignments and alignments without a vertical layout are refused;
 - the element must be placed where the alignment is, else the solid is written faceted;
-- positions with axes, longitudinal offsets and parameter values are read as meshes;
+- positions with axes other than those of vertical sections, longitudinal offsets and parameter values are read as meshes;
+- Alignment Sweep has no vertical sections, as IFC sweeps follow the directrix in 3D: use a Sectioned Solid with the profile at both ends;
+- between vertical sections whose cant differs, IfcOpenShell does not tilt with the cant (above);
 - uncapped solids are written faceted;
 - the Brep smooths the kink where the cross sections change rate.
 

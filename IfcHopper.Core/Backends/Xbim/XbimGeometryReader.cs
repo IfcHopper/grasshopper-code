@@ -515,8 +515,9 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Cross sections swept along the directrix: each profile lies in the vertical plane across the horizontal tangent
-        /// (profile X to the left, Y up, tilted by cant), and consecutive profiles with the same structure are interpolated linearly.
+        /// Cross sections swept along the directrix: each profile lies across the tangent of the directrix in 3D, or in the vertical plane across
+        /// its horizontal tangent when the positions have the axes of vertical sections (profile X to the left, Y up, tilted by cant); other axes
+        /// are not read, the sections lying across the tangent. Consecutive profiles with the same structure are interpolated linearly.
         /// </summary>
         private LocalMesh SectionedSolid(global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid)
         {
@@ -524,7 +525,7 @@ namespace IfcHopper.Core.Backends.Xbim
             // A longitudinal offset moves a cross section along the directrix; vertical offsets are perpendicular to it, as IFC 4.3 measures them.
             var positions = solid.CrossSectionPositions.Select(_alignments.Expression).Select(e => (Distance: e.Distance + e.Longitudinal, e.Lateral, e.Vertical)).ToList();
             var sections = solid.CrossSections.Select(p => ProfileOf(p).Regions()).ToList();
-            return SolidFaceting.Sectioned(curve, positions, sections, ChordTolerance / _toMetres);
+            return SolidFaceting.Sectioned(curve, positions, sections, ChordTolerance / _toMetres, perpendicular: VerticalSections(solid) != true);
         }
 
         internal static Affine FromMatrix(global::Xbim.Common.Geometry.XbimMatrix3D m) =>

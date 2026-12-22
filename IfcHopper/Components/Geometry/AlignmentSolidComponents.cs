@@ -57,12 +57,14 @@ namespace IfcHopper.Components
             public const int Lateral = 3;
             public const int Vertical = 4;
             public const int FollowCant = 5;
+            public const int VerticalSections = 6;
         }
 
         public SectionedSolidComponent()
           : base("Sectioned Solid", "Sectioned",
               "A solid through cross sections along an alignment (IfcSectionedSolidHorizontal), e.g. a road or a cutting whose section changes: each " +
-              "profile is placed across the alignment at its distance, its X axis to the left and its Y axis up; between two sections every point " +
+              "profile is placed across the alignment at its distance, its X axis to the left and its Y axis up, square to the alignment in 3D " +
+              "(tilted back by the gradient) or, with Vertical Sections, in a vertical plane; between two sections every point " +
               "of the profile moves straight from one to the other. All profiles must be of one type and have the same number of curves and " +
               "corners, e.g. Derived Profiles of one profile, or parameterised profiles of one kind.")
         {
@@ -84,6 +86,10 @@ namespace IfcHopper.Components
                 "Vertical offset of each cross section in document units, positive upwards, perpendicular to the alignment in its vertical plane: one " +
                 "value per profile, or one for all. Empty: 0.", GH_ParamAccess.list)].Optional = true;
             AddFollowCant(pManager);
+            pManager.AddBooleanParameter("Vertical Sections", "VS",
+                "False (default): each section is square to the alignment in 3D, tilted back by the gradient, as IFC places sections without axes. " +
+                "True: each section stands in a vertical plane across the alignment, e.g. for walls that stay plumb; written with the axes of each " +
+                "section. No difference on a level alignment.", GH_ParamAccess.item, false);
             AddAlignmentCap(pManager);
         }
 
@@ -106,13 +112,14 @@ namespace IfcHopper.Components
             }
             if (!GetOffsets(DA, Input.Lateral, "Lateral", profiles.Count, out var lateral) || !GetOffsets(DA, Input.Vertical, "Vertical", profiles.Count, out var vertical))
                 return;
-            var followCant = false;
+            bool followCant = false, verticalSections = false;
             DA.GetData(Input.FollowCant, ref followCant);
+            DA.GetData(Input.VerticalSections, ref verticalSections);
             var cap = GetCap(DA);
             var units = DocumentUnits.For(this);
             SetSolidOutputs(DA, () => new SectionedSolidHorizontal(alignment,
                 profiles.Select((p, i) => new AlignmentCrossSection(p, units.ToMetres(distances[i]), units.ToMetres(lateral[i]), units.ToMetres(vertical[i]))),
-                followCant, capped: cap));
+                followCant, capped: cap, verticalSections: verticalSections));
         }
 
         /// <summary>The offsets of input <paramref name="index"/>, one per cross section; false, with an error, for a wrong count.</summary>
@@ -147,7 +154,7 @@ namespace IfcHopper.Components
         public AlignmentSweepComponent()
           : base("Alignment Sweep", "AlSweep",
               "Sweeps a profile along an alignment (IfcDirectrixDerivedReferenceSweptAreaSolid), e.g. a kerb, a barrier or a rail: the profile is " +
-              "placed across the alignment, its X axis to the left and its Y axis up, from Start to End.")
+              "placed square to the alignment in 3D (tilted back by the gradient), its X axis to the left and its Y axis up, from Start to End.")
         {
         }
 

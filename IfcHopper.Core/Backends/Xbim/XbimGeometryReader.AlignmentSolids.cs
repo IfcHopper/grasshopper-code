@@ -17,8 +17,8 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         /// <summary>
         /// The item as a solid along its alignment, in world metres, or null when it is not one, or cannot be tied to the alignment: its directrix is
-        /// not the line of an alignment in 3D, the product is not placed where the alignment is, a section has axes of its own or a longitudinal
-        /// offset, or the values break a rule of Core. Those are faceted instead.
+        /// not the line of an alignment in 3D, the product is not placed where the alignment is, the sections have axes other than those of
+        /// vertical sections (<see cref="VerticalSections"/>) or a longitudinal offset, or the values break a rule of Core. Those are faceted instead.
         /// </summary>
         /// <param name="transform">Placement of the product, in file units.</param>
         private BodyItem AlongAlignment(IIfcRepresentationItem item, Affine transform)
@@ -33,18 +33,20 @@ namespace IfcHopper.Core.Backends.Xbim
                 {
                     case IfcSectionedSolidHorizontal sectioned:
                         {
+                            var vertical = VerticalSections(sectioned);
+                            if (vertical == null) return null;
                             var sections = new List<AlignmentCrossSection>();
                             foreach (var (profile, position) in sectioned.CrossSections.Zip(sectioned.CrossSectionPositions, (p, q) => (p, q)))
                             {
-                                if (!(position.Location is IfcPointByDistanceExpression point) || point.BasisCurve != directrix || position.Axis != null
-                                    || position.RefDirection != null || point.OffsetLongitudinal.HasValue || !(point.DistanceAlong is IfcLengthMeasure along))
+                                if (!(position.Location is IfcPointByDistanceExpression point) || point.BasisCurve != directrix
+                                    || point.OffsetLongitudinal.HasValue || !(point.DistanceAlong is IfcLengthMeasure along))
                                     return null;
                                 sections.Add(new AlignmentCrossSection(ProfileOf(profile).Scaled(_toMetres), Double(along) * _toMetres,
                                     (point.OffsetLateral.HasValue ? Double(point.OffsetLateral.Value) : 0) * _toMetres,
                                     (point.OffsetVertical.HasValue ? Double(point.OffsetVertical.Value) : 0) * _toMetres));
                             }
                             if (sections.Count != sectioned.CrossSectionPositions.Count) return null;
-                            return SectionedSolidHorizontal.Read(link.Id, link.Load, sections, link.Cant, null);
+                            return SectionedSolidHorizontal.Read(link.Id, link.Load, sections, link.Cant, null, vertical.Value);
                         }
                     case IfcDirectrixDerivedReferenceSweptAreaSolid sweep:
                         {
@@ -65,6 +67,35 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// False when no section position has axes: the sections lie across the tangent of the directrix in 3D. True when every position has
+        /// axes, and those it has are the horizontal tangent (RefDirection) and up, tilted by the cant of the directrix (Axis), as directions in the
+        /// coordinates of the element: vertical sections, as IfcHopper writes them. Null for other axes.
+        /// </summary>
+        private bool? VerticalSections(IfcSectionedSolidHorizontal solid)
+        {
+            var positions = solid.CrossSectionPositions.ToList();
+            if (positions.All(p => p.Axis == null && p.RefDirection == null)) return false;
+            AlignmentCurve curve;
+            try
+            {
+                curve = _alignments.Curve(solid.Directrix);
+            }
+            catch (Exception error) when (error is NotSupportedException || error is ArgumentException || error is System.IO.InvalidDataException)
+            {
+                return null;
+            }
+            foreach (var position in positions)
+            {
+                if (position.Axis == null && position.RefDirection == null) return null;
+                var frame = curve.Frame(_alignments.Expression(position).Distance);
+                bool Along(IfcDirection direction, double[] expected) =>
+                    direction == null || Vector3.Distance(Vector3.Normalize(direction.DirectionRatios.Select(r => (double)r).ToArray()), expected) < 1e-6;
+                if (!Along(position.Axis, frame.Z) || !Along(position.RefDirection, frame.X)) return null;
+            }
+            return true;
         }
 
         /// <summary>

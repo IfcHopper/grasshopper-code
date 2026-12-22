@@ -56,6 +56,8 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Lateral", "La", "Horizontal offsets of the cross sections of a sectioned solid, positive to the left.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Vertical", "Ve", "Vertical offsets of the cross sections of a sectioned solid, positive upwards.", GH_ParamAccess.list);
             pManager.AddBooleanParameter("Follows Cant", "FC", "Whether a solid along an alignment is raised and tilted with its cant.", GH_ParamAccess.item);
+            pManager.AddBooleanParameter("Vertical Sections", "VS",
+                "Whether the sections of a solid along an alignment stand in vertical planes (true) or square to the alignment in 3D (false).", GH_ParamAccess.item);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -142,6 +144,7 @@ namespace IfcHopper.Components
                         DA.SetDataList(19, new[] { alignmentSweep.StartDistance ?? 0, alignmentSweep.EndDistance ?? along.Alignment.Path.Length }.Select(units.FromMetres));
                     }
                     DA.SetData(22, along.FollowsCant);
+                    DA.SetData(23, along.VerticalSections);
                     break;
                 case CutBody cut:
                     DA.SetData(0, "IfcBooleanResult");

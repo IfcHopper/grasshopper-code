@@ -77,15 +77,25 @@ namespace IfcHopper.Core.Backends.Xbim
                 return null;
             }
 
-            IfcAxis2PlacementLinear Position(double distance, double lateral, double vertical) => _ifc.Instances.New<IfcAxis2PlacementLinear>(a =>
-                // Without Axis and RefDirection the section takes the frame of the curve, tilted by its cant (as IfcOpenShell 0.9 draws it).
+            IfcAxis2PlacementLinear Position(double distance, double lateral, double vertical, bool verticalSection) => _ifc.Instances.New<IfcAxis2PlacementLinear>(a =>
+            {
+                // Without Axis and RefDirection the section lies across the tangent of the curve in 3D, tilted by its cant (IFC 4.3's defaults,
+                // as IfcOpenShell 0.9 draws it). A vertical section gives them: RefDirection the horizontal tangent, Axis up (tilted by the
+                // cant), as directions in the coordinates of the element, which IfcOpenShell 0.9 reads them as, as for linear placements.
                 a.Location = _ifc.Instances.New<IfcPointByDistanceExpression>(p =>
                 {
                     p.DistanceAlong = new IfcLengthMeasure(distance * _fromMetres);
                     if (lateral != 0) p.OffsetLateral = lateral * _fromMetres;
                     if (vertical != 0) p.OffsetVertical = vertical * _fromMetres;
                     p.BasisCurve = basis;
-                }));
+                });
+                if (verticalSection)
+                {
+                    var frame = curve.Frame(distance * _fromMetres);
+                    a.Axis = (IfcDirection)NewDirection(frame.Z);
+                    a.RefDirection = (IfcDirection)NewDirection(frame.X);
+                }
+            });
 
             switch (solid)
             {
@@ -94,7 +104,7 @@ namespace IfcHopper.Core.Backends.Xbim
                     {
                         s.Directrix = basis;
                         s.CrossSections.AddRange(sectioned.CrossSections.Select(c => (IfcProfileDef)NewProfile(c.Profile)));
-                        s.CrossSectionPositions.AddRange(sectioned.CrossSections.Select(c => Position(c.DistanceAlong, c.OffsetLateral, c.OffsetVertical)));
+                        s.CrossSectionPositions.AddRange(sectioned.CrossSections.Select(c => Position(c.DistanceAlong, c.OffsetLateral, c.OffsetVertical, sectioned.VerticalSections)));
                     });
                 case AlignmentSweptAreaSolid sweep:
                     {

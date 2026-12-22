@@ -114,7 +114,8 @@ namespace IfcHopper
         /// <summary>
         /// The Brep of a solid along an alignment: each profile curve lofted through sections across the alignment at its sample distances
         /// (every 5 cm of chord deviation) and at the cross sections, each blended point by point between the cross sections on either side
-        /// and placed with its X axis to the left and Y up, tilted by the cant when the solid follows it; planar caps when capped. Null when
+        /// and placed with its X axis to the left and Y up, square to the alignment in 3D or in a vertical plane, tilted by the cant when the solid
+        /// follows it; planar caps when capped. Null when
         /// the profiles of consecutive cross sections give curves of different structures, or Rhino cannot join the faces.
         /// </summary>
         private static Brep AlongAlignment(AlignmentSolid solid, DocumentUnits units, double tolerance)
@@ -143,7 +144,7 @@ namespace IfcHopper
                 var t = (d - sections[i].Distance) / (sections[i + 1].Distance - sections[i].Distance);
                 if (stations.Count > 0 && stations[stations.Count - 1].Section == i && Math.Abs(stations[stations.Count - 1].Fraction - t) < 1e-9) continue;
                 var at = path.PlacementAt(d, sections[i].Lateral + (sections[i + 1].Lateral - sections[i].Lateral) * t,
-                    sections[i].Vertical + (sections[i + 1].Vertical - sections[i].Vertical) * t, solid.FollowsCant);
+                    sections[i].Vertical + (sections[i + 1].Vertical - sections[i].Vertical) * t, solid.FollowsCant, perpendicular: !solid.VerticalSections);
                 Vector3d V(double[] v) => new Vector3d(v[0], v[1], v[2]);
                 var o = at.Origin;
                 stations.Add((i, t, new Plane(new Point3d(units.FromMetres(o[0]), units.FromMetres(o[1]), units.FromMetres(o[2])), V(at.YAxis), V(at.ZAxis))));

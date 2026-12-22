@@ -578,6 +578,23 @@ namespace SampleBuilder
                 var line = Goo(created, "Curve").OfType<GH_Curve>().Single().Value;
                 Require(line.PointAtEnd.DistanceTo(new Point3d(last.X, last.Y, 50 * scale + 0.0025 * length / 2)) < 0.001 * scale, $"The track ends at {line.PointAtEnd}.");
 
+                // The same vertex with an unsymmetrical parabola, 60 m in and 100 m out, measured horizontally; a radius with lengths is an error.
+                Canvas.Set(heights, "Radii");
+                Canvas.Set(heights, "Length In", 60 * scale);
+                Canvas.Set(heights, "Length Out", 100 * scale);
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                Require(!heights.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(), "Lengths in and out: " + string.Join(" ", heights.RuntimeMessages(GH_RuntimeMessageLevel.Error)));
+                Near(Numbers(heights, "Curve Lengths").Single(), 160 * scale, 1e-6 * scale, "length of the unsymmetrical vertical curve");
+                Near(Numbers(heights, "Curve Starts").Single(), 1000 * scale + length / 2 - 60 * scale, 1e-6 * scale, "station at the start of the unsymmetrical vertical curve");
+                Near(Numbers(heights, "Curve Ends").Single(), 1000 * scale + length / 2 + 100 * scale, 1e-6 * scale, "station at the end of the unsymmetrical vertical curve");
+                line = Goo(created, "Curve").OfType<GH_Curve>().Single().Value;
+                Require(line.PointAtEnd.DistanceTo(new Point3d(last.X, last.Y, 50 * scale + 0.0025 * length / 2)) < 0.001 * scale, $"With lengths, the track ends at {line.PointAtEnd}.");
+                Canvas.Set(heights, "Radii", 10000 * scale);
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                Require(heights.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(m => m.Contains("not both")), "A radius with lengths in and out must be an error.");
+                Canvas.Set(heights, "Length In");
+                Canvas.Set(heights, "Length Out");
+
                 // Curves too large for the straights between them.
                 Canvas.Set(horizontal, "Radii", 5000 * scale);
                 canvas.Document.NewSolution(true, GH_SolutionMode.Silent);

@@ -7,8 +7,9 @@ namespace IfcHopper.Core.Model
 {
     /// <summary>
     /// Base of the solids along the line of an alignment: <see cref="SectionedSolidHorizontal"/> and <see cref="AlignmentSweptAreaSolid"/>. Their
-    /// sections lie across the horizontal tangent of the line, the profile's X axis to the left and its Y axis up, tilted with the cant when
-    /// <see cref="FollowsCant"/> is set; distances are measured along the horizontal curve, as for <see cref="LinearPlacement"/>.
+    /// sections lie across the tangent of the line in 3D (or, for <see cref="VerticalSections"/>, in vertical planes across its horizontal
+    /// tangent), the profile's X axis to the left and its Y axis up, tilted with the cant when <see cref="FollowsCant"/> is set; distances are
+    /// measured along the horizontal curve, as for <see cref="LinearPlacement"/>.
     /// </summary>
     /// <remarks>
     /// Like linear placements, they refer to the alignment by its GlobalId, which must be in the model they are written with. They are in
@@ -23,7 +24,7 @@ namespace IfcHopper.Core.Model
 
         private readonly Lazy<Alignment> _alignment;
 
-        private protected AlignmentSolid(Alignment alignment, bool followCant, bool capped, Colour colour) : base(colour)
+        private protected AlignmentSolid(Alignment alignment, bool followCant, bool capped, Colour colour, bool verticalSections = false) : base(colour)
         {
             if (alignment == null) throw new ArgumentNullException(nameof(alignment));
             var path = alignment.Path ?? throw new ArgumentException(
@@ -35,15 +36,17 @@ namespace IfcHopper.Core.Model
             _alignment = new Lazy<Alignment>(() => alignment);
             FollowsCant = followCant && path.HasCant;
             Capped = capped;
+            VerticalSections = verticalSections;
         }
 
         /// <summary>For the reader: the alignment is loaded on first access.</summary>
-        private protected AlignmentSolid(string alignmentId, Func<Alignment> alignment, bool followCant, bool capped, Colour colour) : base(colour)
+        private protected AlignmentSolid(string alignmentId, Func<Alignment> alignment, bool followCant, bool capped, Colour colour, bool verticalSections = false) : base(colour)
         {
             AlignmentId = alignmentId;
             _alignment = new Lazy<Alignment>(alignment ?? throw new ArgumentNullException(nameof(alignment)));
             FollowsCant = followCant;
             Capped = capped;
+            VerticalSections = verticalSections;
         }
 
         /// <summary>GlobalId of the alignment, by which it is found in the model on write.</summary>
@@ -62,6 +65,13 @@ namespace IfcHopper.Core.Model
         /// <summary>True (the default) for a solid; false leaves the ends open, a surface, written as an open faceted mesh (IFC has no such surfaces).</summary>
         public bool Capped { get; }
 
+        /// <summary>
+        /// False (the default): the sections lie across the tangent of the line in 3D, tilted back by the gradient, as IFC 4.3 places them on
+        /// positions without axes and along a derived reference sweep. True: they lie in vertical planes across the horizontal tangent, written
+        /// with explicit axes on each position; only sectioned solids have it.
+        /// </summary>
+        public bool VerticalSections { get; }
+
         /// <summary>The distances along, and lateral and vertical offsets, of the sections, and their regions, for faceting.</summary>
         private protected abstract (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections) Faceting();
 
@@ -69,7 +79,7 @@ namespace IfcHopper.Core.Model
         {
             var path = Alignment?.Path ?? throw new InvalidOperationException($"The line of alignment '{Alignment?.Name}' cannot be evaluated.");
             var (positions, sections) = Faceting();
-            return SolidFaceting.ToMesh(path.Sectioned(positions, sections, FollowsCant, Capped, ChordTolerance), Colour);
+            return SolidFaceting.ToMesh(path.Sectioned(positions, sections, FollowsCant, Capped, ChordTolerance, !VerticalSections), Colour);
         }
 
         /// <summary>The same solid on another object of the alignment, e.g. a moved copy of it.</summary>
@@ -150,25 +160,29 @@ namespace IfcHopper.Core.Model
         /// <param name="followCant">See <see cref="AlignmentSolid.FollowsCant"/>.</param>
         /// <param name="colour">Surface colour, or null.</param>
         /// <param name="capped">See <see cref="AlignmentSolid.Capped"/>.</param>
+        /// <param name="verticalSections">See <see cref="AlignmentSolid.VerticalSections"/>.</param>
         /// <exception cref="ArgumentNullException">The alignment, the sections or a profile is null.</exception>
         /// <exception cref="ArgumentException">The alignment has no line in 3D, or the sections break a rule above.</exception>
-        public SectionedSolidHorizontal(Alignment alignment, IEnumerable<AlignmentCrossSection> crossSections, bool followCant = false, Colour colour = null, bool capped = true)
-            : base(alignment, followCant, capped, colour)
+        public SectionedSolidHorizontal(Alignment alignment, IEnumerable<AlignmentCrossSection> crossSections, bool followCant = false, Colour colour = null, bool capped = true,
+            bool verticalSections = false)
+            : base(alignment, followCant, capped, colour, verticalSections)
         {
             CrossSections = (crossSections ?? throw new ArgumentNullException(nameof(crossSections))).ToList();
             Check(alignment);
         }
 
-        private SectionedSolidHorizontal(string alignmentId, Func<Alignment> alignment, IReadOnlyList<AlignmentCrossSection> crossSections, bool followCant, bool capped, Colour colour)
-            : base(alignmentId, alignment, followCant, capped, colour)
+        private SectionedSolidHorizontal(string alignmentId, Func<Alignment> alignment, IReadOnlyList<AlignmentCrossSection> crossSections, bool followCant, bool capped, Colour colour,
+            bool verticalSections)
+            : base(alignmentId, alignment, followCant, capped, colour, verticalSections)
         {
             CrossSections = crossSections;
         }
 
         /// <summary>For the reader: the alignment is loaded on first access; the sections are checked as for the public constructor, but on the line only when it is loaded.</summary>
-        internal static SectionedSolidHorizontal Read(string alignmentId, Func<Alignment> alignment, IReadOnlyList<AlignmentCrossSection> crossSections, bool followCant, Colour colour)
+        internal static SectionedSolidHorizontal Read(string alignmentId, Func<Alignment> alignment, IReadOnlyList<AlignmentCrossSection> crossSections, bool followCant, Colour colour,
+            bool verticalSections = false)
         {
-            var solid = new SectionedSolidHorizontal(alignmentId, alignment, crossSections, followCant, true, colour);
+            var solid = new SectionedSolidHorizontal(alignmentId, alignment, crossSections, followCant, true, colour, verticalSections);
             solid.Check(null);
             return solid;
         }
@@ -200,18 +214,19 @@ namespace IfcHopper.Core.Model
 
         /// <summary>The same sections, ends open or closed.</summary>
         public SectionedSolidHorizontal WithCapped(bool capped) =>
-            capped == Capped ? this : new SectionedSolidHorizontal(AlignmentId, () => Alignment, CrossSections, FollowsCant, capped, Colour) { Source = Source };
+            capped == Capped ? this : new SectionedSolidHorizontal(AlignmentId, () => Alignment, CrossSections, FollowsCant, capped, Colour, VerticalSections) { Source = Source };
 
         internal override AlignmentSolid On(Func<Alignment> alignment) =>
-            new SectionedSolidHorizontal(AlignmentId, alignment, CrossSections, FollowsCant, Capped, Colour) { Source = Source };
+            new SectionedSolidHorizontal(AlignmentId, alignment, CrossSections, FollowsCant, Capped, Colour, VerticalSections) { Source = Source };
 
         private protected override BodyItem Recoloured(Colour colour) =>
-            new SectionedSolidHorizontal(AlignmentId, () => Alignment, CrossSections, FollowsCant, Capped, colour) { Source = Source };
+            new SectionedSolidHorizontal(AlignmentId, () => Alignment, CrossSections, FollowsCant, Capped, colour, VerticalSections) { Source = Source };
     }
 
     /// <summary>
     /// A profile swept along the line of an alignment, between two distances along (IfcDirectrixDerivedReferenceSweptAreaSolid, IFC4X3): the same
-    /// as a <see cref="SectionedSolidHorizontal"/> with that profile at both ends.
+    /// as a <see cref="SectionedSolidHorizontal"/> with that profile at both ends. The profile lies across the tangent of the line in 3D, as for
+    /// every swept area solid along a directrix.
     /// </summary>
     public sealed class AlignmentSweptAreaSolid : AlignmentSolid
     {

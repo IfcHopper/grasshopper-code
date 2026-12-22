@@ -62,7 +62,7 @@ namespace SampleBuilder
                     source.SetPersistentData(AlignmentGoo(alignment));
                     return canvas.Add(source, -300, cases.Count * 200);
                 }
-                IGH_Component Sectioned(Alignment alignment, Profile[] profiles, double[] distances, double[] lateral = null, double[] vertical = null, bool cant = false)
+                IGH_Component Sectioned(Alignment alignment, Profile[] profiles, double[] distances, double[] lateral = null, double[] vertical = null, bool cant = false, bool verticalSections = false)
                 {
                     var c = (IGH_Component)canvas.Ifc("Sectioned Solid", 0, cases.Count * 200);
                     canvas.Wire(Source(alignment), c, "Alignment");
@@ -71,6 +71,7 @@ namespace SampleBuilder
                     if (lateral != null) Canvas.Set(c, "Lateral", lateral.Cast<object>().ToArray());
                     if (vertical != null) Canvas.Set(c, "Vertical", vertical.Cast<object>().ToArray());
                     Canvas.Set(c, "Follow Cant", cant);
+                    Canvas.Set(c, "Vertical Sections", verticalSections);
                     return c;
                 }
                 IGH_Component Sweep(Alignment alignment, Profile profile, double? start = null, double? end = null, bool cant = false)
@@ -94,6 +95,8 @@ namespace SampleBuilder
                     new[] { 500.0, 0, -1000 }, new[] { 1000.0, 0, 0 }, cant: true), typeof(SectionedSolidHorizontal), double.NaN, 0.01);
                 Add("Straight sweep", Sweep(straight, Rectangle(2, 0.5)), typeof(AlignmentSweptAreaSolid), 100, 1e-3);
                 Add("Curved sweep", Sweep(curved, new CircleProfile(0.3), 30000, 170000, cant: true), typeof(AlignmentSweptAreaSolid), double.NaN, 0.02);
+                Add("Curved vertical sections", Sectioned(curved, new Profile[] { Rectangle(2, 0.5, 1), Rectangle(3, 0.5, 1), Rectangle(2, 1, 1) }, new[] { 20000.0, 120000, 190000 },
+                    new[] { 500.0, 0, -1000 }, new[] { 1000.0, 0, 0 }, cant: true, verticalSections: true), typeof(SectionedSolidHorizontal), double.NaN, 0.01);
                 foreach (var c in cases)
                 {
                     c.Brep = canvas.Add(new Param_Brep(), 400, c.Component.Attributes.Pivot.Y);
@@ -147,18 +150,21 @@ namespace SampleBuilder
 
                 // Deconstruct Solid.
                 List<object> Values(int i, string output) => Canvas.Output(deconstructs[i], output).VolatileData.AllData(true).Select(g => g.ScriptVariable()).ToList();
-                var kinds = new[] { "IfcSectionedSolidHorizontal", "IfcSectionedSolidHorizontal", "IfcDirectrixDerivedReferenceSweptAreaSolid", "IfcDirectrixDerivedReferenceSweptAreaSolid" };
-                var distances = new[] { new[] { 10000.0, 90000 }, new[] { 20000.0, 120000, 190000 }, new[] { 0.0, 100000 }, new[] { 30000.0, 170000 } };
-                var cants = new[] { false, true, false, true };
+                var kinds = new[] { "IfcSectionedSolidHorizontal", "IfcSectionedSolidHorizontal", "IfcDirectrixDerivedReferenceSweptAreaSolid", "IfcDirectrixDerivedReferenceSweptAreaSolid",
+                    "IfcSectionedSolidHorizontal" };
+                var distances = new[] { new[] { 10000.0, 90000 }, new[] { 20000.0, 120000, 190000 }, new[] { 0.0, 100000 }, new[] { 30000.0, 170000 }, new[] { 20000.0, 120000, 190000 } };
+                var cants = new[] { false, true, false, true, true };
+                var names = new[] { "Straight", "Curved", "Straight", "Curved", "Curved" };
                 for (int i = 0; i < cases.Count; i++)
                 {
                     var kind = Values(i, "Kind").Cast<string>().SingleOrDefault();
                     var read = Values(i, "Distances").Cast<double>().ToList();
                     var alignment = Values(i, "Alignment").Cast<Alignment>().SingleOrDefault();
                     var cant = Values(i, "Follows Cant").Cast<bool>().SingleOrDefault();
-                    if (kind != kinds[i] || !read.SequenceEqual(distances[i], new Close()) || alignment?.Name != (i % 2 == 0 ? "Straight" : "Curved") || cant != cants[i])
-                        throw new InvalidOperationException($"Alignment solids: Deconstruct Solid gave {kind}, distances {string.Join(", ", read)}, alignment {alignment?.Name} " +
-                            $"and follows cant {cant} for {cases[i].Name}.");
+                    var verticalSections = Values(i, "Vertical Sections").Cast<bool>().SingleOrDefault();
+                    if (kind != kinds[i] || !read.SequenceEqual(distances[i], new Close()) || alignment?.Name != names[i] || cant != cants[i] || verticalSections != (i == 4))
+                        throw new InvalidOperationException($"Alignment solids: Deconstruct Solid gave {kind}, distances {string.Join(", ", read)}, alignment {alignment?.Name}, " +
+                            $"follows cant {cant} and vertical sections {verticalSections} for {cases[i].Name}.");
                 }
                 var lateral = Values(1, "Lateral").Cast<double>().ToList();
                 var vertical = Values(1, "Vertical").Cast<double>().ToList();
@@ -220,6 +226,8 @@ namespace SampleBuilder
                         var expected = schema == IfcSchema.Ifc4x3 ? c.Kind : typeof(MeshGeometry);
                         if (item.GetType() != expected)
                             throw new InvalidOperationException($"Alignment solids: {schema}: {c.Name} read back as {item.GetType().Name}, expected {expected.Name}.");
+                        if (item is AlignmentSolid along && along.VerticalSections != ((AlignmentSolid)c.Solid).VerticalSections)
+                            throw new InvalidOperationException($"Alignment solids: {schema}: {c.Name} read back with vertical sections {along.VerticalSections}.");
                         var written = c.Solid.ToMesh().SignedVolume();
                         var back = item.ToMesh().SignedVolume();
                         Console.WriteLine($"Alignment solids: {schema}: {c.Name}: read as {item.GetType().Name}, {back:G6} m³ (written {written:G6}).");

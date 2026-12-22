@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.IO;
@@ -57,6 +58,90 @@ namespace IfcHopper.Tests
             var (min, max) = Bounds(solid);
             Assert.Equal(new[] { 10, 0, 9.75 }, min.Select(c => Math.Round(c, 9)));
             Assert.Equal(new[] { 60, 2, 10.25 }, max.Select(c => Math.Round(c, 9)));
+        }
+
+        /// <summary>A level start, then a line rising at 10 % (gradient 0.1 throughout).</summary>
+        private static Alignment Steep() => new Alignment("Steep", HorizontalLayout.Create(0, 0, 0, new[] { ("LINE", 100.0, 0.0, 0.0) }),
+            VerticalLayout.Create(0, 10, new[] { ("CONSTANTGRADIENT", 100.0, 0.1, 0.1) })) { GlobalId = GlobalIds.FromSeed("steep") };
+
+        [Fact]
+        public void Sections_LieAcrossTheLineIn3D_OrInVerticalPlanes()
+        {
+            // A 2 x 4 m rectangle centred on the line from 20 to 80 m along a 10 % gradient.
+            var sections = new[] { new AlignmentCrossSection(Rectangle(2, 4), 20), new AlignmentCrossSection(Rectangle(2, 4), 80) };
+            var perpendicular = new SectionedSolidHorizontal(Steep(), sections);
+            var vertical = new SectionedSolidHorizontal(Steep(), sections, verticalSections: true);
+            Assert.False(perpendicular.VerticalSections);
+            Assert.True(vertical.VerticalSections);
+
+            // Across the line: a prism of the full section along the sloping length; its start section leans back by the gradient's angle.
+            var pitch = Math.Atan(0.1);
+            Assert.Equal(8 * 60 * Math.Sqrt(1.01), Volume(perpendicular), 9);
+            var (min, max) = Bounds(perpendicular);
+            Assert.Equal(20 - 2 * Math.Sin(pitch), min[0], 9);
+            Assert.Equal(12 - 2 * Math.Cos(pitch), min[2], 9);
+            // In vertical planes: the section measured vertically, sheared along the slope.
+            Assert.Equal(8 * 60, Volume(vertical), 9);
+            (min, max) = Bounds(vertical);
+            Assert.Equal(20, min[0], 9);
+            Assert.Equal(80, max[0], 9);
+            Assert.Equal(10, min[2], 9);
+
+            // A sweep lies across the line, as a perpendicular sectioned solid with its profile at both ends.
+            var sweep = new AlignmentSweptAreaSolid(Rectangle(2, 4), Steep(), 20, 80);
+            Assert.Equal(Volume(perpendicular), Volume(sweep), 9);
+
+            // Placements of the sections pitch the same way; linear placements stay level.
+            var path = Steep().Path;
+            var placement = path.PlacementAt(50, perpendicular: true);
+            Assert.Equal(new[] { Math.Cos(pitch), 0, Math.Sin(pitch) }, placement.XAxis.Select(c => Math.Round(c, 12)), new Close(1e-12));
+            Assert.Equal(new[] { 1.0, 0, 0 }, path.PlacementAt(50).XAxis.Select(c => Math.Round(c, 12)));
+        }
+
+        private sealed class Close : IEqualityComparer<double>
+        {
+            private readonly double _tolerance;
+            public Close(double tolerance) => _tolerance = tolerance;
+            public bool Equals(double a, double b) => Math.Abs(a - b) <= _tolerance;
+            public int GetHashCode(double value) => 0;
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void Ifc4x3_WritesAndReadsBack_PerpendicularAndVerticalSections(bool vertical, bool cant)
+        {
+            var alignment = Curved();
+            var sectioned = new SectionedSolidHorizontal(alignment, new[]
+            {
+                new AlignmentCrossSection(Rectangle(2, 4), 20, 0.5, 1), new AlignmentCrossSection(Rectangle(3, 4), 120), new AlignmentCrossSection(Rectangle(2, 5), 190, -1),
+            }, cant, verticalSections: vertical);
+            var model = ModelWith(alignment, sectioned);
+            model.Project.Units = new Units { Length = Units.Find(UnitKind.Length, "mm"), Angle = Units.Find(UnitKind.Angle, "deg") };
+            var path = TestFiles.NewPath();
+            Assert.Empty(IfcBackend.Writer.Write(model, path, IfcSchema.Ifc4x3));
+
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                var positions = ifc.Instances.OfType<IfcSectionedSolidHorizontal>().Single().CrossSectionPositions;
+                // Vertical sections give their axes; sections across the line take IFC's defaults.
+                Assert.All(positions, p => Assert.Equal(vertical, p.Axis != null && p.RefDirection != null));
+                if (vertical) Assert.All(positions, p => Assert.Equal(0, p.RefDirection.DirectionRatios[2], 12));
+            }
+
+            var back = Assert.IsType<SectionedSolidHorizontal>(Assert.Single(GeometryReadTests.ReadElement(path).Body));
+            Assert.Equal(vertical, back.VerticalSections);
+            Assert.Equal(cant, back.FollowsCant);
+            Assert.Equal(1, Volume(back) / Volume(sectioned), 6);
+            var (min, max) = Bounds(back);
+            var (writtenMin, writtenMax) = Bounds(sectioned);
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.Equal(writtenMin[i], min[i], 4);
+                Assert.Equal(writtenMax[i], max[i], 4);
+            }
         }
 
         [Fact]
@@ -239,6 +324,29 @@ namespace IfcHopper.Tests
             var edited = TestFiles.NewPath();
             Assert.Empty(IfcBackend.Writer.Write(model, edited));
             using (var ifc = MemoryModel.OpenRead(edited)) Assert.Equal(label, ifc.Instances.OfType<IfcDirectrixDerivedReferenceSweptAreaSolid>().Single().EntityLabel);
+        }
+
+        [Fact]
+        public void InPlace_SwitchingToVerticalSections_RewritesThePositions()
+        {
+            var alignment = Steep();
+            var sections = new[] { new AlignmentCrossSection(Rectangle(2, 4), 20), new AlignmentCrossSection(Rectangle(2, 4), 80) };
+            var source = TestFiles.NewPath();
+            Assert.Empty(IfcBackend.Writer.Write(ModelWith(alignment, new SectionedSolidHorizontal(alignment, sections), GeometryTests.Cube(1)), source));
+
+            var model = IfcBackend.Reader.Read(source);
+            var read = TestModel.FirstStorey(model).Elements[0];
+            var perpendicular = Assert.IsType<SectionedSolidHorizontal>(read.Body[0]);
+            Assert.False(perpendicular.VerticalSections);
+            var vertical = new SectionedSolidHorizontal(perpendicular.Alignment, perpendicular.CrossSections, verticalSections: true);
+            read.Body[0] = vertical;
+            var edited = TestFiles.NewPath();
+            Assert.Empty(IfcBackend.Writer.Write(model, edited));
+            using (var ifc = MemoryModel.OpenRead(edited))
+                Assert.All(ifc.Instances.OfType<IfcSectionedSolidHorizontal>().Single().CrossSectionPositions, p => Assert.NotNull(p.Axis));
+            var back = Assert.IsType<SectionedSolidHorizontal>(GeometryReadTests.ReadElement(edited).Body[0]);
+            Assert.True(back.VerticalSections);
+            Assert.Equal(Volume(vertical), Volume(back), 6);
         }
 
         [Fact]

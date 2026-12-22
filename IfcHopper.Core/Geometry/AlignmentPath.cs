@@ -58,13 +58,22 @@ namespace IfcHopper.Core.Geometry
         /// <param name="lateral">Horizontal offset, positive to the left.</param>
         /// <param name="vertical">Vertical offset, positive upwards, in <paramref name="direction"/>.</param>
         /// <param name="cant">False for the frame without cant: upright, at the height of the vertical layout.</param>
+        /// <param name="perpendicular">
+        /// True to pitch the axes up by the gradient, X along the tangent of the line in 3D: the frame of a cross section of a solid along the
+        /// alignment (see <see cref="Model.AlignmentSolid.VerticalSections"/>). False keeps X horizontal, as linear placements have it.
+        /// </param>
         /// <param name="direction">
         /// Perpendicular to the line in its vertical plane, tilted back by the gradient, or straight up. On the line of an offset alignment, the
         /// gradient is that of its parent, along which IFC measures the offsets.
         /// </param>
         public Placement PlacementAt(double distance, double lateral = 0, double vertical = 0, bool cant = true,
-            VerticalOffsetDirection direction = VerticalOffsetDirection.Perpendicular)
+            VerticalOffsetDirection direction = VerticalOffsetDirection.Perpendicular, bool perpendicular = false)
         {
+            if (perpendicular && direction == VerticalOffsetDirection.Perpendicular)
+            {
+                var section = (cant ? _curve : _upright).SectionFrame(distance / _toMetres, lateral / _toMetres, vertical / _toMetres, true);
+                return new Placement(ToWorld(section.Origin), _toWorld.ApplyVector(section.X), _toWorld.ApplyVector(section.Z));
+            }
             var curve = cant ? _curve : _upright;
             var s = distance / _toMetres;
             var (point, angle, tilt) = curve.At(s);
@@ -98,21 +107,23 @@ namespace IfcHopper.Core.Geometry
 
         /// <summary>
         /// Cross sections swept along the line (IfcSectionedSolidHorizontal, and IfcDirectrixDerivedReferenceSweptAreaSolid as two equal
-        /// sections), faceted in world coordinates: each section lies across the horizontal tangent, its X axis to the left and its Y axis up,
-        /// tilted by the cant when <paramref name="cant"/> is set; consecutive sections are interpolated linearly, point by point.
+        /// sections), faceted in world coordinates: each section lies across the tangent of the line in 3D, or with <paramref name="perpendicular"/>
+        /// false in the vertical plane across the horizontal tangent, its X axis to the left and its Y axis up, tilted by the cant when
+        /// <paramref name="cant"/> is set; consecutive sections are interpolated linearly, point by point.
         /// </summary>
         /// <param name="positions">Distance along, lateral and vertical (perpendicular) offset of each section, in metres; at least two.</param>
         /// <param name="sections">The regions of each section in metres, all with the same structure (<see cref="SolidFaceting.SameStructure"/>).</param>
         /// <param name="cant">True to follow the line with cant, false for the line without it.</param>
         /// <param name="capped">False leaves the ends open.</param>
         /// <param name="chordTolerance">Largest distance between the sampled and the true line, in metres.</param>
+        /// <param name="perpendicular">True for sections across the tangent in 3D, false for sections in vertical planes.</param>
         internal LocalMesh Sectioned(IReadOnlyList<(double Distance, double Lateral, double Vertical)> positions, IReadOnlyList<List<ProfileOutlines.Region>> sections,
-            bool cant, bool capped, double chordTolerance)
+            bool cant, bool capped, double chordTolerance, bool perpendicular)
         {
             var k = 1 / _toMetres;
             var scaling = Affine.Scaling(k);
             var local = SolidFaceting.Sectioned(cant ? _curve : _upright, positions.Select(p => (p.Distance * k, p.Lateral * k, p.Vertical * k)).ToList(),
-                sections.Select(s => s.Select(r => r.Transform(scaling)).ToList()).ToList(), chordTolerance * k, capped);
+                sections.Select(s => s.Select(r => r.Transform(scaling)).ToList()).ToList(), chordTolerance * k, capped, perpendicular);
             var mesh = new LocalMesh { Closed = local.Closed };
             mesh.Vertices.AddRange(local.Vertices.Select(ToWorld));
             mesh.Faces.AddRange(local.Faces);

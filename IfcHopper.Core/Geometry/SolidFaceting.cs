@@ -59,17 +59,19 @@ namespace IfcHopper.Core.Geometry
         }
 
         /// <summary>
-        /// Cross sections swept along an alignment curve (IfcSectionedSolidHorizontal): each section lies in the vertical plane across the
-        /// horizontal tangent (section X to the left, Y up, tilted by cant), and consecutive sections are interpolated linearly, point by point.
+        /// Cross sections swept along an alignment curve (IfcSectionedSolidHorizontal): each section lies across the tangent of the curve in 3D,
+        /// or with <paramref name="perpendicular"/> false in the vertical plane across the horizontal tangent (section X to the left, Y up, both
+        /// tilted by cant), and consecutive sections are interpolated linearly, point by point.
         /// </summary>
         /// <param name="curve">The directrix.</param>
         /// <param name="positions">Distance along, lateral and vertical offset of each section, in the unit of the curve; at least two.</param>
         /// <param name="sections">The regions of each section; all with the same number of regions, holes and points.</param>
         /// <param name="chordTolerance">Largest distance between the sampled and the true directrix, in the unit of the curve.</param>
         /// <param name="capped">False leaves the ends open: an open mesh of the sides only.</param>
+        /// <param name="perpendicular">True for sections across the tangent in 3D, false for sections in vertical planes.</param>
         /// <exception cref="NotSupportedException">The positions and sections do not match.</exception>
         internal static LocalMesh Sectioned(AlignmentCurve curve, List<(double Distance, double Lateral, double Vertical)> positions,
-            List<List<Region>> sections, double chordTolerance, bool capped = true)
+            List<List<Region>> sections, double chordTolerance, bool capped = true, bool perpendicular = true)
         {
             if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
             if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");
@@ -91,7 +93,7 @@ namespace IfcHopper.Core.Geometry
                 while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;
                 var (a, b) = (positions[span], positions[span + 1]);
                 var f = b.Distance > a.Distance ? Math.Max(0, Math.Min(1, (s - a.Distance) / (b.Distance - a.Distance))) : 0;
-                var frame = curve.Frame(s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical));
+                var frame = curve.SectionFrame(s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical), perpendicular);
 
                 List<int> Ring(List<double[]> from, List<double[]> to) =>
                     mesh.AddLoop(from.Select((p, i) => frame.Apply(new[] { 0, p[0] + f * (to[i][0] - p[0]), p[1] + f * (to[i][1] - p[1]) })));

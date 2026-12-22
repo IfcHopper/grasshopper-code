@@ -55,24 +55,35 @@ namespace IfcHopper.Tests
 
         /// <summary>
         /// The same solid along a curve with cant: the section tilts around the line, up to 0.1 rad with the right side higher, and the line
-        /// rises by 0.05 m over the clothoid.
+        /// rises by 0.05 m over the clothoid, so the end section, which lies across the tangent in 3D, is also pitched back by that gradient.
         /// </summary>
         [Fact]
         public void SectionedSolid_OnCant_IsTilted()
         {
-            var wall = ReadWall(WriteSectionedSolid(cant: true));
+            var path = WriteSectionedSolid(cant: true);
+            var wall = ReadWall(path);
 
             Assert.Empty(wall.SkippedGeometry);
             var vertices = Assert.Single(wall.Geometry).Vertices;
             AssertHasVertex(vertices, 0, -1, 0);
 
+            // The gradient of the line with cant at the end, from the curve in the file.
+            double gradient;
+            using (var model = MemoryModel.OpenRead(path))
+                gradient = new IfcHopper.Core.Backends.Xbim.XbimAlignments().Curve(model.Instances.OfType<IfcSectionedSolidHorizontal>().Single().Directrix)
+                    .Gradient(LineLength + ClothoidLength);
+            Assert.True(gradient > 0.001, $"The line with cant should rise at its end; its gradient is {gradient}.");
+            var pitch = Math.Atan(gradient);
+
             double l = ClothoidLength, a = ClothoidConstant;
             double x = LineLength + l - Math.Pow(l, 5) / (40 * Math.Pow(a, 4)) + Math.Pow(l, 9) / (3456 * Math.Pow(a, 8));
             double y = Math.Pow(l, 3) / (6 * a * a) - Math.Pow(l, 7) / (336 * Math.Pow(a, 6)) + Math.Pow(l, 11) / (42240 * Math.Pow(a, 10));
             double angle = l * l / (2 * a * a), cos = Math.Cos(0.1), sin = Math.Sin(0.1);
-            // Bottom right and top right corners: (-1, 0) and (-1, 1) in (left, up), turned towards the left.
+            // Bottom right and top right corners: (-1, 0) and (-1, 1) in (left, up), turned towards the left; the pitch moves the up part
+            // back along the horizontal tangent.
             foreach (var (left, up) in new[] { (-cos, sin), (-cos + sin, sin + cos) })
-                AssertHasVertex(vertices, x - left * Math.Sin(angle), y + left * Math.Cos(angle), 0.05 + up);
+                AssertHasVertex(vertices, x - left * Math.Sin(angle) - up * Math.Sin(pitch) * Math.Cos(angle),
+                    y + left * Math.Cos(angle) - up * Math.Sin(pitch) * Math.Sin(angle), 0.05 + up * Math.Cos(pitch));
         }
 
         /// <summary>A segment on an unsupported curve: the item is listed as skipped, not read wrongly or silently dropped.</summary>
