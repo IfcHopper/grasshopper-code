@@ -202,11 +202,11 @@ namespace IfcHopper.Core.Backends.Xbim
                     return;
                 }
 
-                // Solids stay solids: built in file units, moved, then scaled to metres. A solid of a type's map is built once and shared.
-                var solid = isMappedSource ? _mappedFacets.GetSolid(item, Solid) : Solid(item);
+                // Solids and Breps stay parametric: built in file units, moved, then scaled to metres. One of a type's map is built once and shared.
+                var solid = isMappedSource ? _mappedFacets.GetSolid(item, Parametric) : Parametric(item);
                 if (solid != null)
                 {
-                    var placed = solid.Transform(transform).Scaled(_toMetres).WithColour(colour);
+                    var placed = Placed(solid, transform).WithColour(colour);
                     // The entity is kept for in-place edits only for the product's own items, not for those of a type's map.
                     if (!isMappedSource) placed.Source = item;
                     meshes.Add(placed);
@@ -235,13 +235,13 @@ namespace IfcHopper.Core.Backends.Xbim
         internal sealed class FacetCache
         {
             private readonly Dictionary<int, LocalMesh> _facets = new Dictionary<int, LocalMesh>();
-            private readonly Dictionary<int, SweptAreaSolid> _solids = new Dictionary<int, SweptAreaSolid>();
+            private readonly Dictionary<int, BodyItem> _solids = new Dictionary<int, BodyItem>();
 
             /// <summary>Facets and solids built for mapped source items.</summary>
             internal int Computations { get; private set; }
 
-            /// <summary>The solid of a mapped source item, built once (null when the item is not a solid IfcHopper keeps).</summary>
-            internal SweptAreaSolid GetSolid(IIfcRepresentationItem item, Func<IIfcRepresentationItem, SweptAreaSolid> build)
+            /// <summary>The solid or Brep of a mapped source item, built once (null when the item is not one IfcHopper keeps).</summary>
+            internal BodyItem GetSolid(IIfcRepresentationItem item, Func<IIfcRepresentationItem, BodyItem> build)
             {
                 if (_solids.TryGetValue(item.EntityLabel, out var cached)) return cached;
                 var solid = build(item);
@@ -342,8 +342,8 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             if (!(operand is IIfcRepresentationItem item)) throw Unsupported(operand as IPersistEntity);
             if (CutRoot(item) is IIfcBooleanResult difference) return Cut(difference, transform).WithColour(StyleColour(item));
-            var solid = Solid(item);
-            if (solid != null) return solid.Transform(transform).Scaled(_toMetres).WithColour(StyleColour(item));
+            var solid = Parametric(item);
+            if (solid != null) return Placed(solid, transform).WithColour(StyleColour(item));
             return ToWorld(Facet(item), transform).WithColour(StyleColour(item));
         }
 

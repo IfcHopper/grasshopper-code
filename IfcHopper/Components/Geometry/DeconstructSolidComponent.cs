@@ -39,8 +39,8 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Depth", "H", "Length of an extrusion along Direction.", GH_ParamAccess.item);
             pManager.AddLineParameter("Axis", "A", "Axis of a revolution in world coordinates: from a point of the axis, one document unit long in its direction.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Angle", "θ", "Angle of a revolution, in radians.", GH_ParamAccess.item);
-            pManager.AddGeometryParameter("Body", "B", "The uncut item of a cut body: a solid or a mesh.", GH_ParamAccess.item);
-            pManager.AddGeometryParameter("Cuts", "Cu", "The items subtracted from a cut body (the bodies of the openings), in world coordinates.", GH_ParamAccess.list);
+            pManager.AddGeometryParameter("Body", "B", "The uncut item of a cut body: a solid, a Brep or a mesh.", GH_ParamAccess.item);
+            pManager.AddGeometryParameter("Cuts", "Cu", "The items subtracted from a cut body (the bodies of the openings, or the voids of a Brep read from a file), in world coordinates.", GH_ParamAccess.list);
             pManager.AddBooleanParameter("Capped", "Cap", "Whether a swept solid has its ends closed (a solid) or open (a surface).", GH_ParamAccess.item);
         }
 

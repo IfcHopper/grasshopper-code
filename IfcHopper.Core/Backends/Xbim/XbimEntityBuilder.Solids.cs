@@ -151,6 +151,10 @@ namespace IfcHopper.Core.Backends.Xbim
         private static string SolidRepresentationType(IReadOnlyCollection<IIfcRepresentationItem> solids, int others)
         {
             if (others > 0) return "SurfaceOrSolidModel";
+            // Open Breps are surface models: alone they are a SurfaceModel, with solids a SurfaceOrSolidModel.
+            var surfaces = solids.Count(s => s is IIfcShellBasedSurfaceModel);
+            if (surfaces > 0) return surfaces == solids.Count ? "SurfaceModel" : "SurfaceOrSolidModel";
+            if (solids.All(s => s is IIfcAdvancedBrep)) return "AdvancedBrep";
             if (solids.Any(s => !(s is IIfcSweptAreaSolid))) return "SolidModel";
             return solids.Any(s => s is IIfcExtrudedAreaSolidTapered || s is IIfcRevolvedAreaSolidTapered) ? "AdvancedSweptSolid" : "SweptSolid";
         }

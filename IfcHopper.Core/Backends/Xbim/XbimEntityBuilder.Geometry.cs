@@ -39,7 +39,9 @@ namespace IfcHopper.Core.Backends.Xbim
             var toLocal = placement.ToAffine().Inverse();
             var local = items.Select(i => i.Transform(toLocal)).ToList();
             var faceted = false;
-            if (_schema == IfcSchema.Ifc2x3 && local.Any(i => !(i is MeshGeometry)) && local.Any(i => i is MeshGeometry m && !m.IsClosed))
+            // In IFC2X3 Breps are faceted like meshes, so they count as meshes here, open when they are not solids.
+            if (_schema == IfcSchema.Ifc2x3 && local.Any(i => !(i is MeshGeometry) && !(i is BrepGeometry))
+                && local.Any(i => i is MeshGeometry m && !m.IsClosed || i is BrepGeometry b && !b.IsSolid))
             {
                 Warn("IFC2X3 bodies cannot mix open meshes with solids: such bodies are written faceted as surface models.");
                 faceted = true;
@@ -69,7 +71,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 }
                 var written = faceted ? null : NewItem(item);
                 if (written != null) solids.Add((written, item.Colour));
-                else meshes.Add(item.ToMesh());
+                else if (Faceted(item) is MeshGeometry mesh) meshes.Add(mesh);
             }
 
             var booleans = solids.Count(s => s.Item is IIfcBooleanResult);
@@ -114,6 +116,7 @@ namespace IfcHopper.Core.Backends.Xbim
             switch (item)
             {
                 case SweptAreaSolid swept: return NewSolid(swept);
+                case BrepGeometry brep: return NewBrep(brep);
                 case CutBody cut:
                     var difference = NewDifference(cut);
                     if (difference != null) return difference;
@@ -150,11 +153,26 @@ namespace IfcHopper.Core.Backends.Xbim
         private IIfcRepresentationItem NewOperand(BodyItem item)
         {
             if (item is CutBody cut) return NewDifference(cut);
-            var solid = item is SweptAreaSolid swept ? NewSolid(swept) : null;
+            if (item is BrepGeometry brep && !brep.IsSolid) return null;
+            var solid = item is SweptAreaSolid swept ? NewSolid(swept) : item is BrepGeometry b ? NewBrep(b) : null;
             if (solid != null) return solid;
-            var mesh = item.ToMesh();
-            if (!mesh.IsClosed) return null;
+            var mesh = Faceted(item);
+            if (mesh == null || !mesh.IsClosed) return null;
             return _schema == IfcSchema.Ifc2x3 ? NewFacetedBrep(mesh) : NewFaceSet(mesh);
+        }
+
+        /// <summary>The item's mesh, or null with a warning when it cannot be faceted (a Brep without a host to facet it).</summary>
+        private MeshGeometry Faceted(BodyItem item)
+        {
+            try
+            {
+                return item.ToMesh();
+            }
+            catch (InvalidOperationException) when (item is BrepGeometry || item is CutBody)
+            {
+                Warn("Breps that cannot be faceted here (no Rhino to facet them, or meshing failed) are left out where they would be written as meshes.");
+                return null;
+            }
         }
 
         private IIfcFacetedBrep NewFacetedBrep(MeshGeometry mesh) =>

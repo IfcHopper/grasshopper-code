@@ -263,6 +263,7 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 case SweptAreaSolid solid: return baseline is SweptAreaSolid b && SamePosition(solid, placement, b, baselinePlacement);
                 case CutBody cut: return baseline is CutBody c && Unmoved(cut.Body, placement, c.Body, baselinePlacement);
+                case BrepGeometry brep: return baseline is BrepGeometry other && SameVertices(brep.Vertices, placement, other.Vertices, baselinePlacement);
                 case MeshGeometry mesh: return baseline is MeshGeometry n && SameMesh(mesh.WithColour(n.Colour), placement, n, baselinePlacement);
                 default: return false;
             }
@@ -275,6 +276,9 @@ namespace IfcHopper.Core.Backends.Xbim
             return Close(placement.PointToLocal(p.Origin), baselinePlacement.PointToLocal(q.Origin), LengthTolerance) &&
                 new[] { (p.X, q.X), (p.Z, q.Z) }.All(axes => Close(Local(placement, p.Origin, axes.Item1), Local(baselinePlacement, q.Origin, axes.Item2), LengthTolerance));
         }
+
+        private static bool SameVertices(IReadOnlyList<double[]> a, Placement placement, IReadOnlyList<double[]> b, Placement baselinePlacement) =>
+            a.Count == b.Count && a.Zip(b, (p, q) => Close(placement.PointToLocal(p), baselinePlacement.PointToLocal(q), LengthTolerance)).All(same => same);
 
         private static bool SameMesh(MeshGeometry a, Placement placement, MeshGeometry b, Placement baselinePlacement)
         {

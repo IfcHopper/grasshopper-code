@@ -7,7 +7,7 @@ using Rhino.Geometry;
 namespace IfcHopper
 {
     /// <summary>
-    /// Rhino Breps of extruded and revolved solids (open when uncapped), in document units: exact for plain solids and tapered extrusions (ruled faces between
+    /// Rhino Breps of Breps (<see cref="DocumentBreps"/>), cut bodies and extruded and revolved solids (open when uncapped), in document units: exact for plain solids and tapered extrusions (ruled faces between
     /// matching segments of the start and end profiles), lofted through sections every 15° for tapered revolutions.
     /// </summary>
     internal static class SolidBreps
@@ -19,6 +19,7 @@ namespace IfcHopper
         public static Brep Of(BodyItem item, DocumentUnits units)
         {
             if (item is CutBody cut) return Difference(cut, units);
+            if (item is BrepGeometry boundary) return DocumentBreps.ToRhino(boundary, units);
             if (!(item is SweptAreaSolid solid)) return null;
             var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
             List<Brep> faces;
@@ -54,11 +55,34 @@ namespace IfcHopper
             var cuts = cut.Cuts.Select(BrepOf).ToList();
             if (body == null || cuts.Any(c => c == null)) return null;
             var result = Brep.CreateBooleanDifference(new[] { body }, cuts, tolerance);
+            // Rhino gives nothing when no cut's surface meets the body's: then each cut lies inside the body (a void), contains it, or misses it.
+            if ((result == null || result.Length == 0) && Separate(body, cuts, tolerance) is Brep apart) return apart;
             if (result == null) return null;
             if (result.Length == 0) return new Brep();
             var joined = new Brep();
             foreach (var piece in result) joined.Append(piece);
             return joined;
+        }
+
+        /// <summary>
+        /// The difference when no cut's surface meets the body's: the body with each cut inside it as a void (turned inwards), an empty Brep when
+        /// a cut contains the body, the body itself when the cuts miss it. Null when some surfaces do meet: that difference is Rhino's to make.
+        /// </summary>
+        private static Brep Separate(Brep body, List<Brep> cuts, double tolerance)
+        {
+            var result = body.DuplicateBrep();
+            foreach (var cut in cuts)
+            {
+                if (!Rhino.Geometry.Intersect.Intersection.BrepBrep(body, cut, tolerance, out var curves, out var points) || curves.Length > 0 || points.Length > 0)
+                    return null;
+                Point3d Any(Brep b) => b.Vertices.Count > 0 ? b.Vertices[0].Location : b.Faces[0].PointAt(b.Faces[0].Domain(0).Mid, b.Faces[0].Domain(1).Mid);
+                if (cut.IsSolid && cut.IsPointInside(Any(body), tolerance, false)) return new Brep();
+                if (!body.IsPointInside(Any(cut), tolerance, false)) continue;
+                var hollow = cut.DuplicateBrep();
+                hollow.Flip();
+                result.Append(hollow);
+            }
+            return result;
         }
 
         private static Vector3d Offset(ExtrudedAreaSolid solid, DocumentUnits units)
