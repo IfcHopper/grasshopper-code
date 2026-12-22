@@ -35,15 +35,19 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly FacetCache _mappedFacets;
         private readonly StyleIndex _styles;
         private readonly XbimRawEntities _raw;
+        private readonly Func<global::Xbim.Ifc4x3.GeometryResource.IfcCurve, AlignmentLink> _alignmentOf;
         private readonly HashSet<IIfcMappedItem> _mapping = new HashSet<IIfcMappedItem>();
 
         /// <param name="raw">The point lists the model was parsed without (<see cref="XbimDocumentCache.RawEntitiesOf"/>); null for a full model.</param>
+        /// <param name="alignmentOf">The alignment a directrix belongs to, so that solids along it are read as such; null to facet them.</param>
         /// <remarks>
         /// With <paramref name="raw"/>, reading face sets and indexed poly curves reads the file; a changed source file then throws
         /// <see cref="XbimSourceChangedException"/> from <see cref="Read(IIfcProduct)"/> and <see cref="Read(IIfcTypeProduct)"/>.
         /// </remarks>
-        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles, XbimRawEntities raw = null)
+        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles, XbimRawEntities raw = null,
+            Func<global::Xbim.Ifc4x3.GeometryResource.IfcCurve, AlignmentLink> alignmentOf = null)
         {
+            _alignmentOf = alignmentOf;
             _toMetres = toMetres;
             _alignments = alignments;
             _skipped = skipped;
@@ -202,6 +206,15 @@ namespace IfcHopper.Core.Backends.Xbim
                     return;
                 }
 
+                // Solids along an alignment are built in world metres, tied to the alignment, when the product is placed where the alignment is.
+                if (!isMappedSource && AlongAlignment(item, transform) is BodyItem along)
+                {
+                    var placedAlong = along.WithColour(colour);
+                    placedAlong.Source = item;
+                    meshes.Add(placedAlong);
+                    return;
+                }
+
                 // Solids and Breps stay parametric: built in file units, moved, then scaled to metres. One of a type's map is built once and shared.
                 var solid = isMappedSource ? _mappedFacets.GetSolid(item, Parametric) : Parametric(item);
                 if (solid != null)
@@ -309,6 +322,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcSurfaceOfLinearExtrusion _:
                 case IIfcSurfaceOfRevolution _:
                     return Solid(item).FacetLocal();
+                case global::Xbim.Ifc4x3.GeometricModelResource.IfcDirectrixDerivedReferenceSweptAreaSolid derived: return DerivedSweep(derived);
                 case IIfcFixedReferenceSweptAreaSolid _:
                 case IIfcSurfaceCurveSweptAreaSolid _:
                 case IIfcSweptDiskSolid _:

@@ -15,7 +15,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         /// <remarks>
         /// The whole directrix is swept. StartParam and EndParam are read when they span the whole curve (as IFC2X3 writers give them); ones
-        /// that trim it are not supported, nor are directrix derived sweeps (IFC 4.3, step 7 of the design) and reference surfaces other
+        /// that trim it are not supported, nor are reference surfaces other
         /// than planes, cylinders, spheres and tori.
         /// </remarks>
         /// <exception cref="NotSupportedException">A profile, curve or surface is not supported, or the parameters trim the directrix.</exception>
@@ -25,8 +25,9 @@ namespace IfcHopper.Core.Backends.Xbim
             switch (item)
             {
                 case IIfcFixedReferenceSweptAreaSolid fixedReference:
-                    // IfcDirectrixDerivedReferenceSweptAreaSolid (IFC 4.3) is a subtype that orients the profile by the directrix instead.
-                    if (item.ExpressType.Name != "IfcFixedReferenceSweptAreaSolid") throw Unsupported(item);
+                    // IfcDirectrixDerivedReferenceSweptAreaSolid (IFC 4.3) is a subtype that orients the profile by the directrix instead: read
+                    // along its alignment (XbimGeometryReader.AlignmentSolids.cs) or faceted.
+                    if (item.ExpressType.Name != "IfcFixedReferenceSweptAreaSolid") return null;
                     return new FixedReferenceSweptAreaSolid(ProfileOf(fixedReference.SweptArea), PositionOf(fixedReference), Directrix(fixedReference.Directrix, Parameters(item)),
                         Direction(fixedReference.FixedReference ?? throw new InvalidDataException("A fixed reference sweep has no reference.")));
                 case IIfcSurfaceCurveSweptAreaSolid onSurface:

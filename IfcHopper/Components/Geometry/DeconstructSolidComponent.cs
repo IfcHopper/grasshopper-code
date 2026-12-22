@@ -16,7 +16,7 @@ namespace IfcHopper.Components
         public DeconstructSolidComponent()
           : base("Deconstruct Solid", "DeSolid",
               "Gives the IFC kind and values of an IfcHopper solid: profiles, position, direction and depth of extrusions, axis and angle of " +
-              "revolutions, directrix and reference of sweeps along curves, directrix and radii of swept disks, and whether it is capped; for a cut body (from Deconstruct Object), the uncut item and the solids that cut it. Lengths in document units, " +
+              "revolutions, directrix and reference of sweeps along curves, directrix and radii of swept disks, alignment, cross sections and distances of solids along alignments, and whether it is capped; for a cut body (from Deconstruct Object), the uncut item and the solids that cut it. Lengths in document units, " +
               "angles in radians; outputs that do not apply to the kind stay empty.",
               ComponentCategory.Tab, ComponentCategory.Geometry)
         {
@@ -49,6 +49,13 @@ namespace IfcHopper.Components
             pManager.AddNumberParameter("Radius", "Rd", "Radius of a swept disk.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Inner Radius", "Ri", "Inner radius of a swept disk; empty when it has none.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Fillet Radius", "F", "Radius of the rounded corners of a polygonal swept disk; empty when they are sharp.", GH_ParamAccess.item);
+            pManager.AddParameter(new AlignmentParam(), "Alignment", "Al", "Alignment a solid along an alignment follows.", GH_ParamAccess.item);
+            pManager.AddParameter(new ProfileParam(), "Profiles", "Pfs", "Profiles of the cross sections of a sectioned solid, in order along its alignment.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Distances", "Di",
+                "Distances along the horizontal curve of the alignment of the cross sections of a sectioned solid, or of the start and end of an alignment sweep.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Lateral", "La", "Horizontal offsets of the cross sections of a sectioned solid, positive to the left.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Vertical", "Ve", "Vertical offsets of the cross sections of a sectioned solid, positive upwards.", GH_ParamAccess.list);
+            pManager.AddBooleanParameter("Follows Cant", "FC", "Whether a solid along an alignment is raised and tilted with its cant.", GH_ParamAccess.item);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -117,6 +124,24 @@ namespace IfcHopper.Components
                     DA.SetData(14, units.FromMetres(disk.Radius));
                     if (disk.InnerRadius is double inner) DA.SetData(15, units.FromMetres(inner));
                     if (disk is SweptDiskSolidPolygonal polygonal && polygonal.FilletRadius is double fillet) DA.SetData(16, units.FromMetres(fillet));
+                    break;
+                case AlignmentSolid along:
+                    DA.SetData(0, along is SectionedSolidHorizontal ? "IfcSectionedSolidHorizontal" : "IfcDirectrixDerivedReferenceSweptAreaSolid");
+                    DA.SetData(10, along.Capped);
+                    DA.SetData(17, new AlignmentGoo(along.Alignment));
+                    if (along is SectionedSolidHorizontal sectioned)
+                    {
+                        DA.SetDataList(18, sectioned.CrossSections.Select(c => new ProfileGoo(c.Profile)));
+                        DA.SetDataList(19, sectioned.CrossSections.Select(c => units.FromMetres(c.DistanceAlong)));
+                        DA.SetDataList(20, sectioned.CrossSections.Select(c => units.FromMetres(c.OffsetLateral)));
+                        DA.SetDataList(21, sectioned.CrossSections.Select(c => units.FromMetres(c.OffsetVertical)));
+                    }
+                    if (along is AlignmentSweptAreaSolid alignmentSweep)
+                    {
+                        DA.SetData(1, new ProfileGoo(alignmentSweep.SweptArea));
+                        DA.SetDataList(19, new[] { alignmentSweep.StartDistance ?? 0, alignmentSweep.EndDistance ?? along.Alignment.Path.Length }.Select(units.FromMetres));
+                    }
+                    DA.SetData(22, along.FollowsCant);
                     break;
                 case CutBody cut:
                     DA.SetData(0, "IfcBooleanResult");

@@ -66,9 +66,10 @@ namespace IfcHopper.Core.Geometry
         /// <param name="positions">Distance along, lateral and vertical offset of each section, in the unit of the curve; at least two.</param>
         /// <param name="sections">The regions of each section; all with the same number of regions, holes and points.</param>
         /// <param name="chordTolerance">Largest distance between the sampled and the true directrix, in the unit of the curve.</param>
+        /// <param name="capped">False leaves the ends open: an open mesh of the sides only.</param>
         /// <exception cref="NotSupportedException">The positions and sections do not match.</exception>
         internal static LocalMesh Sectioned(AlignmentCurve curve, List<(double Distance, double Lateral, double Vertical)> positions,
-            List<List<Region>> sections, double chordTolerance)
+            List<List<Region>> sections, double chordTolerance, bool capped = true)
         {
             if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
             if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");
@@ -81,7 +82,7 @@ namespace IfcHopper.Core.Geometry
                 Holes = r.Holes.Select((h, j) => reverse[i].Holes[j] ? Enumerable.Reverse(h).ToList() : h).ToList(),
             }).ToList()).ToList();
 
-            var mesh = new LocalMesh { Closed = true };
+            var mesh = new LocalMesh { Closed = capped };
             var rings = new List<List<(List<int> Outer, List<List<int>> Holes)>>();
             var reach = sections.SelectMany(s => s).SelectMany(r => r.Outer).Max(p => Math.Sqrt(p[0] * p[0] + p[1] * p[1]));
             foreach (var s in curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, chordTolerance, reach))
@@ -100,7 +101,7 @@ namespace IfcHopper.Core.Geometry
 
             var first = rings[0];
             var last = rings[rings.Count - 1];
-            for (int r = 0; r < first.Count; r++)
+            for (int r = 0; r < first.Count && capped; r++)
             {
                 mesh.AddFace(Enumerable.Reverse(first[r].Outer).ToList(), first[r].Holes);
                 mesh.AddFace(last[r].Outer, last[r].Holes);
@@ -113,7 +114,8 @@ namespace IfcHopper.Core.Geometry
             return mesh;
         }
 
-        private static bool SameStructure(List<Region> a, List<Region> b) =>
+        /// <summary>True when the regions have the same number of loops, and each loop the same number of points: sections that can be interpolated.</summary>
+        internal static bool SameStructure(List<Region> a, List<Region> b) =>
             a.Count == b.Count && a.Zip(b, (x, y) => x.Outer.Count == y.Outer.Count && x.Holes.Count == y.Holes.Count &&
                 x.Holes.Zip(y.Holes, (h, k) => h.Count == k.Count).All(same => same)).All(same => same);
     }

@@ -234,7 +234,8 @@ namespace IfcHopper.Core.Backends.Xbim
             element.LoadOpenings(() => entity.HasOpenings.Select(r => r.RelatedOpeningElement).Where(o => o != null).Select(o => (Opening)LoadElement(o)));
             if (element is Opening opening && entity is IIfcOpeningElement ifcOpening)
                 opening.LoadFills(() => ifcOpening.HasFillings.Select(r => r.RelatedBuildingElement).Where(e => e != null).Select(LoadElement));
-            element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles, _raw).Read(entity));
+            element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles, _raw,
+                curve => _alignmentReader.SolidLink(curve, LoadAlignment)).Read(entity));
             element.LoadMaterial(() => _materials.Associated(entity));
             element.Tag = entity.Tag;
             element.LoadAttributes(() => ReadAttributes(entity));

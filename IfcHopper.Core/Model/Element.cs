@@ -83,14 +83,19 @@ namespace IfcHopper.Core.Model
 
         /// <summary>
         /// Moves the geometry and the openings rigidly from <paramref name="from"/> to <paramref name="to"/>, so they keep their position relative
-        /// to the placement. Geometry and openings not yet read from the file stay unread until accessed.
+        /// to the placement. Geometry and openings not yet read from the file stay unread until accessed. Solids along an alignment leave it,
+        /// so they become meshes.
         /// </summary>
-        public void MoveGeometry(Placement from, Placement to)
+        public void MoveGeometry(Placement from, Placement to) => MoveGeometry(from, to, null);
+
+        /// <param name="onAlignment">Gives the item of a solid along an alignment when its alignment moves with it (a moved model); null to move it as any solid.</param>
+        internal void MoveGeometry(Placement from, Placement to, Func<AlignmentSolid, BodyItem> onAlignment)
         {
             Func<double[], double[]> move = p => to.PointToWorld(from.PointToLocal(p));
             var rigid = to.Compose(Placement.World.RelativeTo(from)).ToAffine();
             // Meshes keep the point mapping they always had; solids move their position.
-            MapBody(item => item is MeshGeometry mesh ? mesh.Transform(move) : item.Transform(rigid));
+            MapBody(item => item is MeshGeometry mesh ? mesh.Transform(move)
+                : item is AlignmentSolid along && onAlignment != null ? onAlignment(along) : item.Transform(rigid));
             var transform = _typeTransform;
             _typeTransform = new Lazy<Affine>(() => transform.Value == null ? null : Moved(transform.Value, move));
 

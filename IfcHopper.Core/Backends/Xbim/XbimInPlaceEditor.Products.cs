@@ -263,6 +263,10 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 case SweptAreaSolid solid: return baseline is SweptAreaSolid b && SamePosition(solid, placement, b, baselinePlacement);
                 case SweptDiskSolid disk: return baseline is SweptDiskSolid d && SameVertices(disk.Path.Points(), placement, d.Path.Points(), baselinePlacement);
+                // In world coordinates on the alignment, written as such only for an element placed where the alignment is: unmoved with the placement.
+                case AlignmentSolid along:
+                    return baseline is AlignmentSolid a && along.Capped == a.Capped && along.FollowsCant == a.FollowsCant && along.AlignmentId == a.AlignmentId
+                        && SameVertices(new[] { placement.Origin, placement.XAxis, placement.ZAxis }, Placement.World, new[] { baselinePlacement.Origin, baselinePlacement.XAxis, baselinePlacement.ZAxis }, Placement.World);
                 case CutBody cut: return baseline is CutBody c && Unmoved(cut.Body, placement, c.Body, baselinePlacement);
                 case BrepGeometry brep: return baseline is BrepGeometry other && SameVertices(brep.Vertices, placement, other.Vertices, baselinePlacement);
                 case MeshGeometry mesh: return baseline is MeshGeometry n && SameMesh(mesh.WithColour(n.Colour), placement, n, baselinePlacement);

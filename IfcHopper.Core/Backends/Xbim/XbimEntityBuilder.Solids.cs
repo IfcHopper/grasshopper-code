@@ -156,7 +156,8 @@ namespace IfcHopper.Core.Backends.Xbim
             var surfaces = solids.Count(s => s is IIfcShellBasedSurfaceModel);
             if (surfaces > 0) return surfaces == solids.Count ? "SurfaceModel" : "SurfaceOrSolidModel";
             if (solids.All(s => s is IIfcAdvancedBrep)) return "AdvancedBrep";
-            if (solids.Any(s => !(s is IIfcSweptAreaSolid || s is IIfcSweptDiskSolid))) return "SolidModel";
+            // IfcShapeRepresentationTypes: AdvancedSweptSolid takes swept area solids, swept disks and IfcSectionedSolidHorizontal (IFC4X3).
+            if (solids.Any(s => !(s is IIfcSweptAreaSolid || s is IIfcSweptDiskSolid || s is global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal))) return "SolidModel";
             return solids.All(IsPlainSweep) ? "SweptSolid" : "AdvancedSweptSolid";
         }
 

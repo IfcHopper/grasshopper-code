@@ -32,13 +32,14 @@ namespace IfcHopper.Types
 
         public override string TypeName => "IFC Solid";
 
-        public override string TypeDescription => "IfcHopper solid (e.g. IfcExtrudedAreaSolid, IfcRevolvedAreaSolid, IfcFixedReferenceSweptAreaSolid, IfcSweptDiskSolid): a parametric solid body item.";
+        public override string TypeDescription => "IfcHopper solid (e.g. IfcExtrudedAreaSolid, IfcRevolvedAreaSolid, IfcFixedReferenceSweptAreaSolid, IfcSweptDiskSolid, IfcSectionedSolidHorizontal): a parametric solid body item.";
 
         protected override string Label
         {
             get
             {
                 if (Value is SweptAreaSolid open && !open.Capped) return Kind(open) + " (uncapped)";
+                if (Value is AlignmentSolid along) return (along is SectionedSolidHorizontal ? "Sectioned Solid" : "Alignment Sweep") + (along.Capped ? "" : " (uncapped)");
                 switch (Value)
                 {
                     case SweptAreaSolid solid: return Kind(solid);

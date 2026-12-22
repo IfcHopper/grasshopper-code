@@ -96,6 +96,29 @@ namespace IfcHopper.Core.Geometry
             return _curve.Stations(0, _curve.Length, tolerance / _toMetres).Select(s => s * _toMetres).ToList();
         }
 
+        /// <summary>
+        /// Cross sections swept along the line (IfcSectionedSolidHorizontal, and IfcDirectrixDerivedReferenceSweptAreaSolid as two equal
+        /// sections), faceted in world coordinates: each section lies across the horizontal tangent, its X axis to the left and its Y axis up,
+        /// tilted by the cant when <paramref name="cant"/> is set; consecutive sections are interpolated linearly, point by point.
+        /// </summary>
+        /// <param name="positions">Distance along, lateral and vertical (perpendicular) offset of each section, in metres; at least two.</param>
+        /// <param name="sections">The regions of each section in metres, all with the same structure (<see cref="SolidFaceting.SameStructure"/>).</param>
+        /// <param name="cant">True to follow the line with cant, false for the line without it.</param>
+        /// <param name="capped">False leaves the ends open.</param>
+        /// <param name="chordTolerance">Largest distance between the sampled and the true line, in metres.</param>
+        internal LocalMesh Sectioned(IReadOnlyList<(double Distance, double Lateral, double Vertical)> positions, IReadOnlyList<List<ProfileOutlines.Region>> sections,
+            bool cant, bool capped, double chordTolerance)
+        {
+            var k = 1 / _toMetres;
+            var scaling = Affine.Scaling(k);
+            var local = SolidFaceting.Sectioned(cant ? _curve : _upright, positions.Select(p => (p.Distance * k, p.Lateral * k, p.Vertical * k)).ToList(),
+                sections.Select(s => s.Select(r => r.Transform(scaling)).ToList()).ToList(), chordTolerance * k, capped);
+            var mesh = new LocalMesh { Closed = local.Closed };
+            mesh.Vertices.AddRange(local.Vertices.Select(ToWorld));
+            mesh.Faces.AddRange(local.Faces);
+            return mesh;
+        }
+
         private double[] ToWorld(double[] point) => _world.PointToWorld(new[] { point[0] * _toMetres, point[1] * _toMetres, point[2] * _toMetres });
     }
 

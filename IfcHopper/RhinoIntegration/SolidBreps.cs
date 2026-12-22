@@ -9,7 +9,8 @@ namespace IfcHopper
 {
     /// <summary>
     /// Rhino Breps of Breps (<see cref="DocumentBreps"/>), cut bodies and extruded and revolved solids (open when uncapped), in document units: exact for plain solids and tapered extrusions (ruled faces between
-    /// matching segments of the start and end profiles), lofted through sections every 15° for tapered revolutions.
+    /// matching segments of the start and end profiles), lofted through sections every 15° for tapered revolutions; swept along directrices (sweeps and pipes) and
+    /// lofted through sections along alignments.
     /// </summary>
     internal static class SolidBreps
     {
@@ -23,6 +24,7 @@ namespace IfcHopper
             if (item is BrepGeometry boundary) return DocumentBreps.ToRhino(boundary, units);
             var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
             if (item is SweptDiskSolid disk) return Pipe(disk, units, tolerance);
+            if (item is AlignmentSolid along) return AlongAlignment(along, units, tolerance);
             if (!(item is SweptAreaSolid solid)) return null;
             List<Brep> faces;
             switch (solid)
@@ -107,6 +109,102 @@ namespace IfcHopper
             var brep = joined[0];
             if (brep.SolidOrientation == BrepSolidOrientation.Inward) brep.Flip();
             return brep;
+        }
+
+        /// <summary>
+        /// The Brep of a solid along an alignment: each profile curve lofted through sections across the alignment at its sample distances
+        /// (every 5 cm of chord deviation) and at the cross sections, each blended point by point between the cross sections on either side
+        /// and placed with its X axis to the left and Y up, tilted by the cant when the solid follows it; planar caps when capped. Null when
+        /// the profiles of consecutive cross sections give curves of different structures, or Rhino cannot join the faces.
+        /// </summary>
+        private static Brep AlongAlignment(AlignmentSolid solid, DocumentUnits units, double tolerance)
+        {
+            var path = solid.Alignment.Path;
+            List<(Profile Profile, double Distance, double Lateral, double Vertical)> sections;
+            if (solid is SectionedSolidHorizontal sectioned)
+                sections = sectioned.CrossSections.Select(c => (c.Profile, c.DistanceAlong, c.OffsetLateral, c.OffsetVertical)).ToList();
+            else
+            {
+                var sweep = (AlignmentSweptAreaSolid)solid;
+                sections = new[] { sweep.StartDistance ?? 0, sweep.EndDistance ?? path.Length }.Select(d => (sweep.SweptArea, d, 0.0, 0.0)).ToList();
+            }
+            var curves = sections.Select(s => ProfileCurves.Of(s.Profile, units).Select(Normalised).ToList()).ToList();
+            if (curves.Any(c => c.Count != curves[0].Count || c.Any(n => n == null))) return null;
+
+            // The distances of the lofts' sections, and for each the cross section it starts from and how far it is to the next one.
+            var first = sections[0].Distance;
+            var last = sections[sections.Count - 1].Distance;
+            var distances = path.SampleDistances(0.05).Where(d => d > first && d < last).Concat(sections.Select(s => s.Distance))
+                .OrderBy(d => d).ToList();
+            var stations = new List<(int Section, double Fraction, Plane Frame)>();
+            foreach (var d in distances)
+            {
+                var i = Math.Max(0, Math.Min(sections.Count - 2, sections.FindLastIndex(s => s.Distance <= d)));
+                var t = (d - sections[i].Distance) / (sections[i + 1].Distance - sections[i].Distance);
+                if (stations.Count > 0 && stations[stations.Count - 1].Section == i && Math.Abs(stations[stations.Count - 1].Fraction - t) < 1e-9) continue;
+                var at = path.PlacementAt(d, sections[i].Lateral + (sections[i + 1].Lateral - sections[i].Lateral) * t,
+                    sections[i].Vertical + (sections[i + 1].Vertical - sections[i].Vertical) * t, solid.FollowsCant);
+                Vector3d V(double[] v) => new Vector3d(v[0], v[1], v[2]);
+                var o = at.Origin;
+                stations.Add((i, t, new Plane(new Point3d(units.FromMetres(o[0]), units.FromMetres(o[1]), units.FromMetres(o[2])), V(at.YAxis), V(at.ZAxis))));
+            }
+            // A cross section ends one span and starts the next: its curves are those of the next span at fraction 0.
+            for (int k = 1; k < stations.Count; k++)
+                if (stations[k].Fraction >= 1 - 1e-9 && stations[k].Section < sections.Count - 2) stations[k] = (stations[k].Section + 1, 0, stations[k].Frame);
+
+            var faces = new List<Brep>();
+            var ends = new List<Curve>[] { new List<Curve>(), new List<Curve>() };
+            for (int c = 0; c < curves[0].Count; c++)
+            {
+                var placed = new List<Curve>();
+                foreach (var (section, fraction, frame) in stations)
+                {
+                    var shape = Blend(curves[section][c], curves[section + 1][c], fraction);
+                    if (shape == null) return null;
+                    shape.Transform(Transform.PlaneToPlane(Plane.WorldXY, frame));
+                    placed.Add(shape);
+                }
+                var loft = Brep.CreateFromLoft(placed, Point3d.Unset, Point3d.Unset, LoftType.Normal, false);
+                if (loft == null || loft.Length == 0) return null;
+                faces.AddRange(loft);
+                ends[0].Add(placed[0]);
+                ends[1].Add(placed[placed.Count - 1]);
+            }
+            if (solid.Capped)
+                foreach (var end in ends)
+                {
+                    var caps = Brep.CreatePlanarBreps(end, tolerance);
+                    if (caps == null) return null;
+                    faces.AddRange(caps);
+                }
+            var joined = Brep.JoinBreps(faces, tolerance);
+            if (joined == null || joined.Length == 0 || solid.Capped && joined.Any(b => !b.IsSolid)) return null;
+            var brep = new Brep();
+            foreach (var shell in joined)
+            {
+                if (shell.IsSolid && shell.SolidOrientation == BrepSolidOrientation.Inward) shell.Flip();
+                brep.Append(shell);
+            }
+            return brep;
+        }
+
+        /// <summary>
+        /// The curve at <paramref name="t"/> between two curves of one structure (the same degree, knots and weights), their control points
+        /// blended, so that corners move straight from one to the other as Core facets them; null for curves of different structures.
+        /// </summary>
+        private static Curve Blend(NurbsCurve a, NurbsCurve b, double t)
+        {
+            if (t <= 0) return a.DuplicateCurve();
+            if (t >= 1) return b.DuplicateCurve();
+            if (a.Degree != b.Degree || a.Points.Count != b.Points.Count || a.Knots.Count != b.Knots.Count) return null;
+            var na = (NurbsCurve)a.Duplicate();
+            var nb = (NurbsCurve)b.Duplicate();
+            na.Domain = nb.Domain = new Interval(0, 1);
+            for (int i = 0; i < na.Knots.Count; i++) if (Math.Abs(na.Knots[i] - nb.Knots[i]) >= 1e-9) return null;
+            for (int i = 0; i < na.Points.Count; i++) if (Math.Abs(na.Points[i].Weight - nb.Points[i].Weight) >= 1e-9) return null;
+            for (int i = 0; i < na.Points.Count; i++)
+                na.Points.SetPoint(i, na.Points[i].Location + (nb.Points[i].Location - na.Points[i].Location) * t, na.Points[i].Weight);
+            return na;
         }
 
         /// <summary>

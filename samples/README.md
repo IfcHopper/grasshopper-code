@@ -60,6 +60,7 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-cut-bodies
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-profiles # every Profile type in millimetres, type switch with wires and undo, Curve Profile, the profile operators, Deconstruct Profile, internalised profiles saved and reopened
 
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-sweeps # Sweep and Swept Disk in millimetres: Breps of the exact volumes, Deconstruct Solid, refused values, written in IFC4X3, IFC4 and IFC2X3 and read back (IFCHOPPER_SWEEP_OUTPUT keeps the files)
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-alignment-solids # Sectioned Solid and Alignment Sweep in millimetres along a straight and a curved, canted alignment: Breps, Deconstruct Solid, refused values, written in IFC4X3 as the entities and in IFC4 faceted and read back (IFCHOPPER_ALIGNMENT_SOLID_OUTPUT keeps the files)
 
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --profile synthetic:5000 --mode solve # times previews on a large model (solve, toggle or draw; an IFC path or synthetic:N), see docs/PREVIEW.md
 ```

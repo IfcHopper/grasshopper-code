@@ -168,6 +168,20 @@ namespace IfcHopper.Core.Backends.Xbim
             return new LinearPlacement(owner.Alignment.GlobalId, () => load(owner.Alignment), distance * _toMetres, lateral * _toMetres, vertical * _toMetres, axes, cant, direction);
         }
 
+        /// <summary>
+        /// The alignment whose line in 3D a solid's directrix is: its IfcGradientCurve, or its IfcSegmentedReferenceCurve (with cant); null for
+        /// other curves, so the solid is faceted instead.
+        /// </summary>
+        /// <param name="load">Gives the object of an alignment; called on first access to <see cref="AlignmentSolid.Alignment"/>.</param>
+        public AlignmentLink SolidLink(IfcCurve directrix, Func<IfcAlignment, Alignment> load)
+        {
+            if (!(directrix is IfcGradientCurve || directrix is IfcSegmentedReferenceCurve)) return null;
+            _owners = _owners ?? CurveOwners(directrix.Model);
+            if (!_owners.TryGetValue(directrix, out var owner) || directrix != Curve(owner.Alignment) && directrix != owner.Upright) return null;
+            var alignment = owner.Alignment;
+            return new AlignmentLink(alignment.GlobalId, () => load(alignment), directrix is IfcSegmentedReferenceCurve, alignment.ObjectPlacement);
+        }
+
         private static Dictionary<IfcCurve, CurveOwner> CurveOwners(IModel model)
         {
             var owners = new Dictionary<IfcCurve, CurveOwner>();
@@ -253,5 +267,25 @@ namespace IfcHopper.Core.Backends.Xbim
         private static IEnumerable<T> Parameters<T>(IfcObjectDefinition layout) => Nested<IfcAlignmentSegment>(layout).Select(s => s.DesignParameters).OfType<T>();
 
         private double Length(object measure) => Double(measure) * _toMetres;
+    }
+}
+
+namespace IfcHopper.Core.Backends.Xbim
+{
+    /// <summary>The alignment a solid's directrix belongs to: its GlobalId, its object, whether the directrix has cant, and its placement.</summary>
+    internal sealed class AlignmentLink
+    {
+        public AlignmentLink(string id, Func<IfcHopper.Core.Model.Alignment> load, bool cant, global::Xbim.Ifc4x3.GeometricConstraintResource.IfcObjectPlacement placement)
+        {
+            Id = id;
+            Load = load;
+            Cant = cant;
+            Placement = placement;
+        }
+
+        public string Id { get; }
+        public Func<IfcHopper.Core.Model.Alignment> Load { get; }
+        public bool Cant { get; }
+        public global::Xbim.Ifc4x3.GeometricConstraintResource.IfcObjectPlacement Placement { get; }
     }
 }

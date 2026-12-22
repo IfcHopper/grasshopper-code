@@ -118,7 +118,7 @@ namespace IfcHopper.Components
             DA.SetData(0, new SolidGoo(solid));
             if (Params.Output[1].Recipients.Count == 0) return;
             var brep = SolidBreps.Of(solid, DocumentUnits.For(this));
-            if (brep == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, (solid as SweptAreaSolid)?.Capped != false
+            if (brep == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, ((solid as SweptAreaSolid)?.Capped ?? (solid as AlignmentSolid)?.Capped) != false
                 ? "Rhino could not build a closed Brep of this solid; the Solid output is unaffected."
                 : "Rhino could not build a Brep of this sweep; the Solid output is unaffected.");
             else DA.SetData(1, brep);

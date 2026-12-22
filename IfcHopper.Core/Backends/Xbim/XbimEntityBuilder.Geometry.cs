@@ -21,7 +21,8 @@ namespace IfcHopper.Core.Backends.Xbim
             New<IIfcProductDefinitionShape>(s => s.Representations.AddRange(representations));
 
         /// <summary>
-        /// Body representation relative to the element placement. Extruded and revolved solids are written as solids (see
+        /// Body representation relative to the element placement. Solids along an alignment are written as such when the element is placed where
+        /// the alignment is (XbimEntityBuilder.AlignmentSolids.cs). Extruded and revolved solids are written as solids (see
         /// XbimEntityBuilder.Solids.cs), sweeps along a directrix and swept disks as theirs (XbimEntityBuilder.Sweeps.cs, which also gives
         /// their IFC2X3 downgrades), Breps as advanced Breps (XbimEntityBuilder.Breps.cs), cut bodies as IfcBooleanResult differences (in an IfcCsgSolid when mixed with other items);
         /// meshes, and solids the schema cannot hold, as one IfcPolygonalFaceSet each, or in IFC2X3 as one IfcFacetedBrep each
@@ -38,7 +39,9 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             var items = body.ToList();
             var toLocal = placement.ToAffine().Inverse();
-            var local = items.Select(i => i.Transform(toLocal)).ToList();
+            // A solid along an alignment stays in world coordinates: its curve is in those of the alignment, which must be the element's.
+            var local = items.Select(i => !(i is AlignmentSolid along) ? i.Transform(toLocal)
+                : Writable(along, placement) ? i : (BodyItem)i.ToMesh().Transform(toLocal)).ToList();
             var faceted = false;
             // In IFC2X3 Breps are faceted like meshes, so they count as meshes here, open when they are not solids.
             if (_schema == IfcSchema.Ifc2x3 && local.Any(i => !(i is MeshGeometry) && !(i is BrepGeometry))
@@ -64,7 +67,7 @@ namespace IfcHopper.Core.Backends.Xbim
             foreach (var (item, original) in local.Zip(items, (l, o) => (l, o)))
             {
                 // A kept surface (an uncapped sweep read from a file) cannot join other items: it is written anew, as a mesh.
-                var kept = faceted || original is SweptAreaSolid open && !open.Capped ? null : reuse?.Invoke(original);
+                var kept = faceted || original is SweptAreaSolid open && !open.Capped || original is AlignmentSolid along && !along.Capped ? null : reuse?.Invoke(original);
                 if (kept != null)
                 {
                     solids.Add((kept, null));
@@ -72,6 +75,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 }
                 var written = faceted ? null : NewItem(item);
                 if (written != null) solids.Add((written, item.Colour));
+                else if (item is AlignmentSolid) meshes.Add(item.ToMesh().Transform(toLocal));
                 else if (Faceted(item) is MeshGeometry mesh) meshes.Add(mesh);
             }
 
@@ -119,6 +123,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 case SweptAreaSolid swept: return NewSolid(swept);
                 case SweptDiskSolid disk: return NewSweptDisk(disk);
                 case BrepGeometry brep: return NewBrep(brep);
+                case AlignmentSolid along: return NewAlignmentSolid(along);
                 case CutBody cut:
                     var difference = NewDifference(cut);
                     if (difference != null) return difference;
