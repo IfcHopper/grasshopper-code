@@ -28,7 +28,7 @@ namespace IfcHopper.Tests
         [Fact]
         public void ProfileOutlines_PreserveAreaAndWinding()
         {
-            var section = ProfileOutlines.ISection(3, 5, 0.5, 1);
+            var section = new IShapeProfile(6, 10, 1, 1).Regions().Single();
             Assert.Equal(12, section.Outer.Count);
             Assert.Equal(20, ProfileOutlines.Area(section.Outer));
             Assert.Equal(-20, ProfileOutlines.Area(ProfileOutlines.Oriented(section.Outer, false)));

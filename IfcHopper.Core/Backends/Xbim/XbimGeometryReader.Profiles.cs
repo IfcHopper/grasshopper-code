@@ -13,7 +13,12 @@ namespace IfcHopper.Core.Backends.Xbim
     internal partial class XbimGeometryReader
     {
         /// <summary>The Core profile of an IFC profile, in file units.</summary>
+        /// <remarks>
+        /// A closed profile is read as an area even when its ProfileType says CURVE: Core keeps the curve kind for open curves, which bound no
+        /// area. Plane angles are converted to radians with the file's angle unit.
+        /// </remarks>
         /// <exception cref="NotSupportedException">The profile type or one of its curves is not supported.</exception>
+        /// <exception cref="ArgumentException">The profile's values do not make a valid profile.</exception>
         internal Profile ProfileOf(IIfcProfileDef profile)
         {
             var name = profile.ProfileName?.ToString();
@@ -23,10 +28,24 @@ namespace IfcHopper.Core.Backends.Xbim
                     return new ArbitraryProfile(ClosedCurve(withVoids.OuterCurve), withVoids.InnerCurves.Select(ClosedCurve).ToList(), name);
                 case IIfcArbitraryClosedProfileDef arbitrary:
                     return new ArbitraryProfile(ClosedCurve(arbitrary.OuterCurve), null, name);
+                case IIfcCenterLineProfileDef centerLine:
+                    return new CenterLineProfile(new CompositeCurve(Segments(centerLine.Curve)), Double(centerLine.Thickness), name);
+                case IIfcArbitraryOpenProfileDef open:
+                    return new OpenProfile(new CompositeCurve(Segments(open.Curve)), name);
+                case IIfcMirroredProfileDef mirrored:
+                    // Checked before IfcDerivedProfileDef, its supertype: the mirror is fixed, and its Operator is derived, not stored.
+                    return new MirroredProfile(ProfileOf(mirrored.ParentProfile), name, mirrored.Label?.ToString());
                 case IIfcDerivedProfileDef derived:
-                    return new DerivedProfile(ProfileOf(derived.ParentProfile), Operator(derived.Operator), name);
+                    return new DerivedProfile(ProfileOf(derived.ParentProfile), Operator(derived.Operator), name, derived.Label?.ToString());
                 case IIfcCompositeProfileDef composite:
-                    return new CompositeProfile(composite.Profiles.Select(ProfileOf).ToList(), name);
+                    return new CompositeProfile(composite.Profiles.Select(ProfileOf).ToList(), name, composite.Label?.ToString());
+                case global::Xbim.Ifc4x3.ProfileResource.IfcOpenCrossProfileDef cross:
+                    {
+                        var toRadians = profile.Model.ModelFactors.AngleToRadiansConversionFactor;
+                        var tags = cross.Tags != null && cross.Tags.Initialized ? cross.Tags.Select(t => t.ToString()).ToList() : null;
+                        return new OpenCrossProfile(Convert.ToBoolean(((IExpressValueType)cross.HorizontalWidths).Value), cross.Widths.Select(w => Double(w)).ToList(),
+                            cross.Slopes.Select(a => Double(a) * toRadians).ToList(), tags, cross.OffsetPoint == null ? null : Point(cross.OffsetPoint), name);
+                    }
                 case IIfcParameterizedProfileDef parameterized:
                     return Parameterized(parameterized, parameterized.Position == null ? null : Axis(parameterized.Position), name);
                 default:
@@ -34,13 +53,23 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        /// <summary>Parameterized profiles. Fillet and edge radii are not read yet.</summary>
+        /// <summary>Parameterized profiles, with their optional radii and slopes.</summary>
+        /// <remarks>
+        /// Subtypes come before their supertypes: IfcRoundedRectangleProfileDef and IfcRectangleHollowProfileDef extend
+        /// IfcRectangleProfileDef, IfcCircleHollowProfileDef extends IfcCircleProfileDef, and in IFC2X3 IfcAsymmetricIShapeProfileDef extends
+        /// IfcIShapeProfileDef (xBIM maps its OverallWidth, FlangeThickness and FilletRadius to the bottom flange).
+        /// </remarks>
         private static Profile Parameterized(IIfcParameterizedProfileDef profile, Affine position, string name)
         {
+            var toRadians = profile.Model.ModelFactors.AngleToRadiansConversionFactor;
+            double? Angle(object value) => value == null ? (double?)null : Double(value) * toRadians;
             switch (profile)
             {
+                case IIfcRoundedRectangleProfileDef rounded:
+                    return new RoundedRectangleProfile(Double(rounded.XDim), Double(rounded.YDim), Double(rounded.RoundingRadius), position, name);
                 case IIfcRectangleHollowProfileDef hollow:
-                    return new RectangleHollowProfile(Double(hollow.XDim), Double(hollow.YDim), Double(hollow.WallThickness), position, name);
+                    return new RectangleHollowProfile(Double(hollow.XDim), Double(hollow.YDim), Double(hollow.WallThickness), Optional(hollow.InnerFilletRadius),
+                        Optional(hollow.OuterFilletRadius), position, name);
                 case IIfcRectangleProfileDef rectangle:
                     return new RectangleProfile(Double(rectangle.XDim), Double(rectangle.YDim), position, name);
                 case IIfcCircleHollowProfileDef hollow:
@@ -49,20 +78,42 @@ namespace IfcHopper.Core.Backends.Xbim
                     return new CircleProfile(Double(circle.Radius), position, name);
                 case IIfcEllipseProfileDef ellipse:
                     return new EllipseProfile(Double(ellipse.SemiAxis1), Double(ellipse.SemiAxis2), position, name);
+                case IIfcTrapeziumProfileDef trapezium:
+                    return new TrapeziumProfile(Double(trapezium.BottomXDim), Double(trapezium.TopXDim), Double(trapezium.YDim), Double(trapezium.TopXOffset), position, name);
+                case IIfcAsymmetricIShapeProfileDef a:
+                    return new AsymmetricIShapeProfile(Double(a.BottomFlangeWidth), Double(a.OverallDepth), Double(a.WebThickness), Double(a.BottomFlangeThickness),
+                        Double(a.TopFlangeWidth), Optional(a.TopFlangeThickness), Optional(a.BottomFlangeFilletRadius), Optional(a.TopFlangeFilletRadius),
+                        Optional(a.BottomFlangeEdgeRadius), Angle(a.BottomFlangeSlope), Optional(a.TopFlangeEdgeRadius), Angle(a.TopFlangeSlope), position, name);
                 case IIfcIShapeProfileDef i:
-                    return new IShapeProfile(Double(i.OverallWidth), Double(i.OverallDepth), Double(i.WebThickness), Double(i.FlangeThickness), position, name);
+                    return new IShapeProfile(Double(i.OverallWidth), Double(i.OverallDepth), Double(i.WebThickness), Double(i.FlangeThickness), Optional(i.FilletRadius),
+                        Optional(i.FlangeEdgeRadius), Angle(i.FlangeSlope), position, name);
                 case IIfcLShapeProfileDef l:
-                    return new LShapeProfile(Double(l.Depth), l.Width.HasValue ? Double(l.Width.Value) : (double?)null, Double(l.Thickness), position, name);
+                    return new LShapeProfile(Double(l.Depth), Optional(l.Width), Double(l.Thickness), Optional(l.FilletRadius), Optional(l.EdgeRadius),
+                        Angle(l.LegSlope), position, name);
                 case IIfcTShapeProfileDef t:
-                    return new TShapeProfile(Double(t.Depth), Double(t.FlangeWidth), Double(t.WebThickness), Double(t.FlangeThickness), position, name);
+                    return new TShapeProfile(Double(t.Depth), Double(t.FlangeWidth), Double(t.WebThickness), Double(t.FlangeThickness), Optional(t.FilletRadius),
+                        Optional(t.FlangeEdgeRadius), Optional(t.WebEdgeRadius), Angle(t.WebSlope), Angle(t.FlangeSlope), position, name);
                 case IIfcUShapeProfileDef u:
-                    return new UShapeProfile(Double(u.Depth), Double(u.FlangeWidth), Double(u.WebThickness), Double(u.FlangeThickness), position, name);
+                    return new UShapeProfile(Double(u.Depth), Double(u.FlangeWidth), Double(u.WebThickness), Double(u.FlangeThickness), Optional(u.FilletRadius),
+                        Optional(u.EdgeRadius), Angle(u.FlangeSlope), position, name);
                 case IIfcCShapeProfileDef c:
-                    return new CShapeProfile(Double(c.Depth), Double(c.Width), Double(c.WallThickness), Double(c.Girth), position, name);
+                    return new CShapeProfile(Double(c.Depth), Double(c.Width), Double(c.WallThickness), Double(c.Girth), Optional(c.InternalFilletRadius), position, name);
+                case IIfcZShapeProfileDef z:
+                    return new ZShapeProfile(Double(z.Depth), Double(z.FlangeWidth), Double(z.WebThickness), Double(z.FlangeThickness), Optional(z.FilletRadius),
+                        Optional(z.EdgeRadius), position, name);
+                case global::Xbim.Ifc2x3.ProfileResource.IfcCraneRailAShapeProfileDef a:
+                    return new CraneRailAShapeProfile(Double(a.OverallHeight), Double(a.BaseWidth2), Optional(a.Radius), Double(a.HeadWidth), Double(a.HeadDepth2),
+                        Double(a.HeadDepth3), Double(a.WebThickness), Double(a.BaseWidth4), Double(a.BaseDepth1), Double(a.BaseDepth2), Double(a.BaseDepth3), position, name);
+                case global::Xbim.Ifc2x3.ProfileResource.IfcCraneRailFShapeProfileDef f:
+                    return new CraneRailFShapeProfile(Double(f.OverallHeight), Double(f.HeadWidth), Optional(f.Radius), Double(f.HeadDepth2), Double(f.HeadDepth3),
+                        Double(f.WebThickness), Double(f.BaseDepth1), Double(f.BaseDepth2), position, name);
                 default:
                     throw Unsupported(profile);
             }
         }
+
+        /// <summary>The value of an optional measure; null when it is not set.</summary>
+        private static double? Optional(object value) => value == null ? (double?)null : Double(value);
 
         /// <summary>A closed boundary curve: a whole circle or ellipse, or a curve of segments.</summary>
         private CompositeCurve ClosedCurve(IIfcCurve curve)

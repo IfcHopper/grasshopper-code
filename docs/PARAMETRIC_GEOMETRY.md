@@ -174,7 +174,7 @@ The fastest route for each kind of item, since previews and Geometry outputs of 
 Each step can be merged separately.
 
 1. (Done) Core body items, profiles and curves; faceting moved from the reader to `Geometry/`, cached, and measured against the Rhino route. No change visible to users. See [below](#core-body-items-step-1).
-2. Profiles: all types, read and written; Profile, Curve Profile, the profile operators and Deconstruct Profile; `IfcIndexedPolyCurve` read.
+2. Profiles: all types, read and written; Profile, Curve Profile, the profile operators and Deconstruct Profile; `IfcIndexedPolyCurve` read. In parts: (a, done) every profile type in Core and read, see [below](#profiles-step-2); (b) writing them, with the schema downgrades; (c) the components and `IfcIndexedPolyCurve` for alignments.
 3. Extruded and revolved solids, plain and tapered: components, write, read, in place.
 4. Panel 6 - Geometry; new versions of Object, Modify Object, Element Type, Modify Element Type, Opening and the two Deconstruct components, with upgrade objects; mixed Bodies; types and mapped items; cut bodies.
 5. Advanced Breps: Rhino Breps written as `IfcAdvancedBrep`, read back as Breps; IFC2X3 faceted.
@@ -190,12 +190,34 @@ Steps 1 to 4 can ship in an early beta.
 
 - `BodyItem` is the base of every item; `MeshGeometry` is one. Items are immutable: `WithColour` and `Transform` return new items, and `ToMesh` facets once and keeps the mesh. A rigid transform keeps a solid a solid; another transform (scaling, mirroring) gives its mesh.
 - `ProductDefinition.Body` holds the items. `Geometry` is the faceted view of it and stays the same list while the body is unchanged; changes to that list replace the body with its meshes the next time the body is used, so scripts that edit `Geometry` keep working. It is not marked obsolete yet: that comes with the new components (step 4), when the plugin's own uses move to `Body`.
-- Profiles and curves: `ArbitraryProfile`, `DerivedProfile`, `CompositeProfile` and the parameterised profiles the reader already read (rectangle, hollow rectangle, circle, hollow circle, ellipse, I, L, T, U, C), on `CompositeCurve`s of `PolylineSegment`s and `ArcSegment`s (circles and ellipses). Step 2 adds the other profile types and their fillet radii.
+- Profiles and curves: `ArbitraryProfile`, `DerivedProfile`, `CompositeProfile` and the parameterised profiles the reader already read (rectangle, hollow rectangle, circle, hollow circle, ellipse, I, L, T, U, C), on `CompositeCurve`s of `PolylineSegment`s and `ArcSegment`s (circles and ellipses). Step 2 adds the other profile types and their radii and slopes.
 - `ExtrudedAreaSolid` refuses what IFC does not allow (a direction in the profile plane, a depth that is not positive), and so do the profiles (dimensions that are not positive, walls too thick). A file with such an item now lists it in SkippedGeometry instead of drawing a flat or inside-out shape.
 - The reader builds Core profiles and extrusions from the file (in file units) and facets them through Core, with the same results as before. It still gives meshes: reading extrusions as solids is step 3. The sectioned solid faceting is in `SolidFaceting`, and the curve frame of linear placements in `AlignmentCurve.Frame`.
 - Writing is unchanged: every item that is not a mesh is written faceted until step 3.
 
 Checked by BodyItemTests (volumes of each profile and of slanted and downward extrusions, arcs, refused values, transforms, colours, the mesh view and copies, moved elements and type instances, writing) and by all earlier tests, unchanged.
+
+## Profiles (step 2)
+
+Part a: every IFC profile type is in Core and read from files. Writing them (part b) and the components (part c) follow.
+
+- **Types:** rectangle, rounded rectangle, hollow rectangle, circle, hollow circle, ellipse, trapezium, I, asymmetric I, L, T, U, C, Z and the two IFC2X3 crane rails (`ParameterizedProfiles.cs`); arbitrary closed (with or without holes), open, centre line, open cross (4.3), derived, mirrored and composite (`Profile.cs`). Each keeps its IFC attributes, with lengths in metres and slopes in radians; optional radii and slopes are null when not given.
+- **Areas and curves:** open and open cross profiles are curves (ProfileType CURVE, `Profile.IsCurve`), for swept surfaces; extruded solids refuse them, as `IfcSweptAreaSolid.SweptAreaType` asks. A composite profile cannot mix the two.
+- **Outlines:** each parameterised profile draws its outline as straight edges and exact arcs (`ProfileOutlines.RoundedLoop`: each radius is an arc tangent to both edges of its corner), checks it when created and refuses dimensions that do not make the shape: walls or flanges too thick, radii that do not fit, an outline that crosses itself.
+- **Conventions:** the IFC text defines most shapes only through figures. Where the figures leave a choice open, Core follows IfcOpenShell, whose source agrees with the IFC 4.3 figures:
+  - I and asymmetric I: the flange thickness is at the tips, and a sloped flange thickens towards the web.
+  - U: the flange thickness is at the centre of the bounding box (as the figure shows).
+  - L: the leg thickness is at the centre of the bounding box.
+  - T: the web thickness is at the centre of the bounding box. The flange thickness is a quarter of the flange width from the tips, as the figure shows. Here Core differs from IfcOpenShell 0.9, which offsets the slope by the whole web thickness instead of half.
+  - C: the internal radius rounds the inside of the bends, that radius plus the wall the outside; the lips are sharp.
+  - Z: each flange reaches its width from the web's centre line.
+  - Trapezium: centred on its bounding box (buildingSMART forum, thread 2945).
+  - Open cross: widths step at their slope angle counterclockwise from +X in the profile plane (clockwise in the IFC figure, whose X axis points left); horizontal widths go towards −X.
+  - Centre line: mitred joins and square ends, so the thickness stays constant; IfcOpenShell draws nothing for it.
+  - Crane rails: straight edges, the head radius kept but not drawn (as IfcOpenShell for the A shape; the F shape follows the IFC2X3 figure).
+- **Reading:** every type above, including radii and slopes (converted from the file's angle unit), the IFC2X3 crane rails and asymmetric I sections. Files with rounded or sloped sections, or with the types not read before (rounded rectangle, trapezium, asymmetric I, Z, centre line, mirrored, crane rails), now show those shapes; before, the radii and slopes were ignored and the other types were skipped. Reading still gives meshes until step 3.
+
+Checked by ProfileTests: 25 cases against outlines drawn by IfcOpenShell 0.9 (`tools/ProfileReference/generate.py` writes them to `IfcHopper.Tests/ProfileReference/ifcopenshell-outlines.txt`). Both outlines lie within about 1 % of the largest radius of each other, so a radius on the wrong corner or a slope the wrong way fails. Hand-computed checks cover the sloped T flange, centre lines, open cross profiles, the F crane rail, mirrored and derived profiles, refused dimensions, and reading in IFC4X3 (millimetres and degrees) and IFC2X3.
 
 ## Tests
 

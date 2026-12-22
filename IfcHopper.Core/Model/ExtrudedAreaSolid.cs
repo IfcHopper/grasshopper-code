@@ -15,7 +15,7 @@ namespace IfcHopper.Core.Model
         private readonly double[] _direction;
 
         /// <summary>Creates an extrusion.</summary>
-        /// <param name="sweptArea">The profile, in the XY plane of <paramref name="position"/>.</param>
+        /// <param name="sweptArea">The profile, in the XY plane of <paramref name="position"/>; an area, not a curve.</param>
         /// <param name="position">Placement of the profile plane: rigid (unit, perpendicular axes, not mirrored).</param>
         /// <param name="direction">Extrusion direction in the coordinates of <paramref name="position"/>; not parallel to the profile plane. Normalised.</param>
         /// <param name="depth">Length of the extrusion along <paramref name="direction"/>; positive.</param>
@@ -24,6 +24,8 @@ namespace IfcHopper.Core.Model
         public ExtrudedAreaSolid(Profile sweptArea, Affine position, double[] direction, double depth, Colour colour = null) : base(colour)
         {
             SweptArea = sweptArea ?? throw new ArgumentNullException(nameof(sweptArea));
+            // IFC 4.3 IfcSweptAreaSolid.SweptAreaType: the swept area is of ProfileType AREA.
+            if (sweptArea.IsCurve) throw new ArgumentException("A solid sweeps an area profile, not a curve.", nameof(sweptArea));
             Position = position ?? throw new ArgumentNullException(nameof(position));
             if (!ArcSegment.IsRigid(position)) throw new ArgumentException("The position needs unit, perpendicular axes and must not mirror.", nameof(position));
             if (direction == null || direction.Length != 3 || direction.Any(c => double.IsNaN(c) || double.IsInfinity(c)))
