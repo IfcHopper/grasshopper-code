@@ -262,6 +262,7 @@ namespace IfcHopper.Core.Backends.Xbim
             switch (item)
             {
                 case SweptAreaSolid solid: return baseline is SweptAreaSolid b && SamePosition(solid, placement, b, baselinePlacement);
+                case SweptDiskSolid disk: return baseline is SweptDiskSolid d && SameVertices(disk.Path.Points(), placement, d.Path.Points(), baselinePlacement);
                 case CutBody cut: return baseline is CutBody c && Unmoved(cut.Body, placement, c.Body, baselinePlacement);
                 case BrepGeometry brep: return baseline is BrepGeometry other && SameVertices(brep.Vertices, placement, other.Vertices, baselinePlacement);
                 case MeshGeometry mesh: return baseline is MeshGeometry n && SameMesh(mesh.WithColour(n.Colour), placement, n, baselinePlacement);

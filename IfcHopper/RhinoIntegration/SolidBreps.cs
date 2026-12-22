@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using IfcHopper.Core.Model;
+using Rhino;
 using Rhino.Geometry;
 
 namespace IfcHopper
@@ -20,8 +21,9 @@ namespace IfcHopper
         {
             if (item is CutBody cut) return Difference(cut, units);
             if (item is BrepGeometry boundary) return DocumentBreps.ToRhino(boundary, units);
-            if (!(item is SweptAreaSolid solid)) return null;
             var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
+            if (item is SweptDiskSolid disk) return Pipe(disk, units, tolerance);
+            if (!(item is SweptAreaSolid solid)) return null;
             List<Brep> faces;
             switch (solid)
             {
@@ -29,6 +31,7 @@ namespace IfcHopper
                 case ExtrudedAreaSolid e: faces = Extrusion(e, units, tolerance); break;
                 case RevolvedAreaSolidTapered t: faces = TaperedRevolution(t, units, tolerance); break;
                 case RevolvedAreaSolid r: faces = Revolution(r, units, tolerance); break;
+                case DirectrixSweptAreaSolid d: faces = AlongDirectrix(d, units, tolerance); break;
                 default: return null;
             }
             if (faces == null || faces.Count == 0 || faces.Any(f => f == null)) return null;
@@ -83,6 +86,100 @@ namespace IfcHopper
                 result.Append(hollow);
             }
             return result;
+        }
+
+        /// <summary>
+        /// The Brep of a swept disk: Rhino's pipe along its path (the polyline with its corners rounded, for a polygonal one), hollow with an
+        /// inner radius, with flat ends; null when Rhino cannot make one closed Brep.
+        /// </summary>
+        private static Brep Pipe(SweptDiskSolid disk, DocumentUnits units, double tolerance)
+        {
+            var rail = ProfileCurves.ToRhino(disk.Path, units);
+            var radius = units.FromMetres(disk.Radius);
+            var angle = RhinoMath.ToRadians(1);
+            // Not fitted: a fitted rail would round the sharp corners of a polyline, which IFC mitres.
+            var pipes = disk.InnerRadius is double inner
+                ? Brep.CreateThickPipe(rail, units.FromMetres(inner), radius, false, PipeCapMode.Flat, false, tolerance, angle)
+                : Brep.CreatePipe(rail, radius, false, PipeCapMode.Flat, false, tolerance, angle);
+            if (pipes == null || pipes.Length == 0) return null;
+            var joined = pipes.Length == 1 ? pipes : Brep.JoinBreps(pipes, tolerance);
+            if (joined == null || joined.Length != 1 || !joined[0].IsSolid) return null;
+            var brep = joined[0];
+            if (brep.SolidOrientation == BrepSolidOrientation.Inward) brep.Flip();
+            return brep;
+        }
+
+        /// <summary>
+        /// The faces of a sweep along a directrix, in the coordinates of its position: each profile curve swept along the directrix with
+        /// Rhino's one-rail sweep, its corners mitred. A fixed reference sweep, and a surface curve sweep on a plane (the same solid), are
+        /// roadlike sweeps with the reference as up direction, which keeps the profile's X axis towards it as IFC does; on other surfaces the
+        /// profile is placed at sections every 15° or so of the directrix, with its X axis along the surface normal, and swept through them.
+        /// The ends are capped with the loops the sweeps leave open.
+        /// </summary>
+        private static List<Brep> AlongDirectrix(DirectrixSweptAreaSolid solid, DocumentUnits units, double tolerance)
+        {
+            var rail = ProfileCurves.ToRhino(solid.Directrix, units);
+            if (solid.IsClosed && !rail.IsClosed) rail = rail.ToNurbsCurve();
+            var sweep = new SweepOneRail { SweepTolerance = tolerance, AngleToleranceRadians = RhinoMath.ToRadians(1), ClosedSweep = solid.IsClosed, MiterType = 1 };
+            double[] up = solid is FixedReferenceSweptAreaSolid f ? f.FixedReference
+                : solid is SurfaceCurveSweptAreaSolid s && s.ReferenceSurface.Kind == ElementarySurfaceKind.Plane ? s.ReferenceSurface.Position.Z : null;
+            if (up != null) sweep.SetRoadlikeUpDirection(new Vector3d(up[0], up[1], up[2]));
+
+            // Sections where the profile is placed: the start only for a roadlike sweep, else stations along the rail.
+            var parameters = up != null ? new[] { rail.Domain.Min }.ToList() : Stations(rail);
+            var pieces = new List<Brep>();
+            foreach (var curve in ProfileCurves.Of(solid.SweptArea, units))
+            {
+                var shapes = parameters.Select(t => Placed(curve, solid, rail, t, units)).ToList();
+                if (shapes.Any(c => c == null)) return null;
+                var result = up != null ? sweep.PerformSweep(rail, shapes[0]) : sweep.PerformSweep(rail, shapes, parameters);
+                if (result == null || result.Length == 0) return null;
+                pieces.AddRange(result);
+            }
+            var joined = Brep.JoinBreps(pieces, tolerance)?.ToList();
+            if (joined == null || !solid.Capped || solid.IsClosed) return joined;
+
+            // The ends: the open loops of the sweeps, grouped into planar faces with their holes.
+            var loops = joined.SelectMany(b => b.DuplicateNakedEdgeCurves(true, false)).ToList();
+            var closedLoops = Curve.JoinCurves(loops, tolerance);
+            if (closedLoops == null || closedLoops.Any(c => !c.IsClosed)) return null;
+            // Each end section lies across the rail's tangent there; every open loop lies in one of the two.
+            var ends = new[] { new Plane(rail.PointAtStart, rail.TangentAtStart), new Plane(rail.PointAtEnd, rail.TangentAtEnd) };
+            bool InSection(Curve loop, Plane plane) =>
+                Enumerable.Range(0, 9).All(i => Math.Abs(plane.DistanceTo(loop.PointAt(loop.Domain.ParameterAt(i / 8.0)))) <= 10 * tolerance);
+            if (closedLoops.Any(c => !ends.Any(plane => InSection(c, plane)))) return null;
+            foreach (var plane in ends)
+            {
+                var caps = Brep.CreatePlanarBreps(closedLoops.Where(c => InSection(c, plane)), tolerance);
+                if (caps == null) return null;
+                joined.AddRange(caps);
+            }
+            return joined;
+        }
+
+        /// <summary>Parameters of the rail every 15° of turning or so: its span ends, and 6 points within each span.</summary>
+        private static List<double> Stations(Curve rail)
+        {
+            var spans = Enumerable.Range(0, rail.SpanCount).Select(rail.SpanDomain).ToList();
+            var parameters = new List<double>();
+            foreach (var span in spans)
+                for (int i = 0; i < 6; i++) parameters.Add(span.ParameterAt(i / 6.0));
+            parameters.Add(rail.Domain.Max);
+            return parameters;
+        }
+
+        /// <summary>A profile curve placed in the section at rail parameter <paramref name="t"/>, its X axis where the solid says, in document units.</summary>
+        private static Curve Placed(Curve curve, DirectrixSweptAreaSolid solid, Curve rail, double t, DocumentUnits units)
+        {
+            var point = rail.PointAt(t);
+            var tangent = rail.TangentAt(t);
+            if (!tangent.IsValid || tangent.IsTiny()) return null;
+            var x = solid.ProfileXAxis(new[] { units.ToMetres(point.X), units.ToMetres(point.Y), units.ToMetres(point.Z) }, new[] { tangent.X, tangent.Y, tangent.Z });
+            var xAxis = new Vector3d(x[0], x[1], x[2]);
+            var frame = new Plane(point, xAxis, Vector3d.CrossProduct(tangent, xAxis));
+            var placed = curve.DuplicateCurve();
+            placed.Transform(Transform.PlaneToPlane(Plane.WorldXY, frame));
+            return placed;
         }
 
         private static Vector3d Offset(ExtrudedAreaSolid solid, DocumentUnits units)

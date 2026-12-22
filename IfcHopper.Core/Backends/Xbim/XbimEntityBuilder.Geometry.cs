@@ -22,7 +22,8 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// Body representation relative to the element placement. Extruded and revolved solids are written as solids (see
-        /// XbimEntityBuilder.Solids.cs), cut bodies as IfcBooleanResult differences (in an IfcCsgSolid when mixed with other items);
+        /// XbimEntityBuilder.Solids.cs), sweeps along a directrix and swept disks as theirs (XbimEntityBuilder.Sweeps.cs, which also gives
+        /// their IFC2X3 downgrades), Breps as advanced Breps (XbimEntityBuilder.Breps.cs), cut bodies as IfcBooleanResult differences (in an IfcCsgSolid when mixed with other items);
         /// meshes, and solids the schema cannot hold, as one IfcPolygonalFaceSet each, or in IFC2X3 as one IfcFacetedBrep each
         /// (IfcFaceBasedSurfaceModels when a mesh is open). The type follows IfcShapeRepresentationTypes: Tessellation, SweptSolid,
         /// AdvancedSweptSolid, CSG, SolidModel or SurfaceOrSolidModel; in IFC2X3 Brep, SweptSolid, CSG, SolidModel or SurfaceModel. IFC2X3
@@ -93,7 +94,7 @@ namespace IfcHopper.Core.Backends.Xbim
             else if (meshes.All(m => m.IsClosed))
             {
                 all = final.Concat(meshes.Select(m => Styled(NewFacetedBrep(m), m.Colour))).ToList();
-                type = final.Count == 0 ? "Brep" : alone ? "CSG" : meshes.Count == 0 && booleans == 0 ? "SweptSolid" : "SolidModel";
+                type = final.Count == 0 ? "Brep" : alone ? "CSG" : meshes.Count == 0 && booleans == 0 ? SolidRepresentationType2x3(final) : "SolidModel";
             }
             else
             {
@@ -116,6 +117,7 @@ namespace IfcHopper.Core.Backends.Xbim
             switch (item)
             {
                 case SweptAreaSolid swept: return NewSolid(swept);
+                case SweptDiskSolid disk: return NewSweptDisk(disk);
                 case BrepGeometry brep: return NewBrep(brep);
                 case CutBody cut:
                     var difference = NewDifference(cut);
@@ -154,7 +156,7 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             if (item is CutBody cut) return NewDifference(cut);
             if (item is BrepGeometry brep && !brep.IsSolid) return null;
-            var solid = item is SweptAreaSolid swept ? NewSolid(swept) : item is BrepGeometry b ? NewBrep(b) : null;
+            var solid = item is SweptAreaSolid swept ? NewSolid(swept) : item is SweptDiskSolid disk ? NewSweptDisk(disk) : item is BrepGeometry b ? NewBrep(b) : null;
             if (solid != null) return solid;
             var mesh = Faceted(item);
             if (mesh == null || !mesh.IsClosed) return null;

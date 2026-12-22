@@ -16,7 +16,7 @@ namespace IfcHopper.Components
         public DeconstructSolidComponent()
           : base("Deconstruct Solid", "DeSolid",
               "Gives the IFC kind and values of an IfcHopper solid: profiles, position, direction and depth of extrusions, axis and angle of " +
-              "revolutions, and whether it is capped; for a cut body (from Deconstruct Object), the uncut item and the solids that cut it. Lengths in document units, " +
+              "revolutions, directrix and reference of sweeps along curves, directrix and radii of swept disks, and whether it is capped; for a cut body (from Deconstruct Object), the uncut item and the solids that cut it. Lengths in document units, " +
               "angles in radians; outputs that do not apply to the kind stay empty.",
               ComponentCategory.Tab, ComponentCategory.Geometry)
         {
@@ -42,6 +42,13 @@ namespace IfcHopper.Components
             pManager.AddGeometryParameter("Body", "B", "The uncut item of a cut body: a solid, a Brep or a mesh.", GH_ParamAccess.item);
             pManager.AddGeometryParameter("Cuts", "Cu", "The items subtracted from a cut body (the bodies of the openings, or the voids of a Brep read from a file), in world coordinates.", GH_ParamAccess.list);
             pManager.AddBooleanParameter("Capped", "Cap", "Whether a swept solid has its ends closed (a solid) or open (a surface).", GH_ParamAccess.item);
+            pManager.AddCurveParameter("Directrix", "C", "Curve a sweep or swept disk follows, in world coordinates; for a polygonal swept disk, the polyline before its corners are rounded.", GH_ParamAccess.item);
+            pManager.AddVectorParameter("Reference", "R", "Unit fixed reference direction of a sweep (IfcFixedReferenceSweptAreaSolid), in world coordinates.", GH_ParamAccess.item);
+            pManager.AddSurfaceParameter("Surface", "Srf",
+                "Surface a sweep on a surface (IfcSurfaceCurveSweptAreaSolid) follows, in world coordinates: a plane or cylinder trimmed around the directrix, or a whole sphere or torus.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Radius", "Rd", "Radius of a swept disk.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Inner Radius", "Ri", "Inner radius of a swept disk; empty when it has none.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Fillet Radius", "F", "Radius of the rounded corners of a polygonal swept disk; empty when they are sharp.", GH_ParamAccess.item);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -58,7 +65,34 @@ namespace IfcHopper.Components
                     if (solid is ExtrudedAreaSolidTapered te) DA.SetData(2, new ProfileGoo(te.EndSweptArea));
                     if (solid is RevolvedAreaSolidTapered tr) DA.SetData(2, new ProfileGoo(tr.EndSweptArea));
                     var p = solid.Position;
-                    DA.SetData(3, new Plane(Point(p.Origin, units), Vector(p.X), Vector(p.Y)));
+                    if (solid is DirectrixSweptAreaSolid sweep)
+                    {
+                        // The directrix in world coordinates; Position is the plane of the profile at its start.
+                        var toWorld = DocumentBlocks.ToTransform(p, units);
+                        var directrix = ProfileCurves.ToRhino(sweep.Directrix, units);
+                        directrix.Transform(toWorld);
+                        var x = Vector(p.ApplyVector(sweep.StartXAxis));
+                        var tangent = Vector(p.ApplyVector(sweep.StartTangent));
+                        DA.SetData(3, new Plane(directrix.PointAtStart, x, Vector3d.CrossProduct(tangent, x)));
+                        DA.SetData(11, directrix);
+                        if (sweep is FixedReferenceSweptAreaSolid fixedReference)
+                        {
+                            var reference = Vector(p.ApplyVector(fixedReference.FixedReference));
+                            reference.Unitize();
+                            DA.SetData(12, reference);
+                        }
+                        if (sweep is SurfaceCurveSweptAreaSolid onSurface)
+                        {
+                            // The surface around the directrix, built in the sweep's metres, then placed and scaled like the directrix.
+                            var local = ProfileCurves.ToRhino(sweep.Directrix, units);
+                            var points = Enumerable.Range(0, 33).Select(i => local.PointAt(local.Domain.ParameterAt(i / 32.0)) * units.MetresPerUnit).ToList();
+                            var surface = DocumentBreps.ToRhino(onSurface.ReferenceSurface, points, units.ToleranceMetres);
+                            surface.Transform(Transform.Scale(Point3d.Origin, 1 / units.MetresPerUnit));
+                            surface.Transform(toWorld);
+                            DA.SetData(13, surface);
+                        }
+                    }
+                    else DA.SetData(3, new Plane(Point(p.Origin, units), Vector(p.X), Vector(p.Y)));
                     if (solid is ExtrudedAreaSolid e)
                     {
                         var d = Vector(p.ApplyVector(e.Direction));
@@ -75,6 +109,14 @@ namespace IfcHopper.Components
                         DA.SetData(7, r.Angle);
                     }
                     DA.SetData(10, solid.Capped);
+                    break;
+                case SweptDiskSolid disk:
+                    DA.SetData(0, disk is SweptDiskSolidPolygonal ? "IfcSweptDiskSolidPolygonal" : "IfcSweptDiskSolid");
+                    DA.SetData(10, true);
+                    DA.SetData(11, ProfileCurves.ToRhino(disk.Directrix, units));
+                    DA.SetData(14, units.FromMetres(disk.Radius));
+                    if (disk.InnerRadius is double inner) DA.SetData(15, units.FromMetres(inner));
+                    if (disk is SweptDiskSolidPolygonal polygonal && polygonal.FilletRadius is double fillet) DA.SetData(16, units.FromMetres(fillet));
                     break;
                 case CutBody cut:
                     DA.SetData(0, "IfcBooleanResult");
@@ -94,7 +136,9 @@ namespace IfcHopper.Components
             !solid.Capped && solid is ExtrudedAreaSolid && !(solid is ExtrudedAreaSolidTapered) ? "IfcSurfaceOfLinearExtrusion"
             : !solid.Capped && solid is RevolvedAreaSolid whole && !(solid is RevolvedAreaSolidTapered) && whole.IsWholeTurn ? "IfcSurfaceOfRevolution"
             : solid is ExtrudedAreaSolidTapered ? "IfcExtrudedAreaSolidTapered" : solid is ExtrudedAreaSolid ? "IfcExtrudedAreaSolid"
-            : solid is RevolvedAreaSolidTapered ? "IfcRevolvedAreaSolidTapered" : "IfcRevolvedAreaSolid";
+            : solid is RevolvedAreaSolidTapered ? "IfcRevolvedAreaSolidTapered" : solid is RevolvedAreaSolid ? "IfcRevolvedAreaSolid"
+            : solid is FixedReferenceSweptAreaSolid ? "IfcFixedReferenceSweptAreaSolid" : solid is SurfaceCurveSweptAreaSolid ? "IfcSurfaceCurveSweptAreaSolid"
+            : solid.GetType().Name;
 
         private static Point3d Point(double[] p, DocumentUnits units) => new Point3d(units.FromMetres(p[0]), units.FromMetres(p[1]), units.FromMetres(p[2]));
 

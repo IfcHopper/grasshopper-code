@@ -6,7 +6,7 @@ using Xbim.Ifc4.Interfaces;
 namespace IfcHopper.Core.Backends.Xbim
 {
     /// <summary>
-    /// Extruded and revolved solids as IFC: the DATA section of a STEP file holding the solid, its profiles and its colour (an
+    /// Swept area solids (extruded and revolved, swept along a curve) and swept disks as IFC: the DATA section of a STEP file holding the solid, its profiles and its colour (an
     /// <c>IfcStyledItem</c>), written by the entity builder in metres and radians and read back by <see cref="XbimGeometryReader.Solid"/>.
     /// </summary>
     /// <remarks>
@@ -28,9 +28,14 @@ namespace IfcHopper.Core.Backends.Xbim
         public XbimSolidText(ISchemaInfo schema) => _schema = schema ?? throw new ArgumentNullException(nameof(schema));
 
         /// <inheritdoc />
-        public string Write(SweptAreaSolid solid, out string[] changes)
+        public bool CanWrite(BodyItem solid) => solid is SweptAreaSolid || solid is SweptDiskSolid;
+
+        /// <inheritdoc />
+        public string Write(BodyItem item, out string[] changes)
         {
-            if (solid == null) throw new ArgumentNullException(nameof(solid));
+            if (item == null) throw new ArgumentNullException(nameof(item));
+            if (item is SweptDiskSolid disk) return XbimStepFragment.Write(Keyword, 1, IfcSchema.Ifc4x3, _schema, b => b.NewStyledSolid(disk), out changes);
+            if (!(item is SweptAreaSolid solid)) throw new ArgumentException("Only swept area solids and swept disks are saved as text.", nameof(item));
             var tapered = solid is ExtrudedAreaSolidTapered || solid is RevolvedAreaSolidTapered;
             if (!solid.Capped && XbimEntityBuilder.SurfaceWritable(solid))
                 return XbimStepFragment.Write(Keyword, Version, IfcSchema.Ifc4x3, _schema, b => b.NewStyledSurface(solid), out changes);
@@ -41,7 +46,8 @@ namespace IfcHopper.Core.Backends.Xbim
             }
             var keyword = solid.Capped ? Keyword : UncappedKeyword;
             var capped = solid.WithCapped(true);
-            var schema = !tapered && XbimProfileText.HasCraneRail(solid.SweptArea) ? IfcSchema.Ifc2x3 : IfcSchema.Ifc4x3;
+            // IFC2X3 keeps crane rail profiles, but has only extrusions and revolutions of the solids saved here.
+            var schema = !tapered && !(solid is DirectrixSweptAreaSolid) && XbimProfileText.HasCraneRail(solid.SweptArea) ? IfcSchema.Ifc2x3 : IfcSchema.Ifc4x3;
             // Capped solids stay in format 1, which earlier IfcHopper 1.2 builds read.
             var text = XbimStepFragment.Write(keyword, 1, schema, _schema, b => b.NewStyledSolid(capped), out changes);
             if (text == null) changes = new[] { "This tapered solid cannot be saved: only IFC2X3 has its crane rail profiles, and it has no tapered solids." };
@@ -49,15 +55,15 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <inheritdoc />
-        public SweptAreaSolid Read(string text)
+        public BodyItem Read(string text)
         {
             var uncapped = text != null && text.StartsWith(UncappedKeyword + " ", StringComparison.Ordinal);
             return XbimStepFragment.Read(text, uncapped ? UncappedKeyword : Keyword, uncapped ? 1 : Version, "solid", (reader, entity) =>
             {
                 var item = entity as IIfcRepresentationItem;
-                var solid = (item == null ? null : reader.Solid(item)) ?? throw new FormatException($"#{entity.EntityLabel} is not an extruded or revolved solid.");
-                if (uncapped) solid = solid.WithCapped(false);
-                return (SweptAreaSolid)solid.WithColour(reader.StyleColourOf(item));
+                var solid = (item == null ? null : (BodyItem)reader.Solid(item) ?? reader.Sweep(item)) ?? throw new FormatException($"#{entity.EntityLabel} is not a swept solid.");
+                if (uncapped) solid = ((SweptAreaSolid)solid).WithCapped(false);
+                return solid.WithColour(reader.StyleColourOf(item));
             });
         }
     }

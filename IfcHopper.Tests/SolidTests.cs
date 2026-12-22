@@ -343,7 +343,7 @@ namespace IfcHopper.Tests
             var text = IfcBackend.SolidText.Write(solid, out var changes);
             Assert.Empty(changes);
             Assert.StartsWith("IfcHopperSolid 1\nIFC4X3_ADD2 #", text, StringComparison.Ordinal);
-            var back = IfcBackend.SolidText.Read(text);
+            var back = (SweptAreaSolid)IfcBackend.SolidText.Read(text);
             Assert.Equal(solid.GetType(), back.GetType());
             AssertClose(solid.Position.Origin, back.Position.Origin);
             AssertClose(solid.Position.Z, back.Position.Z);
@@ -373,7 +373,7 @@ namespace IfcHopper.Tests
         [Theory]
         [InlineData("IfcHopperProfile 1\nIFC4X3_ADD2 #1\n#1=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,1.);", "not a saved IfcHopper solid")]
         [InlineData("IfcHopperSolid 9\nIFC4X3_ADD2 #1", "later IfcHopper")]
-        [InlineData("IfcHopperSolid 1\nIFC4X3_ADD2 #1\n#1=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,1.);", "not an extruded or revolved solid")]
+        [InlineData("IfcHopperSolid 1\nIFC4X3_ADD2 #1\n#1=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,1.);", "is not a swept solid")]
         public void SavedSolids_RefuseOtherText(string text, string message)
         {
             Assert.Contains(message, Assert.Throws<FormatException>(() => IfcBackend.SolidText.Read(text)).Message);

@@ -32,7 +32,7 @@ namespace IfcHopper.Types
 
         public override string TypeName => "IFC Solid";
 
-        public override string TypeDescription => "IfcHopper solid (e.g. IfcExtrudedAreaSolid, IfcRevolvedAreaSolid): a parametric solid body item.";
+        public override string TypeDescription => "IfcHopper solid (e.g. IfcExtrudedAreaSolid, IfcRevolvedAreaSolid, IfcFixedReferenceSweptAreaSolid, IfcSweptDiskSolid): a parametric solid body item.";
 
         protected override string Label
         {
@@ -41,10 +41,9 @@ namespace IfcHopper.Types
                 if (Value is SweptAreaSolid open && !open.Capped) return Kind(open) + " (uncapped)";
                 switch (Value)
                 {
-                    case ExtrudedAreaSolidTapered _: return "Tapered Extrusion";
-                    case ExtrudedAreaSolid _: return "Extrusion";
-                    case RevolvedAreaSolidTapered _: return "Tapered Revolution";
-                    case RevolvedAreaSolid _: return "Revolution";
+                    case SweptAreaSolid solid: return Kind(solid);
+                    case SweptDiskSolidPolygonal _: return "Polygonal Swept Disk";
+                    case SweptDiskSolid _: return "Swept Disk";
                     case CutBody _: return "Cut Body";
                     default: return Value.GetType().Name;
                 }
@@ -58,7 +57,10 @@ namespace IfcHopper.Types
                 case ExtrudedAreaSolidTapered _: return "Tapered Extrusion";
                 case ExtrudedAreaSolid _: return "Extrusion";
                 case RevolvedAreaSolidTapered _: return "Tapered Revolution";
-                default: return "Revolution";
+                case RevolvedAreaSolid _: return "Revolution";
+                case FixedReferenceSweptAreaSolid _: return "Sweep";
+                case SurfaceCurveSweptAreaSolid _: return "Sweep on Surface";
+                default: return solid.GetType().Name;
             }
         }
 
@@ -124,8 +126,8 @@ namespace IfcHopper.Types
         public override bool Write(GH_IWriter writer)
         {
             if (Value == null) return true;
-            if (!(Value is SweptAreaSolid solid)) return base.Write(writer);
-            var text = PluginBackend.SolidText.Write(solid, out var changes);
+            if (!PluginBackend.SolidText.CanWrite(Value)) return base.Write(writer);
+            var text = PluginBackend.SolidText.Write(Value, out var changes);
             foreach (var change in changes) writer.AddMessage($"Internalised solid: {change}", GH_Message_Type.warning);
             if (text == null) return false;
             writer.SetString(TextKey, text);

@@ -9,7 +9,8 @@ using Rhino.Geometry;
 namespace IfcHopper.Components
 {
     /// <summary>
-    /// Base of the extruded and revolved solid components: the Position plane, the Solid and Brep outputs, and the errors of invalid values.
+    /// Base of the swept solid components (extrusions, revolutions, sweeps along curves, swept disks): the Position plane, the Solid and
+    /// Brep outputs, and the errors of invalid values.
     /// The Brep is built only when something is connected to its output.
     /// </summary>
     public abstract class SweptSolidComponent : IfcComponent
@@ -102,9 +103,9 @@ namespace IfcHopper.Components
         }
 
         /// <summary>Makes the solid and sets the outputs; the solid's refusals (values IFC does not allow) become errors.</summary>
-        internal void SetSolidOutputs(IGH_DataAccess DA, Func<SweptAreaSolid> create)
+        internal void SetSolidOutputs(IGH_DataAccess DA, Func<BodyItem> create)
         {
-            SweptAreaSolid solid;
+            BodyItem solid;
             try
             {
                 solid = create();
@@ -117,7 +118,7 @@ namespace IfcHopper.Components
             DA.SetData(0, new SolidGoo(solid));
             if (Params.Output[1].Recipients.Count == 0) return;
             var brep = SolidBreps.Of(solid, DocumentUnits.For(this));
-            if (brep == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, solid.Capped
+            if (brep == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, (solid as SweptAreaSolid)?.Capped != false
                 ? "Rhino could not build a closed Brep of this solid; the Solid output is unaffected."
                 : "Rhino could not build a Brep of this sweep; the Solid output is unaffected.");
             else DA.SetData(1, brep);

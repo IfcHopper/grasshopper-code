@@ -23,21 +23,27 @@ namespace IfcHopper
             if (!local.IsInPlane(Plane.WorldXY, tolerance)) throw new ArgumentException("The curve does not lie in the profile plane.");
 
             var segments = new List<CurveSegment>();
-            foreach (var part in Parts(local)) segments.Add(Segment(part, units.MetresPerUnit, tolerance));
+            foreach (var part in Parts(local)) segments.Add(Segment(part, units.MetresPerUnit, tolerance, flat: true));
             return new CompositeCurve(segments);
         }
+
+        /// <summary>A Core curve of a curve in 3D (a directrix), in world coordinates and metres; exact as for profile curves.</summary>
+        /// <param name="tolerance">Document tolerance in document units, for telling whether a curve is a line, arc or ellipse.</param>
+        public static CompositeCurve ToCore3D(Curve curve, DocumentUnits units, double tolerance) =>
+            new CompositeCurve(Parts(curve).Select(part => Segment(part, units.MetresPerUnit, tolerance, flat: false)).ToList());
 
         /// <summary>The segments of a polycurve, nested ones included; other curves are one segment.</summary>
         private static IEnumerable<Curve> Parts(Curve curve) =>
             curve is PolyCurve poly ? poly.Explode().SelectMany(Parts) : new[] { curve };
 
-        private static CurveSegment Segment(Curve curve, double scale, double tolerance)
+        /// <param name="flat">True for a curve in the XY plane (a profile curve): Z is dropped.</param>
+        private static CurveSegment Segment(Curve curve, double scale, double tolerance, bool flat)
         {
-            double[] P(Point3d p) => new[] { p.X * scale, p.Y * scale, 0.0 };
+            double[] P(Point3d p) => new[] { p.X * scale, p.Y * scale, flat ? 0.0 : p.Z * scale };
             if (curve.TryGetPolyline(out var polyline)) return new PolylineSegment(polyline.Select(P));
-            if (curve.TryGetArc(Plane.WorldXY, out var arc, tolerance) || curve.TryGetArc(out arc, tolerance))
+            if (flat && curve.TryGetArc(Plane.WorldXY, out var arc, tolerance) || curve.TryGetArc(out arc, tolerance))
             {
-                var segment = ToSegment(arc, scale);
+                var segment = ToSegment(arc, scale, flat);
                 // The arc's own direction may run against the curve's.
                 return Distance(segment.StartPoint, P(curve.PointAtStart)) <= tolerance * scale ? segment : segment.Reversed();
             }
@@ -68,10 +74,10 @@ namespace IfcHopper
             return plane;
         }
 
-        private static ArcSegment ToSegment(Arc arc, double scale)
+        private static ArcSegment ToSegment(Arc arc, double scale, bool flat)
         {
             var p = arc.Plane;
-            return new ArcSegment(new Affine(new[] { p.OriginX * scale, p.OriginY * scale, 0.0 }, V(p.XAxis), V(p.YAxis), V(p.ZAxis)),
+            return new ArcSegment(new Affine(new[] { p.OriginX * scale, p.OriginY * scale, flat ? 0.0 : p.OriginZ * scale }, V(p.XAxis), V(p.YAxis), V(p.ZAxis)),
                 arc.Radius * scale, arc.Radius * scale, arc.AngleDomain.T0, arc.AngleDomain.Length);
         }
 

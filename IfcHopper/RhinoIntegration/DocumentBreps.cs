@@ -530,12 +530,20 @@ namespace IfcHopper
                 return surface.IsValid ? surface : null;
             }
 
-            var e = (ElementarySurface)face.Surface;
-            var position = e.Position;
-            var plane = new Plane(ToPoint(position.Origin), ToVector(position.X), ToVector(position.Y));
-            // The face's extent in the position's coordinates, from points along its edges.
+            // The face's extent, from points along its edges.
             var points = face.Loops.SelectMany(l => l).Select(o => edgeCurves[o.Edge]).Distinct()
                 .SelectMany(c => Enumerable.Range(0, 17).Select(i => c.PointAt(c.Domain.ParameterAt(i / 16.0)))).ToList();
+            return ToRhino((ElementarySurface)face.Surface, points, tolerance);
+        }
+
+        /// <summary>
+        /// The Rhino surface of an elementary surface (in the units of <paramref name="points"/>): a plane or cylinder just large enough for
+        /// the points, padded by 5 %; a whole sphere or torus.
+        /// </summary>
+        internal static Surface ToRhino(ElementarySurface e, IReadOnlyList<Point3d> points, double tolerance)
+        {
+            var position = e.Position;
+            var plane = new Plane(ToPoint(position.Origin), ToVector(position.X), ToVector(position.Y));
             var local = points.Select(p => { plane.RemapToPlaneSpace(p, out var q); return q; }).ToList();
             double minX = local.Min(p => p.X), maxX = local.Max(p => p.X), minY = local.Min(p => p.Y), maxY = local.Max(p => p.Y);
             double minZ = local.Min(p => p.Z), maxZ = local.Max(p => p.Z);

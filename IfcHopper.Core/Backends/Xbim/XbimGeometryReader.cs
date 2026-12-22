@@ -309,6 +309,15 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcSurfaceOfLinearExtrusion _:
                 case IIfcSurfaceOfRevolution _:
                     return Solid(item).FacetLocal();
+                case IIfcFixedReferenceSweptAreaSolid _:
+                case IIfcSurfaceCurveSweptAreaSolid _:
+                case IIfcSweptDiskSolid _:
+                    switch (Sweep(item))
+                    {
+                        case SweptAreaSolid sweep: return sweep.FacetLocal();
+                        case SweptDiskSolid disk: return disk.FacetLocal();
+                        default: throw Unsupported(item);
+                    }
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid: return SectionedSolid(solid);
                 case IIfcBooleanResult boolean: return Clipping(boolean);
                 case IIfcCsgSolid csg when csg.TreeRootExpression is IIfcBooleanResult boolean: return Clipping(boolean);

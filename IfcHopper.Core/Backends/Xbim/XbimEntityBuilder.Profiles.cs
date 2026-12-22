@@ -688,11 +688,11 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// An IfcIndexedPolyCurve of IfcLineIndex and IfcArcIndex segments over one 2D point list (IFC4 and later). Each segment starts at
+        /// An IfcIndexedPolyCurve of IfcLineIndex and IfcArcIndex segments over one point list, 2D or with <paramref name="threeD"/> 3D (IFC4 and later). Each segment starts at
         /// the index the previous one ended on (IfcConsecutiveSegments), and a closed curve ends on index 1. Each arc gives its start, its
         /// middle and its end.
         /// </summary>
-        private IIfcIndexedPolyCurve NewIndexedPolyCurve(List<CurveSegment> pieces)
+        private IIfcIndexedPolyCurve NewIndexedPolyCurve(List<CurveSegment> pieces, bool threeD = false)
         {
             var points = new List<double[]>();
             var segments = new List<(bool Arc, List<int> Indices)>();
@@ -726,9 +726,20 @@ namespace IfcHopper.Core.Backends.Xbim
             }
             segments.RemoveAll(s => !s.Arc && s.Indices.Count < 2);
 
-            var list = New<IIfcCartesianPointList2D>();
-            for (int i = 0; i < points.Count; i++)
-                list.CoordList.GetAt(i).AddRange(new[] { points[i][0], points[i][1] }.Select(v => new IfcLengthMeasure(v * _fromMetres)));
+            IIfcCartesianPointList list;
+            if (threeD)
+            {
+                var list3D = New<IIfcCartesianPointList3D>();
+                for (int i = 0; i < points.Count; i++) list3D.CoordList.GetAt(i).AddRange(points[i].Select(v => new IfcLengthMeasure(v * _fromMetres)));
+                list = list3D;
+            }
+            else
+            {
+                var list2D = New<IIfcCartesianPointList2D>();
+                for (int i = 0; i < points.Count; i++)
+                    list2D.CoordList.GetAt(i).AddRange(new[] { points[i][0], points[i][1] }.Select(v => new IfcLengthMeasure(v * _fromMetres)));
+                list = list2D;
+            }
 
             var curve = New<IIfcIndexedPolyCurve>(c => c.Points = list);
             // The segment index types differ between the IFC4 and IFC4X3 classes, so each schema's own are added.

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Swept Disk: a red pipe following a curved directrix, its near end a ring. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M5,18 C5,10 19,14 19,4" fill="none" stroke="#6E0A12" stroke-width="8" stroke-linecap="round"/>
+  <path d="M5,18 C5,10 19,14 19,4" fill="none" stroke="#DE2633" stroke-width="6" stroke-linecap="round"/>
+  <path d="M7,17 C7,11 17,13 17.5,6" fill="none" stroke="#F7A3A8"/>
+  <circle cx="5" cy="18" r="4.5" fill="url(#red)" stroke="#6E0A12"/>
+  <circle cx="5" cy="18" r="2" fill="#FFFFFF" stroke="#6E0A12"/>
+</svg>

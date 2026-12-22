@@ -25,6 +25,7 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         private IIfcRepresentationItem NewSolid(SweptAreaSolid solid)
         {
+            if (solid is DirectrixSweptAreaSolid sweep) return NewDirectrixSweep(sweep);
             if (!solid.Capped)
             {
                 Warn(SurfaceWritable(solid)
@@ -104,10 +105,10 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>An uncapped sweep as its IFC surface with its colour (check <see cref="SurfaceWritable"/>); for saved solids.</summary>
         internal IIfcRepresentationItem NewStyledSurface(SweptAreaSolid solid) => Styled(NewSurface(solid), solid.Colour);
 
-        /// <summary>The solid with its colour as an IfcStyledItem, or null when it would be faceted (with a warning); for saved solids.</summary>
-        internal IIfcRepresentationItem NewStyledSolid(SweptAreaSolid solid)
+        /// <summary>The solid (a swept area solid or a swept disk) with its colour as an IfcStyledItem, or null when it would be faceted (with a warning); for saved solids.</summary>
+        internal IIfcRepresentationItem NewStyledSolid(BodyItem solid)
         {
-            var item = NewSolid(solid);
+            var item = solid is SweptAreaSolid swept ? NewSolid(swept) : solid is SweptDiskSolid disk ? NewSweptDisk(disk) : null;
             return item == null ? null : Styled(item, solid.Colour);
         }
 
@@ -155,8 +156,22 @@ namespace IfcHopper.Core.Backends.Xbim
             var surfaces = solids.Count(s => s is IIfcShellBasedSurfaceModel);
             if (surfaces > 0) return surfaces == solids.Count ? "SurfaceModel" : "SurfaceOrSolidModel";
             if (solids.All(s => s is IIfcAdvancedBrep)) return "AdvancedBrep";
-            if (solids.Any(s => !(s is IIfcSweptAreaSolid))) return "SolidModel";
-            return solids.Any(s => s is IIfcExtrudedAreaSolidTapered || s is IIfcRevolvedAreaSolidTapered) ? "AdvancedSweptSolid" : "SweptSolid";
+            if (solids.Any(s => !(s is IIfcSweptAreaSolid || s is IIfcSweptDiskSolid))) return "SolidModel";
+            return solids.All(IsPlainSweep) ? "SweptSolid" : "AdvancedSweptSolid";
+        }
+
+        /// <summary>An item of the SweptSolid representation type: an extruded or revolved solid, not tapered.</summary>
+        private static bool IsPlainSweep(IIfcRepresentationItem item) =>
+            (item is IIfcExtrudedAreaSolid || item is IIfcRevolvedAreaSolid) && !(item is IIfcExtrudedAreaSolidTapered || item is IIfcRevolvedAreaSolidTapered);
+
+        /// <summary>
+        /// Representation type for solids in IFC2X3, by its IfcShapeRepresentation rules: SweptSolid (extruded and revolved solids),
+        /// AdvancedSweptSolid (surface curve sweeps and swept disks), else SolidModel.
+        /// </summary>
+        private static string SolidRepresentationType2x3(IReadOnlyCollection<IIfcRepresentationItem> solids)
+        {
+            if (solids.All(IsPlainSweep)) return "SweptSolid";
+            return solids.All(s => s is IIfcSurfaceCurveSweptAreaSolid || s is IIfcSweptDiskSolid) ? "AdvancedSweptSolid" : "SolidModel";
         }
     }
 }
