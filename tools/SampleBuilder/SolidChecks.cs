@@ -165,9 +165,58 @@ namespace SampleBuilder
                 Expect(negative, "positive");
                 Expect(otherType, "");
 
+                // Previews draw the Brep, not the IFC faceting: the preview bounds are the Brep's, and a transform that does not keep a solid
+                // (a non-uniform scale) gives a Brep, not a mesh.
+                var solidGoo = plugin.GetType("IfcHopper.Types.SolidGoo", throwOnError: true);
+                foreach (var c in new[] { revolution, taperedTurn })
+                {
+                    var goo = (IGH_PreviewData)Activator.CreateInstance(solidGoo, Single(c));
+                    var brepBox = Canvas.Output(c, "Brep").VolatileData.AllData(true).OfType<GH_Brep>().Single().Value.GetBoundingBox(false);
+                    var previewBox = goo.ClippingBox;
+                    if (previewBox.Min.DistanceTo(brepBox.Min) > 1e-3 || previewBox.Max.DistanceTo(brepBox.Max) > 1e-3)
+                        throw new InvalidOperationException($"Solids: the {c.Name} preview spans {previewBox.Min}–{previewBox.Max}, its Brep {brepBox.Min}–{brepBox.Max}.");
+                    var stretched = ((IGH_GeometricGoo)goo).Transform(Transform.Scale(Plane.WorldXY, 1, 2, 1));
+                    if (!(stretched is GH_Brep stretchedBrep) || !stretchedBrep.Value.IsSolid)
+                        throw new InvalidOperationException($"Solids: a stretched {c.Name} gave {stretched?.TypeName ?? "nothing"}, not a solid Brep.");
+                }
+
+                // Cap off: an open Brep of the sides only, and an uncapped solid; an open curve profile is accepted then.
+                var open = (IGH_Component)canvas.Ifc("Extrusion", 1800, 400);
+                Canvas.Set(open, "Profile", Goo(rectangle));
+                Canvas.Set(open, "Depth", 1000.0);
+                Canvas.Set(open, "Cap", false);
+                var openBrep = canvas.Add(new Param_Brep(), 2000, 400);
+                canvas.Wire(open, openBrep, "Brep", "Brep");
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                var sides = openBrep.VolatileData.AllData(true).Select(g => ((GH_Brep)g).Value).SingleOrDefault();
+                if (Single(open).Capped || sides == null || sides.IsSolid || sides.Faces.Count != 4 || Math.Abs(sides.GetArea() * 1e-6 - 2 * (0.3 + 0.2) * 1) > 1e-6)
+                    throw new InvalidOperationException($"Solids: an uncapped Extrusion gave {(sides == null ? "no Brep" : $"a Brep of {sides.Faces.Count} faces, solid {sides.IsSolid}")}.");
+
+                // Elements preview solid bodies as Breps too, cut by solid openings: a 4 × 0.2 × 3 m wall with a round hole of 0.5 m radius.
+                var wallSolid = (IGH_Component)canvas.Ifc("Extrusion", 1800, 0);
+                Canvas.Set(wallSolid, "Profile", Goo(new RectangleProfile(4, 0.2)));
+                Canvas.Set(wallSolid, "Depth", 3000.0);
+                var holeSolid = (IGH_Component)canvas.Ifc("Extrusion", 1800, 200);
+                Canvas.Set(holeSolid, "Profile", Goo(new CircleProfile(0.5)));
+                Canvas.Set(holeSolid, "Position", new Plane(new Point3d(0, 1000, 1500), Vector3d.XAxis, Vector3d.ZAxis));
+                Canvas.Set(holeSolid, "Depth", 2000.0);
+                var hole = canvas.Ifc("Opening", 2000, 200);
+                canvas.Wire(holeSolid, hole, "Geometry", "Solid");
+                var wall = canvas.Ifc("Object", 2200, 0);
+                canvas.Wire(wallSolid, wall, "Geometry", "Solid");
+                canvas.Wire(hole, wall, "Openings");
+                var wallParam = (IGH_Param)canvas.Ifc("Element", 2400, 0, parameter: true);
+                canvas.Wire(wall, wallParam, null);
+                canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
+                var wallGoo = wallParam.VolatileData.AllData(true).Single();
+                var previewBreps = (IReadOnlyList<Brep>)wallGoo.GetType().GetMethod("PreviewBreps", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(wallGoo, null);
+                const double wallVolume = 4 * 0.2 * 3 - Math.PI * 0.5 * 0.5 * 0.2;
+                if (previewBreps.Count != 1 || !previewBreps[0].IsSolid || Math.Abs(previewBreps[0].GetVolume() * 1e-9 / wallVolume - 1) > 1e-6)
+                    throw new InvalidOperationException($"Solids: the wall previews {previewBreps.Count} Breps" +
+                        (previewBreps.Count == 1 ? $" of {previewBreps[0].GetVolume() * 1e-9} m³, expected {wallVolume} m³." : ", expected one cut Brep."));
+
                 // Internalised solids: all four kinds and a colour.
                 var holder2 = (IGH_Param)canvas.Ifc("Solid", 1500, 0, parameter: true);
-                var solidGoo = plugin.GetType("IfcHopper.Types.SolidGoo", throwOnError: true);
                 var internalised = new BodyItem[] { Single(extrusion).WithColour(new Colour(1, 0, 0)), Single(tapered), Single(revolution), Single(taperedTurn) };
                 holder2.GetType().GetMethod("SetPersistentData", new[] { typeof(object[]) })
                     .Invoke(holder2, new object[] { internalised.Select(i => Activator.CreateInstance(solidGoo, i)).ToArray() });
@@ -189,7 +238,7 @@ namespace SampleBuilder
                 }
             }
             Console.WriteLine("Solid checks passed: Extrusion (turned position, slanted direction), Tapered Extrusion, Revolution (quarter and whole turn), " +
-                "Tapered Revolution solved in mm with closed Breps of the expected volumes (also tapering between rounded rectangles), Brep only when connected, refused values, internalised solids reopened.");
+                "Tapered Revolution solved in mm with closed Breps of the expected volumes (also tapering between rounded rectangles), Brep only when connected, refused values, previews of the Brep (also stretched, and of a wall with a round opening), an uncapped Extrusion, internalised solids reopened.");
         }
 
         private static void Expect(IGH_Component component, string text)

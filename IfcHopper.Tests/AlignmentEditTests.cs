@@ -17,6 +17,8 @@ using Xbim.IO.Memory;
 using Xunit;
 using static IfcHopper.Tests.AlignmentWriteTests;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     /// <summary>Alignments of a file that are edited, replaced and deleted in place, and what happens to the objects along them.</summary>

@@ -150,7 +150,8 @@ namespace IfcHopper.Components
         }
 
         /// <summary>
-        /// Computes or reuses the cut bodies of the elements in <paramref name="units"/> and sorts their meshes by colour. Reports
+        /// Computes or reuses the cut bodies of the elements in <paramref name="units"/> and sorts their previews (Breps of solids, else
+        /// meshes) by colour. Reports
         /// elements whose geometry cannot be read, or whose openings could not be subtracted, as one warning each.
         /// </summary>
         private Prepared Prepare(DocumentUnits units)
@@ -170,8 +171,8 @@ namespace IfcHopper.Components
                     continue;
                 }
                 if (cut.Failed && uncut++ == 0) firstUncut = $"{element.IfcClass} '{element.Name}'";
-                prepared.Bounds.Union(cut.Bounds);
-                foreach (var (mesh, colour) in cut.Body) prepared.Add(mesh, colour ?? _fallback);
+                prepared.Bounds.Union(cut.PreviewBounds);
+                foreach (var part in cut.Preview) prepared.Add(part, part.Colour ?? _fallback);
             }
             _prepared = prepared;
 
@@ -205,18 +206,17 @@ namespace IfcHopper.Components
             foreach (var batch in prepared.Batches.Where(b => !b.Transparent).Concat(prepared.Batches.Where(b => b.Transparent)))
             {
                 var material = selected ? args.ShadeMaterial_Selected : batch.Material ?? args.ShadeMaterial;
-                foreach (var mesh in batch.Meshes) args.Display.DrawMeshShaded(mesh, material);
+                foreach (var part in batch.Parts) part.DrawShaded(args.Display, material);
             }
         }
 
         public override void DrawViewportWires(IGH_PreviewArgs args)
         {
-            if (!Grasshopper.CentralSettings.PreviewMeshEdges) return;
             var prepared = PreparedFor(args.Viewport);
             if (prepared == null) return;
             var colour = Attributes.Selected ? args.WireColour_Selected : args.WireColour;
             foreach (var batch in prepared.Batches)
-                foreach (var mesh in batch.Meshes) args.Display.DrawMeshWires(mesh, colour);
+                foreach (var part in batch.Parts) part.DrawWires(args.Display, colour, 1);
         }
 
         public override bool IsBakeCapable => _roots.Count > 0;
@@ -244,14 +244,14 @@ namespace IfcHopper.Components
 
         /// <summary>Number of elements drawn and the colours of their meshes, for host checks (read through reflection).</summary>
         internal IReadOnlyList<(Color Colour, int Meshes)> PreviewColours() =>
-            (_elements.Count == 0 ? new List<Batch>() : Prepare(DocumentUnits.For(this)).Batches).Select(b => (b.Material == null ? Color.Empty : Color.FromArgb((int)Math.Round((1 - b.Material.Transparency) * 255), b.Material.Diffuse), b.Meshes.Count)).ToList();
+            (_elements.Count == 0 ? new List<Batch>() : Prepare(DocumentUnits.For(this)).Batches).Select(b => (b.Material == null ? Color.Empty : Color.FromArgb((int)Math.Round((1 - b.Material.Transparency) * 255), b.Material.Diffuse), b.Parts.Count)).ToList();
 
         internal int PreviewElementCount => _elements.Count;
 
         protected override Bitmap Icon => Properties.Resources.ColourPreview;
         public override Guid ComponentGuid => new Guid("54c4e334-bacb-47fe-ad62-6d89ebba3795");
 
-        /// <summary>Shared cut meshes grouped by display material, for one document unit scale. Owns its materials.</summary>
+        /// <summary>Shared previews (Breps of solids, else cut meshes) grouped by display material, for one document unit scale. Owns its materials.</summary>
         private sealed class Prepared : IDisposable
         {
             private readonly Dictionary<int, Batch> _byColour = new Dictionary<int, Batch>();
@@ -268,8 +268,8 @@ namespace IfcHopper.Components
             public BoundingBox Bounds = BoundingBox.Empty;
             public List<Batch> Batches { get; } = new List<Batch>();
 
-            /// <summary>Adds a shared mesh (never changed) with its display colour; null draws in Grasshopper's preview material.</summary>
-            public void Add(Mesh mesh, Colour colour)
+            /// <summary>Adds a shared preview part (never changed) with its display colour; null draws in Grasshopper's preview material.</summary>
+            public void Add(PreviewPart part, Colour colour)
             {
                 Batch batch;
                 if (colour == null)
@@ -287,7 +287,7 @@ namespace IfcHopper.Components
                         Batches.Add(batch);
                     }
                 }
-                batch.Meshes.Add(mesh);
+                batch.Parts.Add(part);
             }
 
             public void Dispose()
@@ -301,7 +301,7 @@ namespace IfcHopper.Components
             public Batch(DisplayMaterial material) => Material = material;
             public DisplayMaterial Material { get; }
             public bool Transparent => Material != null && Material.Transparency > 0;
-            public List<Mesh> Meshes { get; } = new List<Mesh>();
+            public List<PreviewPart> Parts { get; } = new List<PreviewPart>();
         }
 
         private sealed class ReferenceComparer : IEqualityComparer<Element>

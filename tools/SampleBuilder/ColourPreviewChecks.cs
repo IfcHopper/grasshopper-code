@@ -35,12 +35,12 @@ namespace SampleBuilder
                 // without geometry whose part is styled. The slab and the assembly are reached through their storey.
                 var wall = new Element("Wall", "IfcWall");
                 wall.SetMaterial(new IfcHopper.Core.Model.Material("Concrete") { Colour = MaterialColour });
-                wall.Geometry.Add(Triangle(0, Styled));
-                wall.Geometry.Add(Triangle(2, null));
+                wall.Body.Add(Triangle(0, Styled));
+                wall.Body.Add(Triangle(2, null));
                 var slab = new Element("Slab", "IfcSlab");
-                slab.Geometry.Add(Triangle(4, null));
+                slab.Body.Add(Triangle(4, null));
                 var plate = new Element("Plate", "IfcPlate");
-                plate.Geometry.Add(Triangle(6, PartColour));
+                plate.Body.Add(Triangle(6, PartColour));
                 var assembly = new Element("Stand", "IfcElementAssembly");
                 assembly.Parts.Add(plate);
                 var storey = new Storey("Level 0");
@@ -92,7 +92,7 @@ namespace SampleBuilder
 
                 // A hidden preview prepares nothing; turning it on prepares the new elements before the next redraw.
                 var hiddenWall = new Element("Hidden wall", "IfcWall");
-                hiddenWall.Geometry.Add(Triangle(8, Styled));
+                hiddenWall.Body.Add(Triangle(8, Styled));
                 source.PersistentData.Clear();
                 source.PersistentData.Append(new GH_ObjectWrapper(hiddenWall));
                 preview.Hidden = true;

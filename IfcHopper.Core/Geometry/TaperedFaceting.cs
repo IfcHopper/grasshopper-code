@@ -17,16 +17,22 @@ namespace IfcHopper.Core.Geometry
             a.Count == b.Count && a.Zip(b, (x, y) => x.Outer.Count == y.Outer.Count && x.Holes.Count == y.Holes.Count &&
                 x.Holes.Zip(y.Holes, (h, k) => h.Count == k.Count).All(same => same)).All(same => same);
 
-        /// <summary>Start regions at the profile plane joined to end regions moved by <paramref name="offset"/>, placed by <paramref name="position"/>.</summary>
-        internal static LocalMesh Extrusion(List<Region> start, List<Region> end, double[] offset, Affine position)
+        /// <summary>
+        /// Start regions at the profile plane joined to end regions moved by <paramref name="offset"/>, placed by <paramref name="position"/>;
+        /// without caps (an open mesh) when not <paramref name="capped"/>.
+        /// </summary>
+        internal static LocalMesh Extrusion(List<Region> start, List<Region> end, double[] offset, Affine position, bool capped = true)
         {
-            var mesh = new LocalMesh { Closed = true };
+            var mesh = new LocalMesh { Closed = capped };
             foreach (var (from, to) in Matched(start, end))
             {
                 var bottom = from.Select(l => mesh.AddLoop(l)).ToList();
                 var top = to.Select(l => mesh.AddLoop(l.Select(p => Add(p, offset)))).ToList();
-                mesh.AddFace(top[0], top.Skip(1).ToList());
-                mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
+                if (capped)
+                {
+                    mesh.AddFace(top[0], top.Skip(1).ToList());
+                    mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
+                }
                 for (int k = 0; k < bottom.Count; k++) Band(mesh, bottom[k], top[k]);
             }
             if (offset[2] < 0) mesh.Faces.ForEach(Array.Reverse);
@@ -37,15 +43,20 @@ namespace IfcHopper.Core.Geometry
         /// <summary>
         /// Regions revolved by <paramref name="angle"/> about the axis through <paramref name="origin"/> along <paramref name="direction"/> (in the
         /// profile plane), changing into <paramref name="end"/> (null: the same regions) linearly with the angle; placed by <paramref name="position"/>.
-        /// A full turn of the same regions has no caps. Points on the axis are shared by all steps.
+        /// A full turn of the same regions has no caps; without <paramref name="capped"/> no revolution has, and the mesh is open. Open
+        /// <paramref name="lines"/> (of a plain revolution) give open bands. Points on the axis are shared by all steps.
         /// </summary>
-        internal static LocalMesh Revolution(List<Region> start, List<Region> end, double[] origin, double[] direction, double angle, Affine position)
+        internal static LocalMesh Revolution(List<Region> start, List<Region> end, double[] origin, double[] direction, double angle, Affine position,
+            bool capped = true, List<List<double[]>> lines = null)
         {
+            lines = lines ?? new List<List<double[]>>();
             var steps = Math.Max(1, (int)Math.Ceiling(angle / (2 * Math.PI / CircleSegments) - 1e-9));
             var closed = end == null && angle >= 2 * Math.PI - 1e-12;
-            var mesh = new LocalMesh { Closed = true };
-            var size = start.SelectMany(r => r.Outer).Max(p => Math.Abs(p[0] - origin[0]) + Math.Abs(p[1] - origin[1])) + 1e-300;
-            foreach (var (from, to) in Matched(start, end ?? start))
+            var mesh = new LocalMesh { Closed = lines.Count == 0 && (closed || capped) };
+            var size = start.SelectMany(r => r.Outer).Concat(lines.SelectMany(l => l)).Max(p => Math.Abs(p[0] - origin[0]) + Math.Abs(p[1] - origin[1])) + 1e-300;
+            var regions = Matched(start, end ?? start).Select(m => (m.From, m.To, Open: false))
+                .Concat(lines.Select(l => (From: new List<List<double[]>> { l }, To: new List<List<double[]>> { l }, Open: true)));
+            foreach (var (from, to, open) in regions)
             {
                 var onAxis = new Dictionary<(int Loop, int Point), int>();
                 var rings = new List<List<List<int>>>();
@@ -61,7 +72,7 @@ namespace IfcHopper.Core.Geometry
                         return shared;
                     }).ToList()).ToList());
                 }
-                if (!closed)
+                if (!closed && capped && !open)
                 {
                     mesh.AddFace(Enumerable.Reverse(rings[0][0]).ToList(), rings[0].Skip(1).ToList());
                     mesh.AddFace(rings[rings.Count - 1][0], rings[rings.Count - 1].Skip(1).ToList());
@@ -69,7 +80,7 @@ namespace IfcHopper.Core.Geometry
                 for (int s = 0; s + 1 < rings.Count || closed && s < rings.Count; s++)
                 {
                     var next = rings[(s + 1) % rings.Count];
-                    for (int k = 0; k < from.Count; k++) Band(mesh, rings[s][k], next[k]);
+                    for (int k = 0; k < from.Count; k++) Band(mesh, rings[s][k], next[k], !open);
                 }
             }
             for (int i = 0; i < mesh.Vertices.Count; i++) mesh.Vertices[i] = position.Apply(mesh.Vertices[i]);
@@ -94,10 +105,10 @@ namespace IfcHopper.Core.Geometry
             }
         }
 
-        /// <summary>Side faces between two loops of the same length: quads, or triangles where two corners coincide (on the axis).</summary>
-        private static void Band(LocalMesh mesh, List<int> a, List<int> b)
+        /// <summary>Side faces between two loops (or, not wrapping, two open lines) of the same length: quads, or triangles where two corners coincide (on the axis).</summary>
+        private static void Band(LocalMesh mesh, List<int> a, List<int> b, bool wrap = true)
         {
-            for (int i = 0, n = a.Count; i < n; i++)
+            for (int i = 0, n = a.Count; i < (wrap ? n : n - 1); i++)
             {
                 var j = (i + 1) % n;
                 // Two triangles: a tapered side need not be planar.

@@ -193,6 +193,15 @@ namespace IfcHopper.Core.Backends.Xbim
                     return;
                 }
 
+                // Differences of solids (what IfcHopper writes for cut bodies) are cut bodies; differences with half spaces stay clipped meshes.
+                if (CutRoot(item) is IIfcBooleanResult difference)
+                {
+                    var cut = Cut(difference, transform).WithColour(colour);
+                    if (!isMappedSource) cut.Source = item;
+                    meshes.Add(cut);
+                    return;
+                }
+
                 // Solids stay solids: built in file units, moved, then scaled to metres. A solid of a type's map is built once and shared.
                 var solid = isMappedSource ? _mappedFacets.GetSolid(item, Solid) : Solid(item);
                 if (solid != null)
@@ -297,11 +306,45 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcFaceBasedSurfaceModel model: return Faces(model.FbsmFaces.SelectMany(s => s.CfsFaces), false);
                 case IIfcExtrudedAreaSolid _:
                 case IIfcRevolvedAreaSolid _:
+                case IIfcSurfaceOfLinearExtrusion _:
+                case IIfcSurfaceOfRevolution _:
                     return Solid(item).FacetLocal();
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid: return SectionedSolid(solid);
                 case IIfcBooleanResult boolean: return Clipping(boolean);
+                case IIfcCsgSolid csg when csg.TreeRootExpression is IIfcBooleanResult boolean: return Clipping(boolean);
                 default: throw Unsupported(item);
             }
+        }
+
+        /// <summary>The boolean of an item when it is a difference of solids (not a half space clipping), also inside an IfcCsgSolid; else null.</summary>
+        private static IIfcBooleanResult CutRoot(IIfcRepresentationItem item)
+        {
+            var boolean = item is IIfcCsgSolid csg ? csg.TreeRootExpression as IIfcBooleanResult : item as IIfcBooleanResult;
+            return boolean != null && boolean.Operator == IfcBooleanOperator.DIFFERENCE && !(boolean.SecondOperand is IIfcHalfSpaceSolid) ? boolean : null;
+        }
+
+        /// <summary>A difference as a cut body in metres; nested differences of its first operand become cuts of one body.</summary>
+        private CutBody Cut(IIfcBooleanResult difference, Affine transform)
+        {
+            var cuts = new List<BodyItem>();
+            var first = difference.FirstOperand;
+            cuts.Add(Operand(difference.SecondOperand, transform));
+            while (first is IIfcBooleanResult nested && CutRoot(nested) != null)
+            {
+                cuts.Insert(0, Operand(nested.SecondOperand, transform));
+                first = nested.FirstOperand;
+            }
+            return new CutBody(Operand(first, transform), cuts);
+        }
+
+        /// <summary>An operand of a boolean as a body item in metres: a solid, a cut body, or a mesh (clippings by half spaces included).</summary>
+        private BodyItem Operand(IIfcBooleanOperand operand, Affine transform)
+        {
+            if (!(operand is IIfcRepresentationItem item)) throw Unsupported(operand as IPersistEntity);
+            if (CutRoot(item) is IIfcBooleanResult difference) return Cut(difference, transform).WithColour(StyleColour(item));
+            var solid = Solid(item);
+            if (solid != null) return solid.Transform(transform).Scaled(_toMetres).WithColour(StyleColour(item));
+            return ToWorld(Facet(item), transform).WithColour(StyleColour(item));
         }
 
         /// <summary>A solid minus a plain half space (IfcBooleanClippingResult, or an IfcBooleanResult of that form).</summary>
@@ -405,12 +448,24 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// The Core solid of an extruded or revolved area solid, plain or tapered, in file units and the coordinates of its representation;
-        /// null for other items. Angles are converted to radians with the file's angle unit.
+        /// null for other items. Angles are converted to radians with the file's angle unit. Surfaces of linear extrusion and of revolution
+        /// are read as uncapped sweeps (a surface of revolution turns all the way round), their axis in the coordinates of Position as
+        /// IfcHopper writes them.
         /// </summary>
         /// <exception cref="NotSupportedException">A profile is not supported.</exception>
         /// <exception cref="ArgumentException">The solid is invalid, e.g. a direction in the profile plane or an axis across the profile.</exception>
         internal SweptAreaSolid Solid(IIfcRepresentationItem item)
         {
+            if (item is IIfcSweptSurface sweptSurface && (item is IIfcSurfaceOfLinearExtrusion || item is IIfcSurfaceOfRevolution))
+            {
+                var at = sweptSurface.Position != null ? Axis(sweptSurface.Position) : Affine.Identity;
+                var curve = ProfileOf(sweptSurface.SweptCurve);
+                if (item is IIfcSurfaceOfLinearExtrusion linear)
+                    return new ExtrudedAreaSolid(curve, at, Direction(linear.ExtrudedDirection), Double(linear.Depth), capped: false);
+                var revolution = (IIfcSurfaceOfRevolution)item;
+                var axis = revolution.AxisPosition ?? throw new InvalidDataException("A surface of revolution has no axis.");
+                return new RevolvedAreaSolid(curve, at, Point(axis.Location), axis.Axis != null ? Direction(axis.Axis) : new[] { 0.0, 0, 1 }, 2 * Math.PI, capped: false);
+            }
             if (!(item is IIfcSweptAreaSolid swept) || !(item is IIfcExtrudedAreaSolid || item is IIfcRevolvedAreaSolid)) return null;
             var position = swept.Position != null ? Axis(swept.Position) : Affine.Identity;
             var area = ProfileOf(swept.SweptArea);

@@ -154,7 +154,7 @@ namespace SampleBuilder
             using var doc = RhinoDoc.CreateHeadless(null);
             doc.ModelUnitSystem = UnitSystem.Millimeters;
             var type = new ElementType("Wall type", "IfcWallType");
-            type.Geometry.Add(new MeshGeometry(new[] { new[] { 0.0, 0.0, 0.0 }, new[] { 1.0, 0.0, 0.0 }, new[] { 0.0, 1.0, 0.0 } },
+            type.Body.Add(new MeshGeometry(new[] { new[] { 0.0, 0.0, 0.0 }, new[] { 1.0, 0.0, 0.0 }, new[] { 0.0, 1.0, 0.0 } },
                 new[] { new[] { 0, 1, 2 } }));
             var wall = new Element("Wall", "IfcWall");
             wall.PlaceType(type, Placement.Translation(2, 0, 0).ToAffine());

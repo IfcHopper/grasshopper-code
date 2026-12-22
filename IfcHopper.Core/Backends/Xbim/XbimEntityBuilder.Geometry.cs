@@ -22,10 +22,13 @@ namespace IfcHopper.Core.Backends.Xbim
 
         /// <summary>
         /// Body representation relative to the element placement. Extruded and revolved solids are written as solids (see
-        /// XbimEntityBuilder.Solids.cs); meshes, and solids the schema cannot hold, as one IfcPolygonalFaceSet each, or in IFC2X3 as one
-        /// IfcFacetedBrep each (IfcFaceBasedSurfaceModels when a mesh is open). The type follows IfcShapeRepresentationTypes: Tessellation,
-        /// SweptSolid, AdvancedSweptSolid or SurfaceOrSolidModel; in IFC2X3 Brep, SweptSolid, SolidModel or SurfaceModel. IFC2X3 cannot mix
-        /// open meshes with solids, so such a body is written faceted as a SurfaceModel, with a warning.
+        /// XbimEntityBuilder.Solids.cs), cut bodies as IfcBooleanResult differences (in an IfcCsgSolid when mixed with other items);
+        /// meshes, and solids the schema cannot hold, as one IfcPolygonalFaceSet each, or in IFC2X3 as one IfcFacetedBrep each
+        /// (IfcFaceBasedSurfaceModels when a mesh is open). The type follows IfcShapeRepresentationTypes: Tessellation, SweptSolid,
+        /// AdvancedSweptSolid, CSG, SolidModel or SurfaceOrSolidModel; in IFC2X3 Brep, SweptSolid, CSG, SolidModel or SurfaceModel. IFC2X3
+        /// cannot mix open meshes with solids, so such a body is written faceted as a SurfaceModel, with a warning. A body of nothing but
+        /// uncapped sweeps that have IFC surfaces is written as those surfaces (Surface3D, IFC4 and later); no representation type mixes
+        /// surfaces with other items, so elsewhere uncapped sweeps are written as open meshes, with a warning.
         /// </summary>
         /// <param name="body">The items, in the coordinates the placement is given in (world for elements), metres.</param>
         /// <param name="placement">The placement the representation is relative to.</param>
@@ -36,42 +39,64 @@ namespace IfcHopper.Core.Backends.Xbim
             var toLocal = placement.ToAffine().Inverse();
             var local = items.Select(i => i.Transform(toLocal)).ToList();
             var faceted = false;
-            if (_schema == IfcSchema.Ifc2x3 && local.Any(i => i is SweptAreaSolid) && local.Any(i => !(i is SweptAreaSolid) && !i.ToMesh().IsClosed))
+            if (_schema == IfcSchema.Ifc2x3 && local.Any(i => !(i is MeshGeometry)) && local.Any(i => i is MeshGeometry m && !m.IsClosed))
             {
                 Warn("IFC2X3 bodies cannot mix open meshes with solids: such bodies are written faceted as surface models.");
                 faceted = true;
             }
-            var solids = new List<IIfcRepresentationItem>();
+            // Items written as IFC solids or booleans, each with the colour still to style (null when reused, already styled).
+            if (!faceted && _schema != IfcSchema.Ifc2x3 && local.Count > 0 && local.All(i => i is SweptAreaSolid s && SurfaceWritable(s)))
+            {
+                var surfaces = local.Zip(items, (l, o) => reuse?.Invoke(o) ?? Styled(NewSurface((SweptAreaSolid)l), l.Colour)).ToList();
+                return New<IIfcShapeRepresentation>(r =>
+                {
+                    r.ContextOfItems = BodyContext();
+                    r.RepresentationIdentifier = BodyIdentifier;
+                    r.RepresentationType = "Surface3D";
+                    r.Items.AddRange(surfaces);
+                });
+            }
+            var solids = new List<(IIfcRepresentationItem Item, Colour Colour)>();
             var meshes = new List<MeshGeometry>();
             foreach (var (item, original) in local.Zip(items, (l, o) => (l, o)))
             {
-                var kept = faceted ? null : reuse?.Invoke(original);
+                // A kept surface (an uncapped sweep read from a file) cannot join other items: it is written anew, as a mesh.
+                var kept = faceted || original is SweptAreaSolid open && !open.Capped ? null : reuse?.Invoke(original);
                 if (kept != null)
                 {
-                    solids.Add(kept);
+                    solids.Add((kept, null));
                     continue;
                 }
-                var solid = !faceted && item is SweptAreaSolid swept ? NewSolid(swept) : null;
-                if (solid != null) solids.Add(Styled(solid, item.Colour));
+                var written = faceted ? null : NewItem(item);
+                if (written != null) solids.Add((written, item.Colour));
                 else meshes.Add(item.ToMesh());
             }
 
+            var booleans = solids.Count(s => s.Item is IIfcBooleanResult);
+            var alone = booleans == solids.Count && meshes.Count == 0;
+            // A boolean result is a CSG item: with other items it goes into an IfcCsgSolid, a solid model, which carries its style.
+            var final = solids.Select(s =>
+            {
+                var item = s.Item is IIfcBooleanResult result && !alone ? New<IIfcCsgSolid>(c => c.TreeRootExpression = result) : s.Item;
+                return s.Colour == null ? item : Styled(item, s.Colour);
+            }).ToList();
+
             string type;
-            List<IIfcRepresentationItem> written;
+            List<IIfcRepresentationItem> all;
             if (_schema != IfcSchema.Ifc2x3)
             {
-                written = solids.Concat(meshes.Select(m => Styled(NewFaceSet(m), m.Colour))).ToList();
-                type = solids.Count == 0 ? "Tessellation" : SolidRepresentationType(solids, meshes.Count);
+                all = final.Concat(meshes.Select(m => Styled(NewFaceSet(m), m.Colour))).ToList();
+                type = final.Count == 0 ? "Tessellation" : alone ? "CSG" : SolidRepresentationType(final, meshes.Count);
             }
             else if (meshes.All(m => m.IsClosed))
             {
-                written = solids.Concat(meshes.Select(m => Styled(New<IIfcFacetedBrep>(b => b.Outer = New<IIfcClosedShell>(s => s.CfsFaces.AddRange(NewFaces(m)))), m.Colour))).ToList();
-                type = solids.Count == 0 ? "Brep" : meshes.Count == 0 ? "SweptSolid" : "SolidModel";
+                all = final.Concat(meshes.Select(m => Styled(NewFacetedBrep(m), m.Colour))).ToList();
+                type = final.Count == 0 ? "Brep" : alone ? "CSG" : meshes.Count == 0 && booleans == 0 ? "SweptSolid" : "SolidModel";
             }
             else
             {
                 type = "SurfaceModel";
-                written = meshes.Select(m => Styled(New<IIfcFaceBasedSurfaceModel>(s =>
+                all = meshes.Select(m => Styled(New<IIfcFaceBasedSurfaceModel>(s =>
                     s.FbsmFaces.Add(New<IIfcConnectedFaceSet>("IfcConnectedFaceSet", f => f.CfsFaces.AddRange(NewFaces(m))))), m.Colour)).ToList();
             }
             return New<IIfcShapeRepresentation>(r =>
@@ -79,9 +104,61 @@ namespace IfcHopper.Core.Backends.Xbim
                 r.ContextOfItems = BodyContext();
                 r.RepresentationIdentifier = BodyIdentifier;
                 r.RepresentationType = type;
-                r.Items.AddRange(written);
+                r.Items.AddRange(all);
             });
         }
+
+        /// <summary>A body item as an IFC solid or boolean result, or null when it is to be written as a mesh (with a warning where it loses something).</summary>
+        private IIfcRepresentationItem NewItem(BodyItem item)
+        {
+            switch (item)
+            {
+                case SweptAreaSolid swept: return NewSolid(swept);
+                case CutBody cut:
+                    var difference = NewDifference(cut);
+                    if (difference != null) return difference;
+                    Warn("Cut bodies with an open mesh (the body or a cut) are written uncut: IFC booleans take only closed operands.");
+                    return NewItem(cut.Body);
+                default: return null;
+            }
+        }
+
+        /// <summary>The cut body as nested IfcBooleanResults (DIFFERENCE), or null when an operand cannot be one (an open mesh).</summary>
+        private IIfcBooleanResult NewDifference(CutBody cut)
+        {
+            var result = NewOperand(cut.Body);
+            if (result == null) return null;
+            foreach (var c in cut.Cuts)
+            {
+                var operand = NewOperand(c);
+                if (operand == null) return null;
+                var first = result;
+                result = New<IIfcBooleanResult>(b =>
+                {
+                    b.Operator = IfcBooleanOperator.DIFFERENCE;
+                    b.FirstOperand = (IIfcBooleanOperand)first;
+                    b.SecondOperand = (IIfcBooleanOperand)operand;
+                });
+            }
+            return (IIfcBooleanResult)result;
+        }
+
+        /// <summary>
+        /// An operand of a boolean: a solid, a nested boolean, or a closed mesh (an IfcPolygonalFaceSet, closed; an IfcFacetedBrep in IFC2X3);
+        /// null for an open mesh.
+        /// </summary>
+        private IIfcRepresentationItem NewOperand(BodyItem item)
+        {
+            if (item is CutBody cut) return NewDifference(cut);
+            var solid = item is SweptAreaSolid swept ? NewSolid(swept) : null;
+            if (solid != null) return solid;
+            var mesh = item.ToMesh();
+            if (!mesh.IsClosed) return null;
+            return _schema == IfcSchema.Ifc2x3 ? NewFacetedBrep(mesh) : NewFaceSet(mesh);
+        }
+
+        private IIfcFacetedBrep NewFacetedBrep(MeshGeometry mesh) =>
+            New<IIfcFacetedBrep>(b => b.Outer = New<IIfcClosedShell>(s => s.CfsFaces.AddRange(NewFaces(mesh))));
 
         private IIfcRepresentationItem NewFaceSet(MeshGeometry mesh)
         {

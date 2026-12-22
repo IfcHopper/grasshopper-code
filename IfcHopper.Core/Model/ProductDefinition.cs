@@ -72,6 +72,7 @@ namespace IfcHopper.Core.Model
         /// change this list and <see cref="Body"/> between two uses of either: the changes to this list win. Loads and facets the body on
         /// first access for values read from a file.
         /// </remarks>
+        [Obsolete("Use Body: Geometry is the body faceted into meshes, so solids edited through it become meshes.")]
         public List<MeshGeometry> Geometry
         {
             get

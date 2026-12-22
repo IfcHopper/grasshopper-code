@@ -27,11 +27,11 @@ namespace IfcHopper
             if (!string.IsNullOrEmpty(type.GlobalId))
                 foreach (var existing in doc.InstanceDefinitions)
                     if (existing != null && !existing.IsDeleted && existing.GetUserString(GlobalIdKey) == type.GlobalId) return existing.Index;
-            if (type.Geometry.Count == 0) return -1;
+            if (type.Body.Count == 0) return -1;
 
             var geometry = new List<GeometryBase>();
             var attributes = new List<ObjectAttributes>();
-            foreach (var mesh in type.Geometry)
+            foreach (var mesh in type.Body.Select(item => item.ToMesh()))
             {
                 // Meshes without a style of their own take the colour of the instance, which carries the element's material colour.
                 var attribute = new ObjectAttributes { ColorSource = ObjectColorSource.ColorFromParent };
@@ -112,7 +112,7 @@ namespace IfcHopper
 
         private static ElementType WithGeometry(this ElementType type, IEnumerable<MeshGeometry> meshes)
         {
-            type.Geometry.AddRange(meshes);
+            foreach (var mesh in meshes) type.Body.Add(mesh);
             return type;
         }
 

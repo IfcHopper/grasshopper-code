@@ -51,12 +51,20 @@ namespace IfcHopper.Core.Model
         public BodyItem WithColour(Colour colour) => Recoloured(colour);
 
         /// <summary>
-        /// A copy moved by <paramref name="transform"/>. Solids stay solids when the transform is rigid (rotation and translation);
-        /// otherwise they are faceted first. Faces of meshes are reversed when the transform mirrors.
+        /// A copy moved by <paramref name="transform"/>. Solids stay solids when the transform is rigid (rotation and translation) or
+        /// scales uniformly as well; otherwise they are faceted first. Faces of meshes are reversed when the transform mirrors.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="transform"/> is null.</exception>
-        public BodyItem Transform(Affine transform) =>
-            Transformed(transform ?? throw new ArgumentNullException(nameof(transform)));
+        public BodyItem Transform(Affine transform)
+        {
+            if (transform == null) throw new ArgumentNullException(nameof(transform));
+            // A similarity is a scale about the origin followed by a rigid transform.
+            if (!(this is MeshGeometry) && transform.UniformScale is double s && Math.Abs(s - 1) > 1e-12)
+                return Scaled(s).Transformed(new Affine(transform.Origin, Divided(transform.X, s), Divided(transform.Y, s), Divided(transform.Z, s)));
+            return Transformed(transform);
+        }
+
+        private static double[] Divided(double[] v, double s) => new[] { v[0] / s, v[1] / s, v[2] / s };
 
         /// <summary>The same item with every length multiplied by <paramref name="factor"/> (positive): unit conversion; solids stay solids.</summary>
         internal abstract BodyItem Scaled(double factor);

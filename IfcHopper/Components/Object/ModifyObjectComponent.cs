@@ -6,7 +6,7 @@ using IfcHopper.Types;
 
 namespace IfcHopper.Components
 {
-    public class ModifyObjectComponent : ModifyComponentBase
+    public abstract class ModifyObjectComponentBase : ModifyComponentBase
     {
         private static class Input
         {
@@ -25,7 +25,7 @@ namespace IfcHopper.Components
 
         private const int Output = 0;
 
-        public ModifyObjectComponent()
+        private protected ModifyObjectComponentBase()
           : base("Modify Object", "ModObject",
               "Edits an IFC element. Unconnected inputs keep their value; the GlobalId and class are kept.",
               ComponentCategory.Object)
@@ -46,7 +46,7 @@ namespace IfcHopper.Components
             RegisterCommonInputs(pManager);
             pManager[pManager.AddTextParameter("Type", "T", "New predefined type of the class. Unconnected: unchanged. Connected but empty: clears the type.", GH_ParamAccess.item)].Optional = true;
             pManager[pManager.AddGeometryParameter(ComponentGeometry.Name, ComponentGeometry.NickName,
-                "New body geometry in world coordinates, faceted to meshes; replaces the body when written back. Unconnected: unchanged (moves with a new placement). Connected but empty: clears the body.", GH_ParamAccess.list)].Optional = true;
+                (KeepsSolids ? "New body geometry in world coordinates (IfcHopper solids kept, other geometry faceted)" : "New body geometry in world coordinates, faceted to meshes") + "; replaces the body when written back. Unconnected: unchanged (moves with a new placement). Connected but empty: clears the body.", GH_ParamAccess.list)].Optional = true;
             pManager[pManager.AddColourParameter(ComponentGeometry.ColourName, ComponentGeometry.ColourNickName,
                 "New surface colour of all geometry; alpha sets the transparency. A changed colour replaces the body when written back. Unconnected or connected but empty: unchanged (new geometry has no colour).", GH_ParamAccess.item)].Optional = true;
             pManager[pManager.AddParameter(new ElementParam(), "Parts", "P", "Elements this object is made of." + ChildListNote, GH_ParamAccess.list)].Optional = true;
@@ -80,7 +80,7 @@ namespace IfcHopper.Components
 
             var oldPlacement = element.Placement;
             ApplyPlacement(DA, Input.Placement, element);
-            if (ComponentInputs.IsSupplied(Params.Input[Input.Geometry])) element.ReplaceGeometry(ComponentGeometry.Read(this, DA, Input.Geometry));
+            if (ComponentInputs.IsSupplied(Params.Input[Input.Geometry])) element.ReplaceBody(ComponentGeometry.Read(this, DA, Input.Geometry, KeepsSolids));
             else if (oldPlacement != null && element.Placement != oldPlacement) element.MoveGeometry(oldPlacement, element.Placement);
 
             var colour = ComponentGeometry.ReadColour(DA, Input.Colour);
@@ -105,8 +105,30 @@ namespace IfcHopper.Components
             DA.SetData(Output, new ElementGoo(element));
         }
 
+        /// <summary>Whether IfcHopper solids are kept (1.2), or faceted to meshes as the 1.0 version does.</summary>
+        private protected virtual bool KeepsSolids => false;
+
         protected override Bitmap Icon => Properties.Resources.ModifyObject;
 
+    }
+    /// <summary>The 1.0 Modify Object: geometry faceted to meshes. Hidden; <see cref="ModifyObjectComponentUpgrade"/> replaces it with <see cref="ModifyObjectComponent"/>.</summary>
+    public sealed class ModifyObjectComponentV1 : ModifyObjectComponentBase
+    {
+        public override GH_Exposure Exposure => GH_Exposure.hidden;
+
         public override Guid ComponentGuid => new Guid("3e7a1d9c-b2f6-48c5-a1e3-6b9f0d4c7e28");
+    }
+
+    /// <summary>Modify Object (1.2): IfcHopper solids are kept as solids.</summary>
+    public sealed class ModifyObjectComponent : ModifyObjectComponentBase
+    {
+        private protected override bool KeepsSolids => true;
+
+        public override Guid ComponentGuid => new Guid("07779e72-aab2-46e7-9fc1-fca88c27f7ea");
+    }
+
+    /// <summary>Replaces the 1.0 Modify Object with the 1.2 one in open definitions, keeping wires and values.</summary>
+    public sealed class ModifyObjectComponentUpgrade : ComponentUpgrade<ModifyObjectComponentV1, ModifyObjectComponent>
+    {
     }
 }

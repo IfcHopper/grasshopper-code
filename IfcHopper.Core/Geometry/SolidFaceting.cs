@@ -21,24 +21,36 @@ namespace IfcHopper.Core.Geometry
         }
 
         /// <summary>
-        /// Profile regions extruded by <paramref name="direction"/> × <paramref name="depth"/>, then placed by <paramref name="position"/>:
-        /// caps keep the profile holes, side faces point outwards.
+        /// Profile regions and open lines extruded by <paramref name="direction"/> × <paramref name="depth"/>, then placed by
+        /// <paramref name="position"/>: caps keep the profile holes (none when not <paramref name="capped"/>, and the mesh is then open), side
+        /// faces point outwards; a line gives an open strip.
         /// </summary>
-        internal static LocalMesh Extrusion(List<Region> regions, double[] direction, double depth, Affine position)
+        internal static LocalMesh Extrusion(List<Region> regions, List<List<double[]>> lines, double[] direction, double depth, Affine position, bool capped = true)
         {
             var offset = Scale(direction, depth);
-            var mesh = new LocalMesh { Closed = true };
+            var mesh = new LocalMesh { Closed = capped && lines.Count == 0 };
             foreach (var region in regions)
             {
                 var loops = new[] { Oriented(region.Outer, true) }.Concat(region.Holes.Select(h => Oriented(h, false))).ToList();
                 var bottom = loops.Select(l => mesh.AddLoop(l)).ToList();
                 var top = loops.Select(l => mesh.AddLoop(l.Select(p => Add(p, offset)))).ToList();
 
-                mesh.AddFace(top[0], top.Skip(1).ToList());
-                mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
+                if (capped)
+                {
+                    mesh.AddFace(top[0], top.Skip(1).ToList());
+                    mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
+                }
                 for (int k = 0; k < loops.Count; k++)
                     for (int i = 0, n = bottom[k].Count; i < n; i++)
                         mesh.Faces.Add(new[] { bottom[k][i], bottom[k][(i + 1) % n], top[k][(i + 1) % n], top[k][i] });
+            }
+
+            foreach (var line in lines)
+            {
+                var bottom = mesh.AddLoop(line);
+                var top = mesh.AddLoop(line.Select(p => Add(p, offset)));
+                for (int i = 0; i + 1 < bottom.Count; i++)
+                    mesh.Faces.Add(new[] { bottom[i], bottom[i + 1], top[i + 1], top[i] });
             }
 
             if (offset[2] < 0) mesh.Faces.ForEach(Array.Reverse);

@@ -25,6 +25,13 @@ namespace IfcHopper.Core.Backends.Xbim
         /// </summary>
         private IIfcRepresentationItem NewSolid(SweptAreaSolid solid)
         {
+            if (!solid.Capped)
+            {
+                Warn(SurfaceWritable(solid)
+                    ? "Uncapped sweeps are written as IFC surfaces only in IFC4 and later and in bodies of nothing but such surfaces; others are written as open faceted meshes."
+                    : "Uncapped sweeps IFC has no surface for (tapered ones, revolutions short of a whole turn, profiles with holes) are written as open faceted meshes.");
+                return null;
+            }
             var tapered = solid is ExtrudedAreaSolidTapered || solid is RevolvedAreaSolidTapered;
             if (tapered && _schema == IfcSchema.Ifc2x3)
             {
@@ -53,6 +60,49 @@ namespace IfcHopper.Core.Backends.Xbim
                     return null;
             }
         }
+
+        /// <summary>
+        /// Whether an uncapped sweep has an IFC surface: a plain extrusion (IfcSurfaceOfLinearExtrusion) or a whole turn of a plain revolution
+        /// (IfcSurfaceOfRevolution, which has no angle), of a profile that can be written as a curve (IfcSweptSurface.SweptCurveType).
+        /// </summary>
+        internal static bool SurfaceWritable(SweptAreaSolid solid) =>
+            !solid.Capped && CurveWritable(solid.SweptArea) &&
+            (solid is ExtrudedAreaSolid && !(solid is ExtrudedAreaSolidTapered) ||
+             solid is RevolvedAreaSolid r && !(solid is RevolvedAreaSolidTapered) && r.IsWholeTurn);
+
+        /// <summary>An uncapped sweep as an IFC surface (check <see cref="SurfaceWritable"/>), its profile written as a curve.</summary>
+        private IIfcRepresentationItem NewSurface(SweptAreaSolid solid)
+        {
+            var curve = NewCurveProfile(solid.SweptArea);
+            var position = NewAxis(solid.Position);
+            switch (solid)
+            {
+                case ExtrudedAreaSolid e:
+                    return New<IIfcSurfaceOfLinearExtrusion>(s =>
+                    {
+                        s.SweptCurve = curve;
+                        s.Position = position;
+                        s.ExtrudedDirection = NewDirection(e.Direction);
+                        s.Depth = new IfcLengthMeasure(e.Depth * _fromMetres);
+                    });
+                case RevolvedAreaSolid r:
+                    return New<IIfcSurfaceOfRevolution>(s =>
+                    {
+                        s.SweptCurve = curve;
+                        s.Position = position;
+                        s.AxisPosition = New<IIfcAxis1Placement>(a =>
+                        {
+                            a.Location = NewPoint(r.AxisOrigin.Select(v => v * _fromMetres));
+                            a.Axis = NewDirection(r.AxisDirection);
+                        });
+                    });
+                default:
+                    throw new ArgumentException("Only plain extrusions and revolutions have IFC surfaces.", nameof(solid));
+            }
+        }
+
+        /// <summary>An uncapped sweep as its IFC surface with its colour (check <see cref="SurfaceWritable"/>); for saved solids.</summary>
+        internal IIfcRepresentationItem NewStyledSurface(SweptAreaSolid solid) => Styled(NewSurface(solid), solid.Colour);
 
         /// <summary>The solid with its colour as an IfcStyledItem, or null when it would be faceted (with a warning); for saved solids.</summary>
         internal IIfcRepresentationItem NewStyledSolid(SweptAreaSolid solid)
@@ -101,6 +151,7 @@ namespace IfcHopper.Core.Backends.Xbim
         private static string SolidRepresentationType(IReadOnlyCollection<IIfcRepresentationItem> solids, int others)
         {
             if (others > 0) return "SurfaceOrSolidModel";
+            if (solids.Any(s => !(s is IIfcSweptAreaSolid))) return "SolidModel";
             return solids.Any(s => s is IIfcExtrudedAreaSolidTapered || s is IIfcRevolvedAreaSolidTapered) ? "AdvancedSweptSolid" : "SweptSolid";
         }
     }

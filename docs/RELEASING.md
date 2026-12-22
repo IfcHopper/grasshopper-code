@@ -24,6 +24,7 @@ How an IfcHopper release is made. What each release contains is in the [Release 
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-cut-bodies
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-profiles
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-solids
+   dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-geometry
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-added-parameters
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignments
    dotnet run --project tools/SampleBuilder -f net10.0-windows -- --configuration Release --check-alignment-views

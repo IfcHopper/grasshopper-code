@@ -11,13 +11,18 @@ using Rhino.Geometry;
 namespace IfcHopper.Types
 {
     /// <summary>
-    /// Element wrapper that previews and bakes its body geometry. The cut meshes are shared by all wrappers of the element
-    /// (<see cref="CutBodies"/>); element parameters prepare them at the end of a solve, so drawing does not compute them.
+    /// Element wrapper that previews and bakes its body geometry: previews show solid body items as Breps, bakes and mesh casts use the cut
+    /// meshes. Both are shared by all wrappers of the element (<see cref="CutBodies"/>); element parameters prepare them at the end of a
+    /// solve, so drawing does not compute them.
     /// </summary>
     public class ElementGoo : IfcHopperGoo<Element>, IGH_PreviewData, IGH_BakeAwareData
     {
         /// <summary>This wrapper's view of the shared cut meshes of the element and its parts, for <see cref="_metresPerUnit"/>.</summary>
         private Mesh[] _meshes;
+        /// <summary>The shared cut bodies of the element and its parts, behind <see cref="_meshes"/> and <see cref="_preview"/>.</summary>
+        private List<CutBodies.CutBody> _cuts = new List<CutBodies.CutBody>();
+        /// <summary>This wrapper's view of the shared previews of <see cref="_cuts"/>; null until first drawn or prepared.</summary>
+        private PreviewPart[] _preview;
         private double _metresPerUnit;
         private double _toleranceMetres;
         private Element _preparedElement;
@@ -40,10 +45,10 @@ namespace IfcHopper.Types
         /// <summary>Display colour of each mesh: its own style, else the material colour of its element; null when neither is styled.</summary>
         private Colour[] _colours;
 
-        /// <summary>Computes the shared cut meshes now (during a solve), so that drawing finds them ready.</summary>
+        /// <summary>Computes the shared cut meshes and previews now (during a solve), so that drawing finds them ready.</summary>
         internal string PrepareMeshes(DocumentUnits units)
         {
-            _ = Meshes(units);
+            _ = Preview(units);
             return _previewWarning;
         }
 
@@ -58,6 +63,7 @@ namespace IfcHopper.Types
             var bounds = BoundingBox.Empty;
             string warning = null;
             var body = new List<(Mesh Mesh, Colour Colour)>();
+            var cuts = new List<CutBodies.CutBody>();
             try
             {
                 if (Value != null)
@@ -65,6 +71,7 @@ namespace IfcHopper.Types
                     {
                         var cut = CutBodies.Get(element, units);
                         body.AddRange(cut.Body);
+                        cuts.Add(cut);
                         bounds.Union(cut.Bounds);
                         if (cut.Failed && warning == null)
                             warning = $"Could not subtract openings from {element.IfcClass} '{element.Name}'. The uncut body is displayed.";
@@ -74,11 +81,14 @@ namespace IfcHopper.Types
             {
                 warning = $"Preview unavailable for {Value.IfcClass} '{Value.Name}': {error.Message}";
                 body.Clear();
+                cuts.Clear();
                 bounds = BoundingBox.Empty;
             }
             // Preview meshes carry no IFC colour. Baking restores the colour on a copy.
             _colours = body.Select(b => b.Colour).ToArray();
             _meshes = body.Select(b => b.Mesh).ToArray();
+            _cuts = cuts;
+            _preview = null;
             _clippingBox = bounds;
             _previewWarning = warning;
             _preparedElement = Value;
@@ -86,6 +96,24 @@ namespace IfcHopper.Types
             _toleranceMetres = units.ToleranceMetres;
             return _meshes;
         }
+
+        /// <summary>
+        /// What the preview draws in document units: solid body items as Breps, others as cut meshes (<see cref="CutBodies.CutBody.Preview"/>);
+        /// empty when there is no geometry or it cannot be read. Widens <see cref="_clippingBox"/> to the Breps. Shared: never change them.
+        /// </summary>
+        private PreviewPart[] Preview(DocumentUnits units)
+        {
+            _ = Meshes(units);
+            if (_preview != null) return _preview;
+            var bounds = _clippingBox;
+            foreach (var cut in _cuts) bounds.Union(cut.PreviewBounds);
+            _preview = _cuts.SelectMany(c => c.Preview).ToArray();
+            _clippingBox = bounds;
+            return _preview;
+        }
+
+        /// <summary>The Breps the preview draws (shared, never change them), for host checks (read through reflection).</summary>
+        internal IReadOnlyList<Brep> PreviewBreps() => Preview(DocumentUnits.Fallback).Where(p => p.Solid != null).Select(p => p.Solid.Brep).ToList();
 
         private static IEnumerable<Element> WithParts(Element element) => new[] { element }.Concat(element.Parts.SelectMany(WithParts));
 
@@ -124,7 +152,7 @@ namespace IfcHopper.Types
 
         internal BoundingBox Bounds(DocumentUnits units)
         {
-            _ = Meshes(units);
+            _ = Preview(units);
             return _clippingBox;
         }
 
@@ -132,15 +160,14 @@ namespace IfcHopper.Types
         {
             var document = args.Viewport?.ParentView?.Document;
             var units = document == null ? DocumentUnits.Fallback : DocumentUnits.ForRhino(document);
-            foreach (var mesh in Meshes(units)) args.Pipeline.DrawMeshShaded(mesh, args.Material);
+            foreach (var part in Preview(units)) part.DrawShaded(args.Pipeline, args.Material);
         }
 
         public void DrawViewportWires(GH_PreviewWireArgs args)
         {
-            if (!Grasshopper.CentralSettings.PreviewMeshEdges) return;
             var document = args.Viewport?.ParentView?.Document;
             var units = document == null ? DocumentUnits.Fallback : DocumentUnits.ForRhino(document);
-            foreach (var mesh in Meshes(units)) args.Pipeline.DrawMeshWires(mesh, args.Color, args.Thickness);
+            foreach (var part in Preview(units)) part.DrawWires(args.Pipeline, args.Color, args.Thickness);
         }
 
         public bool BakeGeometry(RhinoDoc doc, ObjectAttributes att, out Guid obj_guid) => BakeGeometry(doc, att, true, out obj_guid);

@@ -8,18 +8,23 @@ using Rhino.Geometry;
 namespace IfcHopper.Types
 {
     /// <summary>
-    /// Solid wrapper (an IFC solid body item, e.g. IfcExtrudedAreaSolid): previews its faceted mesh, casts to a Brep and a mesh, and can be
-    /// internalised. Solids are immutable, so copies share the Core value.
+    /// Solid wrapper (an IFC solid body item, e.g. IfcExtrudedAreaSolid): previews its Brep as Grasshopper previews Breps (its faceted mesh
+    /// only when it has no Brep), casts to a Brep and a mesh, and can be internalised. Solids are immutable, so copies share the Core value
+    /// and the cached Brep and mesh are never handed out uncopied. It is Grasshopper geometry, so Geometry parameters take it and
+    /// transform components move it: a rigid or uniformly scaling transform keeps a solid, any other gives its Brep.
     /// </summary>
     /// <remarks>
     /// Saved as the versioned text of <see cref="Core.IO.ISolidText"/> (metres, so independent of the document units). Previews and casts
     /// use the units of the active Rhino document, as goo has no owner; a component's outputs use its own document.
     /// </remarks>
-    public class SolidGoo : IfcHopperGoo<BodyItem>, IGH_PreviewData
+    public class SolidGoo : IfcHopperGoo<BodyItem>, IGH_PreviewData, IGH_GeometricGoo
     {
         private const string TextKey = "IfcHopperSolid";
         private Mesh _mesh;
         private double _meshScale;
+        private BrepPreview _preview;
+        private bool _previewBuilt;
+        private double _previewScale;
 
         public SolidGoo() { }
 
@@ -33,14 +38,27 @@ namespace IfcHopper.Types
         {
             get
             {
+                if (Value is SweptAreaSolid open && !open.Capped) return Kind(open) + " (uncapped)";
                 switch (Value)
                 {
                     case ExtrudedAreaSolidTapered _: return "Tapered Extrusion";
                     case ExtrudedAreaSolid _: return "Extrusion";
                     case RevolvedAreaSolidTapered _: return "Tapered Revolution";
                     case RevolvedAreaSolid _: return "Revolution";
+                    case CutBody _: return "Cut Body";
                     default: return Value.GetType().Name;
                 }
+            }
+        }
+
+        private static string Kind(SweptAreaSolid solid)
+        {
+            switch (solid)
+            {
+                case ExtrudedAreaSolidTapered _: return "Tapered Extrusion";
+                case ExtrudedAreaSolid _: return "Extrusion";
+                case RevolvedAreaSolidTapered _: return "Tapered Revolution";
+                default: return "Revolution";
             }
         }
 
@@ -58,6 +76,24 @@ namespace IfcHopper.Types
             return _mesh;
         }
 
+        /// <summary>
+        /// The Brep and its render mesh in document units, kept until the units change. Null when the solid has no Brep (e.g. a boolean Rhino
+        /// cannot do); that result is kept too, so a failing Brep is not rebuilt on every redraw. Shared: duplicate before handing out.
+        /// </summary>
+        private BrepPreview Preview()
+        {
+            var units = DocumentUnits.Fallback;
+            if (!_previewBuilt || _previewScale != units.MetresPerUnit)
+            {
+                _preview = BrepPreview.Of(Value, units);
+                _previewBuilt = true;
+                _previewScale = units.MetresPerUnit;
+            }
+            return _preview;
+        }
+
+        private Brep Brep() => Preview()?.Brep;
+
         public override bool CastFrom(object source)
         {
             if (source is SolidGoo goo) source = goo.Value;
@@ -70,7 +106,7 @@ namespace IfcHopper.Types
         {
             if (Value != null && (typeof(Q) == typeof(GH_Brep) || typeof(Q) == typeof(Brep)))
             {
-                var brep = SolidBreps.Of(Value, DocumentUnits.Fallback);
+                var brep = Brep()?.DuplicateBrep();
                 if (brep == null) return false;
                 target = typeof(Q) == typeof(Brep) ? (Q)(object)brep : (Q)(object)new GH_Brep(brep);
                 return true;
@@ -99,7 +135,7 @@ namespace IfcHopper.Types
         public override bool Read(GH_IReader reader)
         {
             Value = null;
-            _mesh = null;
+            ClearCaches();
             if (!reader.ItemExists(TextKey)) return true;
             try
             {
@@ -113,16 +149,82 @@ namespace IfcHopper.Types
             }
         }
 
-        public BoundingBox ClippingBox => Mesh()?.GetBoundingBox(false) ?? BoundingBox.Empty;
+        public BoundingBox ClippingBox => Preview()?.Bounds ?? Mesh()?.GetBoundingBox(false) ?? BoundingBox.Empty;
 
+        public BoundingBox Boundingbox => ClippingBox;
+
+        public BoundingBox GetBoundingBox(Transform xform) => Brep()?.GetBoundingBox(xform) ?? Mesh()?.GetBoundingBox(xform) ?? BoundingBox.Empty;
+
+        public IGH_GeometricGoo DuplicateGeometry() => new SolidGoo(Value);
+
+        /// <summary>The solid transformed (document units): a solid while the transform keeps it one, else its Brep (its mesh when it has no Brep).</summary>
+        public IGH_GeometricGoo Transform(Transform xform)
+        {
+            if (Value == null) return null;
+            var units = DocumentUnits.Fallback;
+            if (!xform.IsAffine) return Morphed(m => m.Transform(xform));
+            BodyItem moved;
+            try
+            {
+                moved = Value.Transform(DocumentBlocks.ToAffine(xform, units));
+            }
+            catch (ArgumentException)
+            {
+                return Morphed(m => m.Transform(xform));
+            }
+            // Core gives a mesh when the transform does not keep the solid (e.g. a non-uniform scale): transform the Brep instead.
+            return moved is MeshGeometry ? Morphed(m => m.Transform(xform)) : new SolidGoo(moved);
+        }
+
+        public IGH_GeometricGoo Morph(SpaceMorph xmorph) => Morphed(m => xmorph.Morph(m));
+
+        /// <summary>A copy of the Brep changed by <paramref name="change"/>, or of the mesh when there is no Brep or the Brep cannot be changed.</summary>
+        private IGH_GeometricGoo Morphed(Func<GeometryBase, bool> change)
+        {
+            var brep = Brep()?.DuplicateBrep();
+            if (brep != null && change(brep) && brep.IsValid) return new GH_Brep(brep);
+            var mesh = Mesh()?.DuplicateMesh();
+            return mesh != null && change(mesh) ? new GH_Mesh(mesh) : null;
+        }
+
+        public Guid ReferenceID { get => Guid.Empty; set { } }
+
+        public bool IsReferencedGeometry => false;
+
+        public bool IsGeometryLoaded => Value != null;
+
+        public void ClearCaches()
+        {
+            _mesh = null;
+            _preview = null;
+            _previewBuilt = false;
+        }
+
+        public bool LoadGeometry() => IsGeometryLoaded;
+
+        public bool LoadGeometry(Rhino.RhinoDoc doc) => IsGeometryLoaded;
+
+        // Drawn as Rhino draws Breps (shaded render mesh, edges), not as the IFC faceting; the faceted mesh only when there is no Brep.
         public void DrawViewportMeshes(GH_PreviewMeshArgs args)
         {
+            var preview = Preview();
+            if (preview != null)
+            {
+                preview.DrawShaded(args.Pipeline, args.Material);
+                return;
+            }
             var mesh = Mesh();
             if (mesh != null) args.Pipeline.DrawMeshShaded(mesh, args.Material);
         }
 
         public void DrawViewportWires(GH_PreviewWireArgs args)
         {
+            var preview = Preview();
+            if (preview != null)
+            {
+                preview.DrawWires(args.Pipeline, args.Color);
+                return;
+            }
             if (!Grasshopper.CentralSettings.PreviewMeshEdges) return;
             var mesh = Mesh();
             if (mesh != null) args.Pipeline.DrawMeshWires(mesh, args.Color, args.Thickness);

@@ -6,11 +6,11 @@ using Rhino.Geometry;
 
 namespace IfcHopper.Types
 {
-    /// <summary>Solid parameter: previews solids as their faceted meshes; solids can be internalised.</summary>
+    /// <summary>Solid parameter: previews solids as their Breps; solids can be internalised.</summary>
     public class SolidParam : IfcPersistentParam<SolidGoo>, IGH_PreviewObject
     {
         public SolidParam()
-          : base("Solid", "S", "IfcHopper solid (e.g. IfcExtrudedAreaSolid, IfcRevolvedAreaSolid), previewed as its faceted mesh. Casts to a Brep. Can be internalised.",
+          : base("Solid", "S", "IfcHopper solid (e.g. IfcExtrudedAreaSolid, IfcRevolvedAreaSolid), previewed as its Brep. Casts to a Brep. Can be internalised.",
               GH_Exposure.quarternary)
         {
         }

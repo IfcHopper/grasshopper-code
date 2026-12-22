@@ -31,9 +31,47 @@ namespace IfcHopper.Core.Backends.Xbim
         internal IIfcProfileDef NewProfile(Profile profile)
         {
             if (profile == null) throw new ArgumentNullException(nameof(profile));
-            if (!_profiles.TryGetValue(profile, out var entity)) _profiles[profile] = entity = WriteProfile(profile);
+            var cache = _asCurve ? _curveProfiles : _profiles;
+            if (!cache.TryGetValue(profile, out var entity)) cache[profile] = entity = WriteProfile(profile);
             return entity;
         }
+
+        /// <summary>Profiles written as curves (ProfileType CURVE) for IFC surfaces, kept apart from the areas solids share.</summary>
+        private readonly Dictionary<Profile, IIfcProfileDef> _curveProfiles = new Dictionary<Profile, IIfcProfileDef>();
+
+        /// <summary>Whether profiles are being written as curves, nested profiles included (IfcDerivedProfileDef and IfcCompositeProfileDef keep the type of their parts).</summary>
+        private bool _asCurve;
+
+        /// <summary>
+        /// The profile written with ProfileType CURVE, as the swept curve of an IFC surface (IFC 4.3 IfcSweptSurface.SweptCurveType). Check
+        /// <see cref="CurveWritable"/> first.
+        /// </summary>
+        internal IIfcProfileDef NewCurveProfile(Profile profile)
+        {
+            var outer = _asCurve;
+            _asCurve = true;
+            try { return NewProfile(profile); }
+            finally { _asCurve = outer; }
+        }
+
+        /// <summary>
+        /// Whether a profile can be written as a curve: an arbitrary profile with holes cannot (IfcArbitraryProfileDefWithVoids requires AREA),
+        /// nor anything made of one, nor a shearing derived profile, written as a faceted arbitrary profile that may have holes.
+        /// </summary>
+        internal static bool CurveWritable(Profile profile)
+        {
+            switch (profile)
+            {
+                case ArbitraryProfile arbitrary: return arbitrary.Holes.Count == 0;
+                case MirroredProfile mirrored: return CurveWritable(mirrored.Parent);
+                case DerivedProfile derived: return !IsShear(derived.Operator) && CurveWritable(derived.Parent);
+                case CompositeProfile composite: return composite.Profiles.All(CurveWritable);
+                default: return true;
+            }
+        }
+
+        /// <summary>AREA, or CURVE while writing a profile as a curve.</summary>
+        private IfcProfileTypeEnum AreaType => _asCurve ? IfcProfileTypeEnum.CURVE : IfcProfileTypeEnum.AREA;
 
         private IIfcProfileDef WriteProfile(Profile profile)
         {
@@ -85,9 +123,9 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Profile type (AREA or CURVE, as IfcDerivedProfileDef and IfcCompositeProfileDef require it to match their parts) and name.</summary>
-        private static void SetProfile(IIfcProfileDef entity, Profile source)
+        private void SetProfile(IIfcProfileDef entity, Profile source)
         {
-            entity.ProfileType = source.IsCurve ? IfcProfileTypeEnum.CURVE : IfcProfileTypeEnum.AREA;
+            entity.ProfileType = source.IsCurve ? IfcProfileTypeEnum.CURVE : AreaType;
             if (source.Name != null) entity.ProfileName = source.Name;
         }
 
@@ -96,7 +134,7 @@ namespace IfcHopper.Core.Backends.Xbim
             if (holes.Count == 0)
                 return New<IIfcArbitraryClosedProfileDef>(p =>
                 {
-                    p.ProfileType = IfcProfileTypeEnum.AREA;
+                    p.ProfileType = AreaType;
                     if (name != null) p.ProfileName = name;
                     p.OuterCurve = NewClosedCurve(outer);
                 });

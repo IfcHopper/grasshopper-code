@@ -11,7 +11,7 @@ using Rhino.DocObjects;
 
 namespace IfcHopper.Components
 {
-    public class ObjectComponent : CollapsibleComponent
+    public abstract class ObjectComponentBase : CollapsibleComponent
     {
         private static class Input
         {
@@ -33,7 +33,7 @@ namespace IfcHopper.Components
 
         private const int Output = 0;
 
-        public ObjectComponent()
+        private protected ObjectComponentBase()
           : base("Object", "Object",
               "Creates an IFC element (any instantiable IfcElement subclass, e.g. IfcWall). Connect it to a storey or facility part.",
               ComponentCategory.Tab, ComponentCategory.Object)
@@ -52,7 +52,7 @@ namespace IfcHopper.Components
             pManager.AddTextParameter("Name", "N", "Object name.", GH_ParamAccess.item, Element.DefaultName);
             pManager[pManager.AddTextParameter("Description", "D", "Object description.", GH_ParamAccess.item)].Optional = true;
             pManager[pManager.AddTextParameter("Type", "T", "Predefined type of the class (e.g. SOLIDWALL for IfcWall). Other values are written as USERDEFINED with the value as object type.", GH_ParamAccess.item)].Optional = true;
-            pManager[pManager.AddGeometryParameter(ComponentGeometry.Name, ComponentGeometry.NickName, ComponentGeometry.Description, GH_ParamAccess.list)].Optional = true;
+            pManager[pManager.AddGeometryParameter(ComponentGeometry.Name, ComponentGeometry.NickName, KeepsSolids ? ComponentGeometry.BodyDescription : ComponentGeometry.Description, GH_ParamAccess.list)].Optional = true;
             pManager[pManager.AddColourParameter(ComponentGeometry.ColourName, ComponentGeometry.ColourNickName, ComponentGeometry.ColourDescription, GH_ParamAccess.item)].Optional = true;
             pManager[pManager.AddParameter(new ElementParam(), "Parts", "P", "Elements this object is made of (IfcRelAggregates), e.g. the members of an IfcElementAssembly.", GH_ParamAccess.list)].Optional = true;
             pManager[pManager.AddParameter(new ElementParam(), ComponentOpenings.Name, ComponentOpenings.NickName, ComponentOpenings.Description, GH_ParamAccess.list)].Optional = true;
@@ -141,11 +141,11 @@ namespace IfcHopper.Components
             }
             else
             {
-                var meshes = ComponentGeometry.Read(this, geometry).Select(m => colour == null ? m : m.WithColour(colour)).ToList();
+                var meshes = ComponentGeometry.Read(this, geometry, KeepsSolids).Select(m => colour == null ? m : m.WithColour(colour)).ToList();
                 if (elementType != null && meshes.Count == 0) element.PlaceType(elementType, (element.Placement ?? Placement.World).ToAffine());
                 else
                 {
-                    element.Geometry.AddRange(meshes);
+                    element.Body.AddRange(meshes);
                     element.AssignType(elementType);
                 }
             }
@@ -160,8 +160,30 @@ namespace IfcHopper.Components
             DA.SetData(Output, new ElementGoo(element));
         }
 
+        /// <summary>Whether IfcHopper solids are kept (1.2), or faceted to meshes as the 1.0 version does.</summary>
+        private protected virtual bool KeepsSolids => false;
+
         protected override Bitmap Icon => Properties.Resources.Element;
 
+    }
+    /// <summary>The 1.0 Object: geometry faceted to meshes. Hidden; <see cref="ObjectComponentUpgrade"/> replaces it with <see cref="ObjectComponent"/>.</summary>
+    public sealed class ObjectComponentV1 : ObjectComponentBase
+    {
+        public override GH_Exposure Exposure => GH_Exposure.hidden;
+
         public override Guid ComponentGuid => new Guid("5d1c8e3a-b7f2-4964-a0d5-e9c3f6b2a871");
+    }
+
+    /// <summary>Object (1.2): IfcHopper solids are kept as solids.</summary>
+    public sealed class ObjectComponent : ObjectComponentBase
+    {
+        private protected override bool KeepsSolids => true;
+
+        public override Guid ComponentGuid => new Guid("c0b82889-5602-4fca-abdc-cb533267cdce");
+    }
+
+    /// <summary>Replaces the 1.0 Object with the 1.2 one in open definitions, keeping wires and values.</summary>
+    public sealed class ObjectComponentUpgrade : ComponentUpgrade<ObjectComponentV1, ObjectComponent>
+    {
     }
 }

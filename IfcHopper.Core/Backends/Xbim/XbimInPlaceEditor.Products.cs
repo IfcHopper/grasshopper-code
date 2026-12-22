@@ -164,13 +164,13 @@ namespace IfcHopper.Core.Backends.Xbim
             // since a representation belongs to one product shape.
             var ownShape = oldShape != null && !(oldShape is IIfcProductDefinitionShape shared && shared.ShapeOfProduct.Count() > 1);
 
-            // Solids unchanged relative to the element keep their entities, moved into the new Body; the rest is written anew.
+            // Solids and cut bodies unchanged relative to the element keep their entities, moved into the new Body; the rest is written anew.
             var oldItems = new HashSet<IIfcRepresentationItem>(bodies.SelectMany(b => b.Items));
             var reused = new HashSet<IIfcRepresentationItem>();
             IIfcRepresentationItem Reuse(BodyItem item)
             {
-                if (!ownShape || !(item is SweptAreaSolid solid) || !(solid.Source is IPersistEntity source)) return null;
-                var match = baseline.Body.OfType<SweptAreaSolid>().FirstOrDefault(b => SameSolid(solid, placement, b, baselinePlacement));
+                if (!ownShape || item is MeshGeometry || !(item.Source is IPersistEntity source)) return null;
+                var match = baseline.Body.FirstOrDefault(b => SameItem(item, placement, b, baselinePlacement));
                 if (match == null || !(product.Model.Instances[source.EntityLabel] is IIfcRepresentationItem entityItem) || !oldItems.Contains(entityItem)) return null;
                 return reused.Add(entityItem) ? entityItem : null;
             }
@@ -230,29 +230,46 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// True when two bodies are the same relative to their placements: meshes vertex by vertex, solids by <see cref="SameSolid"/>.
+        /// True when two bodies are the same relative to their placements, item by item (<see cref="SameItem"/>).
         /// </summary>
         private static bool SameBody(List<BodyItem> body, Placement placement, List<BodyItem> baseline, Placement baselinePlacement)
         {
             if (body.Count != baseline.Count) return false;
             for (int i = 0; i < body.Count; i++)
             {
-                var same = body[i] is SweptAreaSolid a && baseline[i] is SweptAreaSolid b ? SameSolid(a, placement, b, baselinePlacement)
-                    : body[i] is MeshGeometry m && baseline[i] is MeshGeometry n && SameMesh(m, placement, n, baselinePlacement);
-                if (!same) return false;
+                if (!SameItem(body[i], placement, baseline[i], baselinePlacement)) return false;
             }
             return true;
         }
 
         /// <summary>
-        /// True when a solid is one read from the same file entity as a baseline solid, with the same colour and the same position relative
-        /// to its placement. Solids are immutable and copies keep their source only when moved or recoloured, so the same source means the
-        /// same profile and values; a solid made in Grasshopper has no source and always counts as changed.
+        /// True when an item is the same as a baseline item relative to their placements: meshes vertex by vertex; solids and cut bodies when
+        /// read from the same file entity, with the same colour and not moved relative to the placement. Items are immutable and copies keep
+        /// their source only when moved, scaled or recoloured, so the same source means the same values; an item made in Grasshopper has no
+        /// source and always counts as changed.
         /// </summary>
-        private static bool SameSolid(SweptAreaSolid solid, Placement placement, SweptAreaSolid baseline, Placement baselinePlacement)
+        private static bool SameItem(BodyItem item, Placement placement, BodyItem baseline, Placement baselinePlacement)
         {
-            if (!(solid.Source is IPersistEntity a) || !(baseline.Source is IPersistEntity b) || a.EntityLabel != b.EntityLabel || !Equals(solid.Colour, baseline.Colour))
+            if (item is MeshGeometry m) return baseline is MeshGeometry n && SameMesh(m, placement, n, baselinePlacement);
+            if (!(item.Source is IPersistEntity a) || !(baseline.Source is IPersistEntity b) || a.EntityLabel != b.EntityLabel || !Equals(item.Colour, baseline.Colour))
                 return false;
+            return Unmoved(item, placement, baseline, baselinePlacement);
+        }
+
+        /// <summary>Whether an item copied from a baseline item has not moved relative to the placements (operands of cut bodies have no source).</summary>
+        private static bool Unmoved(BodyItem item, Placement placement, BodyItem baseline, Placement baselinePlacement)
+        {
+            switch (item)
+            {
+                case SweptAreaSolid solid: return baseline is SweptAreaSolid b && SamePosition(solid, placement, b, baselinePlacement);
+                case CutBody cut: return baseline is CutBody c && Unmoved(cut.Body, placement, c.Body, baselinePlacement);
+                case MeshGeometry mesh: return baseline is MeshGeometry n && SameMesh(mesh.WithColour(n.Colour), placement, n, baselinePlacement);
+                default: return false;
+            }
+        }
+
+        private static bool SamePosition(SweptAreaSolid solid, Placement placement, SweptAreaSolid baseline, Placement baselinePlacement)
+        {
             Affine p = solid.Position, q = baseline.Position;
             double[] Local(Placement frame, double[] origin, double[] axis) => frame.PointToLocal(origin.Zip(axis, (o, v) => o + v).ToArray());
             return Close(placement.PointToLocal(p.Origin), baselinePlacement.PointToLocal(q.Origin), LengthTolerance) &&

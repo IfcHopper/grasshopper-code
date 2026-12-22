@@ -122,6 +122,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-geometry"))
+                {
+                    GeometryChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
                 if (args.Contains("--check-solids"))
                 {
                     SolidChecks.Run(objectProxy.CreateInstance().GetType().Assembly);

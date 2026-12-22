@@ -21,6 +21,8 @@ namespace IfcHopper
             // Grasshopper draws tab icons at 16x16; IfcHopperTab.png is rendered from the plugin SVG at that size
             // (see docs/ICONS.md). The tab shows it when tab icons are enabled in Grasshopper's display settings.
             Instances.ComponentServer.AddCategoryIcon(ComponentCategory.Tab, Properties.Resources.IfcHopperTab);
+            // Core cannot subtract meshes; cut bodies facet with Rhino's mesh booleans.
+            Core.Model.CutBody.MeshDifference = DocumentOpenings.Difference;
             return GH_LoadingInstruction.Proceed;
         }
     }

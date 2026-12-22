@@ -18,7 +18,7 @@ namespace IfcHopper.Tests
             {
                 Placement = placed ? Placement.Translation(easting, northing, 0) : Placement.World,
             };
-            wall.Geometry.Add(new MeshGeometry(vertices, new[]
+            wall.Body.Add(new MeshGeometry(vertices, new[]
             {
                 new[] { 0, 3, 2, 1 }, new[] { 4, 5, 6, 7 }, new[] { 0, 1, 5, 4 },
                 new[] { 1, 2, 6, 5 }, new[] { 2, 3, 7, 6 }, new[] { 3, 0, 4, 7 },

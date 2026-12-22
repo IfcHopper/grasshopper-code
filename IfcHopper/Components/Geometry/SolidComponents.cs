@@ -19,13 +19,29 @@ namespace IfcHopper.Components
         {
         }
 
+        /// <summary>Adds the Cap input, the last one.</summary>
+        protected static void AddCap(GH_InputParamManager pManager, bool tapered) =>
+            pManager.AddBooleanParameter("Cap", "C", tapered
+                ? "True (default) closes the ends with the profiles, a solid; false leaves them open, a surface, written to IFC as an open faceted mesh (IFC has no tapered surfaces)."
+                : "True (default) closes the ends with the profile, a solid; false leaves them open, a surface (the profile may then also be an open curve), " +
+                  "written to IFC as an IfcSurfaceOfLinearExtrusion or, for a whole turn, IfcSurfaceOfRevolution when the body holds only such surfaces, else as an open faceted mesh.",
+                GH_ParamAccess.item, true);
+
+        /// <summary>The Cap input, the last one; true when empty.</summary>
+        internal bool GetCap(IGH_DataAccess DA)
+        {
+            var cap = true;
+            DA.GetData(Params.Input.Count - 1, ref cap);
+            return cap;
+        }
+
         /// <summary>Adds the Position input.</summary>
         protected static void AddPosition(GH_InputParamManager pManager, string description) =>
             pManager.AddPlaneParameter("Position", "P", description, GH_ParamAccess.item, Plane.WorldXY);
 
         protected static void RegisterExtrusionInputs(GH_InputParamManager pManager, bool tapered)
         {
-            pManager.AddParameter(new ProfileParam(), tapered ? "Start Profile" : "Profile", "Pf", tapered ? "Profile at the start of the extrusion, an area." : "Profile to extrude, an area.", GH_ParamAccess.item);
+            pManager.AddParameter(new ProfileParam(), tapered ? "Start Profile" : "Profile", "Pf", tapered ? "Profile at the start of the extrusion, an area." : "Profile to extrude, an area (or, with Cap false, an open curve).", GH_ParamAccess.item);
             if (tapered)
                 pManager.AddParameter(new ProfileParam(), "End Profile", "E",
                     "Profile at the end: a Derived Profile of the start profile, or a profile of the same type as a parameterised start profile.", GH_ParamAccess.item);
@@ -33,23 +49,25 @@ namespace IfcHopper.Components
             pManager.AddVectorParameter("Direction", "D", "Direction of the extrusion, in world coordinates; not in the profile plane. Z of Position by default.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Depth", "H", "Length of the extrusion along Direction, in document units; positive.", GH_ParamAccess.item);
             pManager[tapered ? 3 : 2].Optional = true;
+            AddCap(pManager, tapered);
         }
 
         protected static void RegisterRevolutionInputs(GH_InputParamManager pManager, bool tapered)
         {
-            pManager.AddParameter(new ProfileParam(), tapered ? "Start Profile" : "Profile", "Pf", tapered ? "Profile at the start of the revolution, an area." : "Profile to revolve, an area.", GH_ParamAccess.item);
+            pManager.AddParameter(new ProfileParam(), tapered ? "Start Profile" : "Profile", "Pf", tapered ? "Profile at the start of the revolution, an area." : "Profile to revolve, an area (or, with Cap false, an open curve).", GH_ParamAccess.item);
             if (tapered)
                 pManager.AddParameter(new ProfileParam(), "End Profile", "E",
                     "Profile at the end: a Derived Profile of the start profile, or a profile of the same type as a parameterised start profile.", GH_ParamAccess.item);
             AddPosition(pManager, "Plane of the profile; its origin and axes place the solid. World XY by default.");
             pManager.AddLineParameter("Axis", "A", "Axis of revolution, in world coordinates: a line in the XY plane of Position that does not cross the profile.", GH_ParamAccess.item);
             pManager.AddAngleParameter("Angle", "θ", "Angle of revolution, more than 0 and at most a whole turn. A whole turn by default.", GH_ParamAccess.item, 2 * Math.PI);
+            AddCap(pManager, tapered);
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddParameter(new SolidParam(), "Solid", "S", "IfcHopper solid, previewed as its faceted mesh; written to IFC as the solid.", GH_ParamAccess.item);
-            pManager.AddBrepParameter("Brep", "B", "The solid as a Rhino Brep, built only when this output is connected.", GH_ParamAccess.item);
+            pManager.AddParameter(new SolidParam(), "Solid", "S", "IfcHopper solid, previewed as its Brep; written to IFC as the solid.", GH_ParamAccess.item);
+            pManager.AddBrepParameter("Brep", "B", "The solid as a Rhino Brep (open when not capped), built only when this output is connected.", GH_ParamAccess.item);
         }
 
         /// <summary>The solid's position from a plane, in metres.</summary>
@@ -99,7 +117,9 @@ namespace IfcHopper.Components
             DA.SetData(0, new SolidGoo(solid));
             if (Params.Output[1].Recipients.Count == 0) return;
             var brep = SolidBreps.Of(solid, DocumentUnits.For(this));
-            if (brep == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Rhino could not build a closed Brep of this solid; the Solid output is unaffected.");
+            if (brep == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, solid.Capped
+                ? "Rhino could not build a closed Brep of this solid; the Solid output is unaffected."
+                : "Rhino could not build a Brep of this sweep; the Solid output is unaffected.");
             else DA.SetData(1, brep);
         }
     }
@@ -142,9 +162,10 @@ namespace IfcHopper.Components
             double depth = 0;
             if (!DA.GetData(i, ref depth)) return;
             depth = units.ToMetres(depth);
+            var cap = component.GetCap(DA);
             component.SetSolidOutputs(DA, () => tapered
-                ? new ExtrudedAreaSolidTapered(start, end, position, local, depth)
-                : new ExtrudedAreaSolid(start, position, local, depth));
+                ? new ExtrudedAreaSolidTapered(start, end, position, local, depth, capped: cap)
+                : new ExtrudedAreaSolid(start, position, local, depth, capped: cap));
         }
 
         private static double Dot(Vector3d v, double[] axis) => v.X * axis[0] + v.Y * axis[1] + v.Z * axis[2];
@@ -217,9 +238,10 @@ namespace IfcHopper.Components
                 return;
             }
             from[2] = along[2] = 0;
+            var cap = component.GetCap(DA);
             component.SetSolidOutputs(DA, () => tapered
-                ? new RevolvedAreaSolidTapered(start, end, position, from, along, angle)
-                : new RevolvedAreaSolid(start, position, from, along, angle));
+                ? new RevolvedAreaSolidTapered(start, end, position, from, along, angle, capped: cap)
+                : new RevolvedAreaSolid(start, position, from, along, angle, capped: cap));
         }
 
         protected override Bitmap Icon => Properties.Resources.Revolution;

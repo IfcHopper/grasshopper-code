@@ -47,7 +47,9 @@ namespace SampleBuilder
 
         private static IGH_ObjectProxy Find(Func<IGH_ObjectProxy, bool> match, string what)
         {
-            var found = Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && match(p)).ToList();
+            // An upgraded component keeps its old version, hidden and with the same name: take the visible one.
+            var found = Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && match(p))
+                .OrderBy(p => p.Exposure == GH_Exposure.hidden).ToList();
             if (found.Count == 0) throw new ArgumentException($"{what} not found.");
             return found[0];
         }

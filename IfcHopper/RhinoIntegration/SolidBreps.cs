@@ -7,14 +7,18 @@ using Rhino.Geometry;
 namespace IfcHopper
 {
     /// <summary>
-    /// Rhino Breps of extruded and revolved solids, in document units: exact for plain solids and tapered extrusions (ruled faces between
+    /// Rhino Breps of extruded and revolved solids (open when uncapped), in document units: exact for plain solids and tapered extrusions (ruled faces between
     /// matching segments of the start and end profiles), lofted through sections every 15° for tapered revolutions.
     /// </summary>
     internal static class SolidBreps
     {
-        /// <summary>The Brep of the solid, or null when the item has none or its faces do not join into one closed Brep.</summary>
+        /// <summary>
+        /// The Brep of the solid, or null when the item has none or its faces do not join into one closed Brep; an uncapped sweep gives its
+        /// open Brep, without the end faces.
+        /// </summary>
         public static Brep Of(BodyItem item, DocumentUnits units)
         {
+            if (item is CutBody cut) return Difference(cut, units);
             if (!(item is SweptAreaSolid solid)) return null;
             var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
             List<Brep> faces;
@@ -30,15 +34,31 @@ namespace IfcHopper
 
             // Composite profiles give one closed shell per region: one Brep holds them all.
             var joined = faces.Count == 1 ? faces.ToArray() : Brep.JoinBreps(faces, tolerance);
-            if (joined == null || joined.Length == 0 || joined.Any(b => !b.IsSolid)) return null;
+            if (joined == null || joined.Length == 0 || solid.Capped && joined.Any(b => !b.IsSolid)) return null;
             var brep = new Brep();
             foreach (var shell in joined)
             {
-                if (shell.SolidOrientation == BrepSolidOrientation.Inward) shell.Flip();
+                if (shell.IsSolid && shell.SolidOrientation == BrepSolidOrientation.Inward) shell.Flip();
                 brep.Append(shell);
             }
             brep.Transform(DocumentBlocks.ToTransform(solid.Position, units));
             return brep;
+        }
+
+        /// <summary>The Brep of a cut body: the Brep of its item minus those of its cuts (meshes as faceted Breps); null when Rhino fails.</summary>
+        private static Brep Difference(CutBody cut, DocumentUnits units)
+        {
+            var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
+            Brep BrepOf(BodyItem item) => item is MeshGeometry mesh ? Brep.CreateFromMesh(DocumentGeometry.ToRhino(mesh, units), true) : Of(item, units);
+            var body = BrepOf(cut.Body);
+            var cuts = cut.Cuts.Select(BrepOf).ToList();
+            if (body == null || cuts.Any(c => c == null)) return null;
+            var result = Brep.CreateBooleanDifference(new[] { body }, cuts, tolerance);
+            if (result == null) return null;
+            if (result.Length == 0) return new Brep();
+            var joined = new Brep();
+            foreach (var piece in result) joined.Append(piece);
+            return joined;
         }
 
         private static Vector3d Offset(ExtrudedAreaSolid solid, DocumentUnits units)
@@ -51,6 +71,13 @@ namespace IfcHopper
 
         private static List<Brep> Extrusion(ExtrudedAreaSolid solid, DocumentUnits units, double tolerance)
         {
+            if (!solid.Capped)
+            {
+                // Each segment of each curve (outer boundaries, holes, open lines) swept into a side face, one face per side as when capped;
+                // no end faces.
+                var offset = Offset(solid, units);
+                return ProfileCurves.Of(solid.SweptArea, units).SelectMany(Segments).Select(c => Surface.CreateExtrusion(c, offset)?.ToBrep()).ToList();
+            }
             var regions = Brep.CreatePlanarBreps(ProfileCurves.Of(solid.SweptArea, units), tolerance);
             if (regions == null) return null;
             var path = new LineCurve(Point3d.Origin, Point3d.Origin + Offset(solid, units));
@@ -68,7 +95,7 @@ namespace IfcHopper
             var start = ProfileCurves.Of(solid.SweptArea, units);
             var end = ProfileCurves.Of(solid.EndSweptArea, units);
             foreach (var curve in end) curve.Transform(offset);
-            return Swept(start, end, tolerance, (a, b) => Ruled(a, b));
+            return Swept(start, end, tolerance, (a, b) => Ruled(a, b), solid.Capped);
         }
 
         private static List<Brep> Revolution(RevolvedAreaSolid solid, DocumentUnits units, double tolerance)
@@ -83,7 +110,7 @@ namespace IfcHopper
                 if (surface == null) return null;
                 faces.Add(Brep.CreateFromRevSurface(surface, false, false));
             }
-            return WithCaps(faces, start, Rotated(start, solid.Angle, axis), solid.Angle, tolerance);
+            return solid.Capped ? WithCaps(faces, start, Rotated(start, solid.Angle, axis), solid.Angle, tolerance) : faces;
         }
 
         private static List<Brep> TaperedRevolution(RevolvedAreaSolidTapered solid, DocumentUnits units, double tolerance)
@@ -112,7 +139,7 @@ namespace IfcHopper
                 if (loft == null || loft.Length != 1) return null;
                 faces.Add(loft[0]);
             }
-            return WithCaps(faces, start, Rotated(end, solid.Angle, axis), solid.Angle, tolerance, tapered: true);
+            return solid.Capped ? WithCaps(faces, start, Rotated(end, solid.Angle, axis), solid.Angle, tolerance, tapered: true) : faces;
         }
 
         /// <summary>
@@ -163,8 +190,8 @@ namespace IfcHopper
             return tweens != null && tweens.Length == count ? tweens : null;
         }
 
-        /// <summary>The faces between matching segments of the start and end curves, and the two caps.</summary>
-        private static List<Brep> Swept(List<Curve> start, List<Curve> end, double tolerance, Func<Curve, Curve, Brep> face)
+        /// <summary>The faces between matching segments of the start and end curves, and the two caps when <paramref name="capped"/>.</summary>
+        private static List<Brep> Swept(List<Curve> start, List<Curve> end, double tolerance, Func<Curve, Curve, Brep> face, bool capped)
         {
             if (start.Count != end.Count) return null;
             var faces = new List<Brep>();
@@ -180,6 +207,7 @@ namespace IfcHopper
                     faces.Add(f);
                 }
             }
+            if (!capped) return faces;
             var caps = new[] { start, end }.Select(c => Brep.CreatePlanarBreps(c, tolerance)).ToList();
             if (caps.Any(c => c == null)) return null;
             faces.AddRange(caps.SelectMany(c => c));
