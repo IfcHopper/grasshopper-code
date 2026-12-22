@@ -1,6 +1,6 @@
 # Parametric geometry (1.2 design draft)
 
-Status: **draft.** Step 1 is implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked on 2026-12-22 against the EXPRESS of the pinned IFC4X3_ADD2 snapshot (see [Reference](DEVELOPMENT.md#reference-ifc-43-add2-specification)), IFC4 ADD2 TC1 and IFC2X3 TC1; recheck them against the formal release and the entity pages before implementing each step. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Step 1 and parts a and b of step 2 are implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked on 2026-12-22 against the EXPRESS of the pinned IFC4X3_ADD2 snapshot (see [Reference](DEVELOPMENT.md#reference-ifc-43-add2-specification)), IFC4 ADD2 TC1 and IFC2X3 TC1; recheck them against the formal release and the entity pages before implementing each step. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -47,7 +47,7 @@ Out of scope: presentation (transparency, presentation layers, curve and fill st
 | `IfcIndexedPolyCurve` | Yes | Yes | No |
 | Profiles | 23 types, `IfcOpenCrossProfileDef` 4.3 only | 22 types | No `IfcMirroredProfileDef`; crane rail profiles 2X3 only |
 
-What a schema lacks is downgraded with a warning, as for classes and attributes: to the nearest solid the schema has where one gives the same shape (a fixed reference sweep as a surface curve sweep when the reference is constant, indexed poly curves as polylines and trimmed circles), else to a faceted Brep or mesh.
+What a schema lacks is downgraded with a warning, as for classes and attributes: to the nearest solid the schema has where one gives the same shape (a fixed reference sweep as a surface curve sweep when the reference is constant), else to a faceted Brep or mesh. Curves need no warning: IFC2X3 gets the same curves exactly as polylines and trimmed circles instead of indexed poly curves. The profile fallbacks are listed [below](#profiles-step-2).
 
 ## Core model
 
@@ -174,7 +174,7 @@ The fastest route for each kind of item, since previews and Geometry outputs of 
 Each step can be merged separately.
 
 1. (Done) Core body items, profiles and curves; faceting moved from the reader to `Geometry/`, cached, and measured against the Rhino route. No change visible to users. See [below](#core-body-items-step-1).
-2. Profiles: all types, read and written; Profile, Curve Profile, the profile operators and Deconstruct Profile; `IfcIndexedPolyCurve` read. In parts: (a, done) every profile type in Core and read, see [below](#profiles-step-2); (b) writing them, with the schema downgrades; (c) the components and `IfcIndexedPolyCurve` for alignments.
+2. Profiles: all types, read and written; Profile, Curve Profile, the profile operators and Deconstruct Profile; `IfcIndexedPolyCurve` read. In parts: (a, done) every profile type in Core and read, see [below](#profiles-step-2); (b, done) writing them, with the schema downgrades; (c) the components and `IfcIndexedPolyCurve` for alignments.
 3. Extruded and revolved solids, plain and tapered: components, write, read, in place.
 4. Panel 6 - Geometry; new versions of Object, Modify Object, Element Type, Modify Element Type, Opening and the two Deconstruct components, with upgrade objects; mixed Bodies; types and mapped items; cut bodies.
 5. Advanced Breps: Rhino Breps written as `IfcAdvancedBrep`, read back as Breps; IFC2X3 faceted.
@@ -199,7 +199,7 @@ Checked by BodyItemTests (volumes of each profile and of slanted and downward ex
 
 ## Profiles (step 2)
 
-Part a: every IFC profile type is in Core and read from files. Writing them (part b) and the components (part c) follow.
+Part a: every IFC profile type is in Core and read from files. Part b: every type is written in each schema. The components (part c) follow.
 
 - **Types:** rectangle, rounded rectangle, hollow rectangle, circle, hollow circle, ellipse, trapezium, I, asymmetric I, L, T, U, C, Z and the two IFC2X3 crane rails (`ParameterizedProfiles.cs`); arbitrary closed (with or without holes), open, centre line, open cross (4.3), derived, mirrored and composite (`Profile.cs`). Each keeps its IFC attributes, with lengths in metres and slopes in radians; optional radii and slopes are null when not given.
 - **Areas and curves:** open and open cross profiles are curves (ProfileType CURVE, `Profile.IsCurve`), for swept surfaces; extruded solids refuse them, as `IfcSweptAreaSolid.SweptAreaType` asks. A composite profile cannot mix the two.
@@ -217,7 +217,29 @@ Part a: every IFC profile type is in Core and read from files. Writing them (par
   - Crane rails: straight edges, the head radius kept but not drawn (as IfcOpenShell for the A shape; the F shape follows the IFC2X3 figure).
 - **Reading:** every type above, including radii and slopes (converted from the file's angle unit), the IFC2X3 crane rails and asymmetric I sections. Files with rounded or sloped sections, or with the types not read before (rounded rectangle, trapezium, asymmetric I, Z, centre line, mirrored, crane rails), now show those shapes; before, the radii and slopes were ignored and the other types were skipped. Reading still gives meshes until step 3.
 
-Checked by ProfileTests: 25 cases against outlines drawn by IfcOpenShell 0.9 (`tools/ProfileReference/generate.py` writes them to `IfcHopper.Tests/ProfileReference/ifcopenshell-outlines.txt`). Both outlines lie within about 1 % of the largest radius of each other, so a radius on the wrong corner or a slope the wrong way fails. Hand-computed checks cover the sloped T flange, centre lines, open cross profiles, the F crane rail, mirrored and derived profiles, refused dimensions, and reading in IFC4X3 (millimetres and degrees) and IFC2X3.
+Writing (part b, `XbimEntityBuilder.Profiles.cs`):
+
+- **Once per value:** `NewProfile` writes a profile the first time it is given and returns the same entity after that, so solids that share a profile share its entity (step 3 uses it). Parents of derived and mirrored profiles are shared the same way. A composite profile that lists the same profile twice gets two entities, as its Profiles are a SET.
+- **Units:** lengths in the file's length unit, slopes, trims and operators' angles in its plane angle unit. Parameterised profiles write their Position only when they have one, except in IFC2X3, where it is mandatory (the identity when there is none).
+- **Curves:** an `IfcIndexedPolyCurve` of `IfcLineIndex` and `IfcArcIndex` over one 2D point list (IFC4, IFC4X3): each segment starts on the index the previous one ended on, a closed curve ends on index 1, and arcs give their start, middle and end. A curve with arcs of ellipses, and every curve with arcs in IFC2X3, is an `IfcCompositeCurve` of `IfcPolyline`s and `IfcTrimmedCurve`s of circles and ellipses (Cartesian trims, preferred, and angles; the sense from the arc's direction; all segments continuous when closed, the last discontinuous when open). IFC2X3 curves of lines only are one `IfcPolyline`. A whole circle or ellipse as a boundary is an `IfcCircle` or `IfcEllipse`. Arcs over half a turn are split in two; gaps between segments are bridged by lines and an outline that does not end where it starts is closed by a line, as Core draws them. Curves outside the XY plane are refused.
+- **Fallbacks**, each with a warning in Write IFC unless said otherwise:
+
+  | Profile | Schema | Written as | Lost |
+  | --- | --- | --- | --- |
+  | Mirrored | IFC2X3 | `IfcDerivedProfileDef` with the operator IFC4 derives for a mirror (Axis1 (−1, 0), Axis2 (0, 1)) | nothing; read back as a derived profile |
+  | Crane rails A and F | IFC4, IFC4X3 | `IfcArbitraryClosedProfileDef` of the drawn outline at its position, with its name | the type, dimensions and head radius |
+  | Open cross | IFC4, IFC2X3 | `IfcArbitraryOpenProfileDef` polyline through its points | widths, slopes and tags as values |
+  | I with flange edge radius or slope, asymmetric I with edge radii or slopes | IFC2X3 (no such attributes) | `IfcArbitraryClosedProfileDef` of the exact outline | the type and dimensions |
+  | Radius 0 | IFC2X3 (positive length measures) | left unset, the same sharp corner; no warning | 0 reads back as null |
+  | Derived with a shear | all (operators cannot shear) | faceted `IfcArbitraryClosedProfileDef` (or open polylines for curves) | exact arcs, the parent |
+  | Composite inside a composite | all (`IfcCompositeProfileDef.NoRecursion`) | one composite of all the parts | the inner labels |
+
+- **Reading fix:** xBIM 6.1.605 derives `Scl2` of an IFC4X3 `IfcCartesianTransformationOperator2DnonUniform` as 1 whatever its Scale2; the reader now computes Scl2 and Scl3 from Scale2 and Scale3 itself, so non-uniformly scaled derived profiles and mapped items read correctly.
+- **Faceting fix:** arcs read back from three points can sweep π plus a rounding error; their chords are now counted with a tolerance, so such an arc gets the same 12 chords as the written one instead of 13.
+
+Checked by ProfileWriteTests: 34 cases (every type, positions, holes, clockwise arcs, ellipse arcs, open outlines, every operator and each fallback) written in IFC4X3, IFC4 and IFC2X3 and read back through the reader: the same type and values, lengths and angles where the schema has them (also in millimetres and degrees), else the fallback type with its warning, and in all cases the same outline within 1e-9 m and the same area. Further tests check the curve entities of each schema (segment kinds, consecutive and closing indices, shared polyline end point, transitions, senses), sharing, non-uniform operators, zero radii and refused curves. The written files pass IfcOpenShell 0.9's schema and rule validation. IfcOpenShell 0.9.0.post1 draws the same areas within 1 % (chords; and the documented T slope), except: centre line profiles (0.39 instead of 0.2 for the test case), the F crane rail (not drawn), and derived and mirrored profiles, whose operators it applies twice (a move of 1 moves by 2, a quarter turn turns by a half, a mirror cancels out) even in a file written by IfcOpenShell itself. Step 10 should recheck this with the IfcOpenShell then current.
+
+Profile shapes are checked by ProfileTests: 25 cases against outlines drawn by IfcOpenShell 0.9 (`tools/ProfileReference/generate.py` writes them to `IfcHopper.Tests/ProfileReference/ifcopenshell-outlines.txt`). Both outlines lie within about 1 % of the largest radius of each other, so a radius on the wrong corner or a slope the wrong way fails. Hand-computed checks cover the sloped T flange, centre lines, open cross profiles, the F crane rail, mirrored and derived profiles, refused dimensions, and reading in IFC4X3 (millimetres and degrees) and IFC2X3.
 
 ## Tests
 

@@ -23,6 +23,9 @@ namespace IfcHopper.Core.Model
         /// <summary>Points from start to end; arcs are divided as <see cref="ProfileOutlines.CircleSegments"/> says.</summary>
         internal abstract List<double[]> Points();
 
+        /// <summary>The segment moved by <paramref name="transform"/>, which must be rigid and not mirror (arcs keep their shape).</summary>
+        internal abstract CurveSegment Transform(Affine transform);
+
         private protected static double[] CheckedPoint(double[] point, string parameter)
         {
             if (point == null || point.Length != 3 || point.Any(c => double.IsNaN(c) || double.IsInfinity(c)))
@@ -55,6 +58,8 @@ namespace IfcHopper.Core.Model
 
         /// <inheritdoc />
         public override CurveSegment Reversed() => new PolylineSegment(_points.Reverse());
+
+        internal override CurveSegment Transform(Affine transform) => new PolylineSegment(_points.Select(transform.Apply));
 
         internal override List<double[]> Points() => _points.Select(p => (double[])p.Clone()).ToList();
     }
@@ -137,11 +142,16 @@ namespace IfcHopper.Core.Model
         /// <inheritdoc />
         public override CurveSegment Reversed() => new ArcSegment(Position, SemiAxis1, SemiAxis2, StartAngle + Sweep, -Sweep, _end, _start);
 
-        private double[] At(double angle) => Position.Apply(new[] { SemiAxis1 * Math.Cos(angle), SemiAxis2 * Math.Sin(angle), 0.0 });
+        internal override CurveSegment Transform(Affine transform) =>
+            new ArcSegment(transform.Compose(Position), SemiAxis1, SemiAxis2, StartAngle, Sweep, _start == null ? null : transform.Apply(_start),
+                _end == null ? null : transform.Apply(_end));
+
+        /// <summary>The point at <paramref name="angle"/> (radians) on the full circle or ellipse.</summary>
+        internal double[] At(double angle) => Position.Apply(new[] { SemiAxis1 * Math.Cos(angle), SemiAxis2 * Math.Sin(angle), 0.0 });
 
         internal override List<double[]> Points()
         {
-            var segments = Math.Max(2, (int)Math.Ceiling(Math.Abs(Sweep) / (2 * Math.PI / ProfileOutlines.CircleSegments)));
+            var segments = Math.Max(2, (int)Math.Ceiling(Math.Abs(Sweep) / (2 * Math.PI / ProfileOutlines.CircleSegments) - 1e-9));
             var points = Enumerable.Range(0, segments + 1).Select(i => At(StartAngle + Sweep * i / segments)).ToList();
             if (_start != null) points[0] = (double[])_start.Clone();
             if (_end != null) points[segments] = (double[])_end.Clone();
@@ -190,6 +200,9 @@ namespace IfcHopper.Core.Model
             foreach (var segment in _segments) ProfileOutlines.Append(points, segment.Points());
             return points;
         }
+
+        /// <summary>The curve moved by <paramref name="transform"/>, which must be rigid and not mirror.</summary>
+        internal CompositeCurve Transform(Affine transform) => new CompositeCurve(_segments.Select(s => s.Transform(transform)));
 
         /// <summary>The points of a closed curve, without repeating the first point at the end.</summary>
         internal List<double[]> LoopPoints()

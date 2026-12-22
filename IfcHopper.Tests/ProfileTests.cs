@@ -317,28 +317,28 @@ namespace IfcHopper.Tests
             }
         }
 
-        private static XbimGeometryReader Reader(IModel ifc) =>
+        internal static XbimGeometryReader Reader(IModel ifc) =>
             new XbimGeometryReader(1, null, new List<string>(), new XbimGeometryReader.FacetCache(), new XbimGeometryReader.StyleIndex(ifc));
 
         private static Xbim.Ifc4x3.GeometryResource.IfcCartesianPoint P(IModel ifc, double x, double y) =>
             ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcCartesianPoint>(c => c.SetXY(x, y));
 
-        private static CompositeCurve Curve(params double[][] points) => new CompositeCurve(new[] { new PolylineSegment(points) });
+        internal static CompositeCurve Curve(params double[][] points) => new CompositeCurve(new[] { new PolylineSegment(points) });
 
-        private static Affine Rotation(double angle, double[] origin) =>
+        internal static Affine Rotation(double angle, double[] origin) =>
             new Affine(origin, new[] { Math.Cos(angle), Math.Sin(angle), 0 }, new[] { -Math.Sin(angle), Math.Cos(angle), 0 }, Up);
 
         /// <summary>Area of a profile, from the volume of a unit-depth extrusion of it.</summary>
-        private static double Area(Profile profile) => new ExtrudedAreaSolid(profile, Affine.Identity, Up, 1).ToMesh().SignedVolume();
+        internal static double Area(Profile profile) => new ExtrudedAreaSolid(profile, Affine.Identity, Up, 1).ToMesh().SignedVolume();
 
         private static bool IsClosedSolid(Profile profile) => new ExtrudedAreaSolid(profile, Affine.Identity, Up, 1).ToMesh().IsClosed;
 
-        private static List<double[]> Segments(Profile profile) =>
+        internal static List<double[]> Segments(Profile profile) =>
             profile.Regions().SelectMany(r => new[] { r.Outer }.Concat(r.Holes))
                 .SelectMany(loop => loop.Select((p, i) => new[] { p[0], p[1], loop[(i + 1) % loop.Count][0], loop[(i + 1) % loop.Count][1] })).ToList();
 
         /// <summary>The largest distance from an end point of <paramref name="from"/> to the nearest segment of <paramref name="to"/>.</summary>
-        private static double Farthest(List<double[]> from, List<double[]> to) =>
+        internal static double Farthest(List<double[]> from, List<double[]> to) =>
             from.SelectMany(s => new[] { (s[0], s[1]), (s[2], s[3]) }).Max(p => to.Min(s => SegmentDistance(p.Item1, p.Item2, s)));
 
         private static double SegmentDistance(double x, double y, double[] s)

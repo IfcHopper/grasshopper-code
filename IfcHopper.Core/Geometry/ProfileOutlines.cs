@@ -218,7 +218,7 @@ namespace IfcHopper.Core.Geometry
             var angle = Math.Atan2(Dot(end, e2), Dot(end, e1));
             if (angle <= 0) angle += 2 * Math.PI;
 
-            var segments = Math.Max(2, (int)Math.Ceiling(angle / (2 * Math.PI / CircleSegments)));
+            var segments = Math.Max(2, (int)Math.Ceiling(angle / (2 * Math.PI / CircleSegments) - 1e-9));
             return Enumerable.Range(0, segments + 1).Select(i => angle * i / segments)
                 .Select(t => Add(center, Add(Scale(e1, radius * Math.Cos(t)), Scale(e2, radius * Math.Sin(t))))).ToList();
         }

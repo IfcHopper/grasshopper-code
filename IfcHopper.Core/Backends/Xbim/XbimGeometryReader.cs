@@ -418,10 +418,12 @@ namespace IfcHopper.Core.Backends.Xbim
             var y = op.Axis2 != null ? Direction(op.Axis2) : Cross(z, x);
             y = Normalize(Subtract(Subtract(y, Scale(x, Dot(y, x))), Scale(z, Dot(y, z))));
 
+            // Scl2 = NVL(Scale2, Scl) and Scl3 = NVL(Scale3, Scl), computed here: xBIM 6.1.605 derives Scl2 as 1 for IFC4X3
+            // IfcCartesianTransformationOperator2DnonUniform even when Scale2 is set (ProfileWriteTests). Keep this while that release is used.
             var scale = Double(op.Scl);
-            var scaleY = op is IIfcCartesianTransformationOperator3DnonUniform n3 ? Double(n3.Scl2)
-                : op is IIfcCartesianTransformationOperator2DnonUniform n2 ? Double(n2.Scl2) : scale;
-            var scaleZ = op is IIfcCartesianTransformationOperator3DnonUniform n3z ? Double(n3z.Scl3) : scale;
+            var scaleY = op is IIfcCartesianTransformationOperator3DnonUniform n3 ? Optional(n3.Scale2) ?? scale
+                : op is IIfcCartesianTransformationOperator2DnonUniform n2 ? Optional(n2.Scale2) ?? scale : scale;
+            var scaleZ = op is IIfcCartesianTransformationOperator3DnonUniform n3z ? Optional(n3z.Scale3) ?? scale : scale;
             return new Affine(op.LocalOrigin != null ? Point(op.LocalOrigin) : new[] { 0.0, 0, 0 }, Scale(x, scale), Scale(y, scaleY), Scale(z, scaleZ));
         }
 
