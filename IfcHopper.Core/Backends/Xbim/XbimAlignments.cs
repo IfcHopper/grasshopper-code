@@ -115,26 +115,9 @@ namespace IfcHopper.Core.Backends.Xbim
         // them recognised as the default, so the objects keep following the curve when it is edited.
         private static bool IsIdentity(Placement axes) => Same(axes.XAxis, new[] { 1.0, 0, 0 }, 1e-7) && Same(axes.ZAxis, new[] { 0, 0, 1.0 }, 1e-7);
 
-        /// <summary>
-        /// Curve-aligned frame at <paramref name="distance"/>, moved as IfcPointByDistanceExpression says: by the lateral offset horizontally to
-        /// the left, the vertical one perpendicular to the curve in its vertical plane (tilted by the gradient, not by the cant) and the
-        /// longitudinal one along its tangent. Cant tilts the axes but not the offsets. All in the unit of the curve.
-        /// </summary>
-        public static Affine CurveFrame(AlignmentCurve curve, double distance, double lateral = 0, double vertical = 0, double longitudinal = 0)
-        {
-            var (point, angle, tilt) = curve.At(distance);
-            var axes = AlignmentCurve.Axes(angle, tilt);
-            var gradient = vertical != 0 || longitudinal != 0 ? curve.Gradient(distance) : 0;
-            AlignmentCurve.Displace(point, angle, gradient, lateral, vertical);
-            if (longitudinal != 0)
-            {
-                var along = longitudinal / Math.Sqrt(1 + gradient * gradient);
-                point[0] += along * Math.Cos(angle);
-                point[1] += along * Math.Sin(angle);
-                point[2] += along * gradient;
-            }
-            return new Affine(point, axes.X, axes.Y, axes.Z);
-        }
+        /// <summary>The frame of <paramref name="curve"/> at a distance, moved by offsets: see <see cref="AlignmentCurve.Frame"/>.</summary>
+        public static Affine CurveFrame(AlignmentCurve curve, double distance, double lateral = 0, double vertical = 0, double longitudinal = 0) =>
+            curve.Frame(distance, lateral, vertical, longitudinal);
 
         /// <summary>Curve, distance along and lateral, vertical and longitudinal offsets of a linear placement, in file units.</summary>
         public (AlignmentCurve Curve, double Distance, double Lateral, double Vertical, double Longitudinal) Expression(IfcAxis2PlacementLinear placement)

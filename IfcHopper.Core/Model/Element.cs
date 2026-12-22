@@ -71,20 +71,13 @@ namespace IfcHopper.Core.Model
         {
             _type = new Lazy<ElementType>(() => type);
             _typeTransform = new Lazy<Affine>(() => transform);
-            ReplaceGeometryOnAccess(() => type.Geometry.Select(mesh => Placed(mesh, transform)));
-        }
-
-        /// <summary>A mesh moved by <paramref name="transform"/>, its faces reversed when the transform mirrors.</summary>
-        private static MeshGeometry Placed(MeshGeometry mesh, Affine transform)
-        {
-            var placed = mesh.Transform(transform.Apply);
-            return transform.IsMirrored ? placed.Flip() : placed;
+            ReplaceBodyOnAccess(() => type.Body.Select(item => item.Transform(transform)));
         }
 
         /// <inheritdoc />
-        public override void ReplaceGeometry(IEnumerable<MeshGeometry> meshes)
+        public override void ReplaceBody(IEnumerable<BodyItem> items)
         {
-            base.ReplaceGeometry(meshes);
+            base.ReplaceBody(items);
             _typeTransform = new Lazy<Affine>(() => null);
         }
 
@@ -95,7 +88,9 @@ namespace IfcHopper.Core.Model
         public void MoveGeometry(Placement from, Placement to)
         {
             Func<double[], double[]> move = p => to.PointToWorld(from.PointToLocal(p));
-            MapGeometry(m => m.Transform(move));
+            var rigid = to.Compose(Placement.World.RelativeTo(from)).ToAffine();
+            // Meshes keep the point mapping they always had; solids move their position.
+            MapBody(item => item is MeshGeometry mesh ? mesh.Transform(move) : item.Transform(rigid));
             var transform = _typeTransform;
             _typeTransform = new Lazy<Affine>(() => transform.Value == null ? null : Moved(transform.Value, move));
 

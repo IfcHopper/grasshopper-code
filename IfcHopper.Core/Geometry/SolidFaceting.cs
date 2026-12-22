@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using IfcHopper.Core.Model;
+using static IfcHopper.Core.Geometry.ProfileOutlines;
+using static IfcHopper.Core.Geometry.Vector3;
+
+namespace IfcHopper.Core.Geometry
+{
+    /// <summary>
+    /// Facets solids directly from their parameters, without building a boundary representation first: the cheapest route for previews
+    /// of large models (see docs/PARAMETRIC_GEOMETRY.md, Faceting and preview). Results are in the coordinates of the solid.
+    /// </summary>
+    internal static class SolidFaceting
+    {
+        /// <summary>A closed local mesh as a body mesh, turned outwards when its faces point inwards.</summary>
+        internal static MeshGeometry ToMesh(LocalMesh local, Colour colour)
+        {
+            var mesh = new MeshGeometry(local.Vertices, local.Faces, local.Closed, colour);
+            return mesh.IsClosed && mesh.SignedVolume() < 0 ? mesh.Flip() : mesh;
+        }
+
+        /// <summary>
+        /// Profile regions extruded by <paramref name="direction"/> × <paramref name="depth"/>, then placed by <paramref name="position"/>:
+        /// caps keep the profile holes, side faces point outwards.
+        /// </summary>
+        internal static LocalMesh Extrusion(List<Region> regions, double[] direction, double depth, Affine position)
+        {
+            var offset = Scale(direction, depth);
+            var mesh = new LocalMesh { Closed = true };
+            foreach (var region in regions)
+            {
+                var loops = new[] { Oriented(region.Outer, true) }.Concat(region.Holes.Select(h => Oriented(h, false))).ToList();
+                var bottom = loops.Select(l => mesh.AddLoop(l)).ToList();
+                var top = loops.Select(l => mesh.AddLoop(l.Select(p => Add(p, offset)))).ToList();
+
+                mesh.AddFace(top[0], top.Skip(1).ToList());
+                mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
+                for (int k = 0; k < loops.Count; k++)
+                    for (int i = 0, n = bottom[k].Count; i < n; i++)
+                        mesh.Faces.Add(new[] { bottom[k][i], bottom[k][(i + 1) % n], top[k][(i + 1) % n], top[k][i] });
+            }
+
+            if (offset[2] < 0) mesh.Faces.ForEach(Array.Reverse);
+            for (int i = 0; i < mesh.Vertices.Count; i++) mesh.Vertices[i] = position.Apply(mesh.Vertices[i]);
+            return mesh;
+        }
+
+        /// <summary>
+        /// Cross sections swept along an alignment curve (IfcSectionedSolidHorizontal): each section lies in the vertical plane across the
+        /// horizontal tangent (section X to the left, Y up, tilted by cant), and consecutive sections are interpolated linearly, point by point.
+        /// </summary>
+        /// <param name="curve">The directrix.</param>
+        /// <param name="positions">Distance along, lateral and vertical offset of each section, in the unit of the curve; at least two.</param>
+        /// <param name="sections">The regions of each section; all with the same number of regions, holes and points.</param>
+        /// <param name="chordTolerance">Largest distance between the sampled and the true directrix, in the unit of the curve.</param>
+        /// <exception cref="NotSupportedException">The positions and sections do not match.</exception>
+        internal static LocalMesh Sectioned(AlignmentCurve curve, List<(double Distance, double Lateral, double Vertical)> positions,
+            List<List<Region>> sections, double chordTolerance)
+        {
+            if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
+            if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");
+
+            // Orient every section like the first one, so interpolated loops keep their correspondence.
+            var reverse = sections[0].Select(r => (Outer: Area(r.Outer) < 0, Holes: r.Holes.Select(h => Area(h) > 0).ToList())).ToList();
+            sections = sections.Select(s => s.Select((r, i) => new Region
+            {
+                Outer = reverse[i].Outer ? Enumerable.Reverse(r.Outer).ToList() : r.Outer,
+                Holes = r.Holes.Select((h, j) => reverse[i].Holes[j] ? Enumerable.Reverse(h).ToList() : h).ToList(),
+            }).ToList()).ToList();
+
+            var mesh = new LocalMesh { Closed = true };
+            var rings = new List<List<(List<int> Outer, List<List<int>> Holes)>>();
+            var reach = sections.SelectMany(s => s).SelectMany(r => r.Outer).Max(p => Math.Sqrt(p[0] * p[0] + p[1] * p[1]));
+            foreach (var s in curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, chordTolerance, reach))
+            {
+                var span = 0;
+                while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;
+                var (a, b) = (positions[span], positions[span + 1]);
+                var f = b.Distance > a.Distance ? Math.Max(0, Math.Min(1, (s - a.Distance) / (b.Distance - a.Distance))) : 0;
+                var frame = curve.Frame(s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical));
+
+                List<int> Ring(List<double[]> from, List<double[]> to) =>
+                    mesh.AddLoop(from.Select((p, i) => frame.Apply(new[] { 0, p[0] + f * (to[i][0] - p[0]), p[1] + f * (to[i][1] - p[1]) })));
+                rings.Add(sections[span].Select((r, i) => (Ring(r.Outer, sections[span + 1][i].Outer),
+                    r.Holes.Select((h, j) => Ring(h, sections[span + 1][i].Holes[j])).ToList())).ToList());
+            }
+
+            var first = rings[0];
+            var last = rings[rings.Count - 1];
+            for (int r = 0; r < first.Count; r++)
+            {
+                mesh.AddFace(Enumerable.Reverse(first[r].Outer).ToList(), first[r].Holes);
+                mesh.AddFace(last[r].Outer, last[r].Holes);
+            }
+            for (int k = 0; k + 1 < rings.Count; k++)
+                for (int r = 0; r < rings[k].Count; r++)
+                    foreach (var (loop, next) in new[] { (rings[k][r].Outer, rings[k + 1][r].Outer) }.Concat(rings[k][r].Holes.Zip(rings[k + 1][r].Holes, (h, n) => (h, n))))
+                        for (int i = 0, n = loop.Count; i < n; i++)
+                            mesh.Faces.Add(new[] { loop[i], loop[(i + 1) % n], next[(i + 1) % n], next[i] });
+            return mesh;
+        }
+
+        private static bool SameStructure(List<Region> a, List<Region> b) =>
+            a.Count == b.Count && a.Zip(b, (x, y) => x.Outer.Count == y.Outer.Count && x.Holes.Count == y.Holes.Count &&
+                x.Holes.Zip(y.Holes, (h, k) => h.Count == k.Count).All(same => same)).All(same => same);
+    }
+}

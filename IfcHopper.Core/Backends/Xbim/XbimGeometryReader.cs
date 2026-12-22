@@ -9,7 +9,6 @@ using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
 using static IfcHopper.Core.Geometry.Vector3;
-using static IfcHopper.Core.Geometry.ProfileOutlines;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -266,7 +265,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcFacetedBrep brep: return Faces(brep.Outer.CfsFaces, true);
                 case IIfcShellBasedSurfaceModel model: return Faces(model.SbsmBoundary.OfType<IIfcConnectedFaceSet>().SelectMany(s => s.CfsFaces), false);
                 case IIfcFaceBasedSurfaceModel model: return Faces(model.FbsmFaces.SelectMany(s => s.CfsFaces), false);
-                case IIfcExtrudedAreaSolid solid: return Extrusion(solid);
+                case IIfcExtrudedAreaSolid solid: return Extrusion(solid).FacetLocal();
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid: return SectionedSolid(solid);
                 case IIfcBooleanResult boolean: return Clipping(boolean);
                 default: throw Unsupported(item);
@@ -365,32 +364,14 @@ namespace IfcHopper.Core.Backends.Xbim
             return points;
         }
 
-        /// <summary>Profile extruded along its direction: caps keep the profile holes, side faces point outwards.</summary>
-        private LocalMesh Extrusion(IIfcExtrudedAreaSolid solid)
-        {
-            var offset = Scale(Normalize(Direction(solid.ExtrudedDirection)), Double(solid.Depth));
-            var mesh = new LocalMesh { Closed = true };
-            foreach (var region in Profile(solid.SweptArea))
-            {
-                var loops = new[] { Oriented(region.Outer, true) }.Concat(region.Holes.Select(h => Oriented(h, false))).ToList();
-                var bottom = loops.Select(l => mesh.AddLoop(l)).ToList();
-                var top = loops.Select(l => mesh.AddLoop(l.Select(p => Add(p, offset)))).ToList();
-
-                mesh.AddFace(top[0], top.Skip(1).ToList());
-                mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
-                for (int k = 0; k < loops.Count; k++)
-                    for (int i = 0, n = bottom[k].Count; i < n; i++)
-                        mesh.Faces.Add(new[] { bottom[k][i], bottom[k][(i + 1) % n], top[k][(i + 1) % n], top[k][i] });
-            }
-
-            if (offset[2] < 0) mesh.Faces.ForEach(Array.Reverse);
-            if (solid.Position != null)
-            {
-                var position = Axis(solid.Position);
-                for (int i = 0; i < mesh.Vertices.Count; i++) mesh.Vertices[i] = position.Apply(mesh.Vertices[i]);
-            }
-            return mesh;
-        }
+        /// <summary>
+        /// The Core extrusion of an IFC one, in file units (converted to metres with the rest of the mesh by <see cref="ToWorld"/>).
+        /// </summary>
+        /// <exception cref="NotSupportedException">The profile is not supported.</exception>
+        /// <exception cref="ArgumentException">The extrusion is invalid, e.g. a direction in the profile plane.</exception>
+        internal ExtrudedAreaSolid Extrusion(IIfcExtrudedAreaSolid solid) =>
+            new ExtrudedAreaSolid(ProfileOf(solid.SweptArea), solid.Position != null ? Axis(solid.Position) : Affine.Identity,
+                Direction(solid.ExtrudedDirection), Double(solid.Depth));
 
         /// <summary>
         /// Cross sections swept along the directrix: each profile lies in the vertical plane across the horizontal tangent
@@ -401,53 +382,9 @@ namespace IfcHopper.Core.Backends.Xbim
             var curve = _alignments.Curve(solid.Directrix);
             // A longitudinal offset moves a cross section along the directrix; vertical offsets are perpendicular to it, as IFC 4.3 measures them.
             var positions = solid.CrossSectionPositions.Select(_alignments.Expression).Select(e => (Distance: e.Distance + e.Longitudinal, e.Lateral, e.Vertical)).ToList();
-            var sections = solid.CrossSections.Select(p => Profile(p).ToList()).ToList();
-            if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
-            if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");
-
-            // Orient every section like the first one, so interpolated loops keep their correspondence.
-            var reverse = sections[0].Select(r => (Outer: Area(r.Outer) < 0, Holes: r.Holes.Select(h => Area(h) > 0).ToList())).ToList();
-            sections = sections.Select(s => s.Select((r, i) => new Region
-            {
-                Outer = reverse[i].Outer ? Enumerable.Reverse(r.Outer).ToList() : r.Outer,
-                Holes = r.Holes.Select((h, j) => reverse[i].Holes[j] ? Enumerable.Reverse(h).ToList() : h).ToList(),
-            }).ToList()).ToList();
-
-            var mesh = new LocalMesh { Closed = true };
-            var rings = new List<List<(List<int> Outer, List<List<int>> Holes)>>();
-            var reach = sections.SelectMany(s => s).SelectMany(r => r.Outer).Max(p => Math.Sqrt(p[0] * p[0] + p[1] * p[1]));
-            foreach (var s in curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, ChordTolerance / _toMetres, reach))
-            {
-                var span = 0;
-                while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;
-                var (a, b) = (positions[span], positions[span + 1]);
-                var f = b.Distance > a.Distance ? Math.Max(0, Math.Min(1, (s - a.Distance) / (b.Distance - a.Distance))) : 0;
-                var frame = XbimAlignments.CurveFrame(curve, s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical));
-
-                List<int> Ring(List<double[]> from, List<double[]> to) =>
-                    mesh.AddLoop(from.Select((p, i) => frame.Apply(new[] { 0, p[0] + f * (to[i][0] - p[0]), p[1] + f * (to[i][1] - p[1]) })));
-                rings.Add(sections[span].Select((r, i) => (Ring(r.Outer, sections[span + 1][i].Outer),
-                    r.Holes.Select((h, j) => Ring(h, sections[span + 1][i].Holes[j])).ToList())).ToList());
-            }
-
-            var first = rings[0];
-            var last = rings[rings.Count - 1];
-            for (int r = 0; r < first.Count; r++)
-            {
-                mesh.AddFace(Enumerable.Reverse(first[r].Outer).ToList(), first[r].Holes);
-                mesh.AddFace(last[r].Outer, last[r].Holes);
-            }
-            for (int k = 0; k + 1 < rings.Count; k++)
-                for (int r = 0; r < rings[k].Count; r++)
-                    foreach (var (loop, next) in new[] { (rings[k][r].Outer, rings[k + 1][r].Outer) }.Concat(rings[k][r].Holes.Zip(rings[k + 1][r].Holes, (h, n) => (h, n))))
-                        for (int i = 0, n = loop.Count; i < n; i++)
-                            mesh.Faces.Add(new[] { loop[i], loop[(i + 1) % n], next[(i + 1) % n], next[i] });
-            return mesh;
+            var sections = solid.CrossSections.Select(p => ProfileOf(p).Regions()).ToList();
+            return SolidFaceting.Sectioned(curve, positions, sections, ChordTolerance / _toMetres);
         }
-
-        private static bool SameStructure(List<Region> a, List<Region> b) =>
-            a.Count == b.Count && a.Zip(b, (x, y) => x.Outer.Count == y.Outer.Count && x.Holes.Count == y.Holes.Count &&
-                x.Holes.Zip(y.Holes, (h, k) => h.Count == k.Count).All(same => same)).All(same => same);
 
         internal static Affine FromMatrix(global::Xbim.Common.Geometry.XbimMatrix3D m) =>
             new Affine(new[] { m.OffsetX, m.OffsetY, m.OffsetZ }, new[] { m.M11, m.M12, m.M13 }, new[] { m.M21, m.M22, m.M23 }, new[] { m.M31, m.M32, m.M33 });

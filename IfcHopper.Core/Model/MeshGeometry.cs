@@ -2,14 +2,15 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using IfcHopper.Core.Geometry;
 
 namespace IfcHopper.Core.Model
 {
     /// <summary>
-    /// Polygon mesh in world coordinates (metres), written as an IfcPolygonalFaceSet in the element's Body representation.
-    /// Every element geometry is faceted to meshes, on write and on read.
+    /// Polygon mesh in world coordinates (metres), written as an IfcPolygonalFaceSet in the element's Body representation
+    /// (IfcFacetedBrep or IfcFaceBasedSurfaceModel in IFC2X3).
     /// </summary>
-    public sealed class MeshGeometry
+    public sealed class MeshGeometry : BodyItem
     {
         private readonly ArrayCopies<double> _vertices;
         private readonly ArrayCopies<int> _faces;
@@ -23,13 +24,9 @@ namespace IfcHopper.Core.Model
         /// <summary>True when the mesh encloses a volume.</summary>
         public bool IsClosed { get; }
 
-        /// <summary>Surface colour, written as an IfcStyledItem; null when not styled.</summary>
-        public Colour Colour { get; }
-
         /// <summary>Creates a mesh; throws when a vertex has no 3 coordinates or a face is too small or out of range.</summary>
-        public MeshGeometry(IEnumerable<double[]> vertices, IEnumerable<int[]> faces, bool isClosed = false, Colour colour = null)
+        public MeshGeometry(IEnumerable<double[]> vertices, IEnumerable<int[]> faces, bool isClosed = false, Colour colour = null) : base(colour)
         {
-            Colour = colour;
             _vertices = new ArrayCopies<double>(vertices.Select(v => CopyVertex(v, nameof(vertices))).ToArray());
             _faces = new ArrayCopies<int>(faces.Select(f => f == null
                 ? throw new ArgumentException("Faces cannot be null.", nameof(faces))
@@ -45,12 +42,11 @@ namespace IfcHopper.Core.Model
             IsClosed = isClosed;
         }
 
-        private MeshGeometry(ArrayCopies<double> vertices, ArrayCopies<int> faces, bool isClosed, Colour colour)
+        private MeshGeometry(ArrayCopies<double> vertices, ArrayCopies<int> faces, bool isClosed, Colour colour) : base(colour)
         {
             Vertices = _vertices = vertices;
             Faces = _faces = faces;
             IsClosed = isClosed;
-            Colour = colour;
         }
 
         private static double[] CopyVertex(double[] vertex, string parameter) =>
@@ -65,7 +61,20 @@ namespace IfcHopper.Core.Model
             new MeshGeometry(_vertices, new ArrayCopies<int>(_faces.Storage.Select(f => f.Reverse().ToArray()).ToArray()), IsClosed, Colour);
 
         /// <summary>A copy with another colour (null removes it).</summary>
-        public MeshGeometry WithColour(Colour colour) => new MeshGeometry(_vertices, _faces, IsClosed, colour);
+        public new MeshGeometry WithColour(Colour colour) => new MeshGeometry(_vertices, _faces, IsClosed, colour);
+
+        /// <summary>A copy moved by <paramref name="transform"/>, its faces reversed when the transform mirrors.</summary>
+        /// <exception cref="ArgumentNullException"><paramref name="transform"/> is null.</exception>
+        public new MeshGeometry Transform(Affine transform)
+        {
+            if (transform == null) throw new ArgumentNullException(nameof(transform));
+            var placed = Transform(transform.Apply);
+            return transform.IsMirrored ? placed.Flip() : placed;
+        }
+
+        private protected override MeshGeometry Facet() => this;
+        private protected override BodyItem Recoloured(Colour colour) => WithColour(colour);
+        private protected override BodyItem Transformed(Affine transform) => Transform(transform);
 
         /// <summary>Signed enclosed volume in m³ (divergence theorem): positive when the faces of a closed mesh point outwards.</summary>
         public double SignedVolume()

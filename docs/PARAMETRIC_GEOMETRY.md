@@ -1,6 +1,6 @@
 # Parametric geometry (1.2 design draft)
 
-Status: **draft.** Nothing is implemented yet. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked on 2026-12-22 against the EXPRESS of the pinned IFC4X3_ADD2 snapshot (see [Reference](DEVELOPMENT.md#reference-ifc-43-add2-specification)), IFC4 ADD2 TC1 and IFC2X3 TC1; recheck them against the formal release and the entity pages before implementing each step. Scope decisions are listed [at the end](#decisions).
+Status: **draft.** Step 1 is implemented. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked on 2026-12-22 against the EXPRESS of the pinned IFC4X3_ADD2 snapshot (see [Reference](DEVELOPMENT.md#reference-ifc-43-add2-specification)), IFC4 ADD2 TC1 and IFC2X3 TC1; recheck them against the formal release and the entity pages before implementing each step. Scope decisions are listed [at the end](#decisions).
 
 ## Goal
 
@@ -141,7 +141,15 @@ The fastest route for each kind of item, since previews and Geometry outputs of 
 - **Advanced Breps and general booleans in the plugin:** Core cannot facet trimmed NURBS surfaces or compute solid booleans robustly. The plugin meshes Breps with Rhino and subtracts with Rhino mesh booleans, as it does for openings now. Core callers without the plugin get these items reported as skipped.
 - **Cached:** each item is faceted once per tolerance and kept with it, so repeated solves and redraws reuse the mesh; editing an item makes a new one.
 - **Brep outputs on demand:** the Brep output of the geometry components is built only when something is connected to it.
-- Step 1 measures this on the synthetic wall models of [PREVIEW.md](PREVIEW.md) with extruded bodies, against the Rhino route, before the choice is final.
+- **Measured** with `--profile-faceting 1000` (SampleBuilder; headless Rhino 8.38, .NET 8, Windows x64, Debug build, 2026-12-22): 1,000 solids of each kind, far from the origin, from new solids to display meshes. Core faceting includes the plugin's conversion to a Rhino mesh; the Rhino route builds an `Extrusion`, meshes its Brep and prepares the mesh the same way.
+
+  | Solids | Core | Rhino, default meshing | Rhino, `FastRenderMesh` |
+  | --- | ---: | ---: | ---: |
+  | Walls (rectangle 4 × 0.2, 3 m) | 34 ms, 6 faces | 774 ms, 56 faces | 265 ms, 6 faces |
+  | Columns (circle r 0.25, 3 m) | 120 ms, 68 faces | 15,289 ms, 7,247 faces | 1,013 ms, 92 faces |
+  | Beams (I 0.2 × 0.4, 6 m) | 75 ms, 32 faces | 6,543 ms, 1,088 faces | 669 ms, 24 faces |
+
+  Core is about 8 times faster than Rhino's coarsest meshing at a similar number of faces, and 30 to 130 times faster than the default meshing, which the plugin uses for Breps today. The default meshing also gives far more faces than a preview needs; step 5 should choose the meshing of advanced Breps with this in mind.
 
 ## Writing
 
@@ -165,7 +173,7 @@ The fastest route for each kind of item, since previews and Geometry outputs of 
 
 Each step can be merged separately.
 
-1. Core body items, profiles and curves; faceting moved from the reader to `Geometry/`, cached, and measured against the Rhino route. No change visible to users.
+1. (Done) Core body items, profiles and curves; faceting moved from the reader to `Geometry/`, cached, and measured against the Rhino route. No change visible to users. See [below](#core-body-items-step-1).
 2. Profiles: all types, read and written; Profile, Curve Profile, the profile operators and Deconstruct Profile; `IfcIndexedPolyCurve` read.
 3. Extruded and revolved solids, plain and tapered: components, write, read, in place.
 4. Panel 6 - Geometry; new versions of Object, Modify Object, Element Type, Modify Element Type, Opening and the two Deconstruct components, with upgrade objects; mixed Bodies; types and mapped items; cut bodies.
@@ -177,6 +185,17 @@ Each step can be merged separately.
 10. Sample 20 (parametric geometry), documentation, release notes; written files checked in IfcOpenShell and the ifclite viewer.
 
 Steps 1 to 4 can ship in an early beta.
+
+## Core body items (step 1)
+
+- `BodyItem` is the base of every item; `MeshGeometry` is one. Items are immutable: `WithColour` and `Transform` return new items, and `ToMesh` facets once and keeps the mesh. A rigid transform keeps a solid a solid; another transform (scaling, mirroring) gives its mesh.
+- `ProductDefinition.Body` holds the items. `Geometry` is the faceted view of it and stays the same list while the body is unchanged; changes to that list replace the body with its meshes the next time the body is used, so scripts that edit `Geometry` keep working. It is not marked obsolete yet: that comes with the new components (step 4), when the plugin's own uses move to `Body`.
+- Profiles and curves: `ArbitraryProfile`, `DerivedProfile`, `CompositeProfile` and the parameterised profiles the reader already read (rectangle, hollow rectangle, circle, hollow circle, ellipse, I, L, T, U, C), on `CompositeCurve`s of `PolylineSegment`s and `ArcSegment`s (circles and ellipses). Step 2 adds the other profile types and their fillet radii.
+- `ExtrudedAreaSolid` refuses what IFC does not allow (a direction in the profile plane, a depth that is not positive), and so do the profiles (dimensions that are not positive, walls too thick). A file with such an item now lists it in SkippedGeometry instead of drawing a flat or inside-out shape.
+- The reader builds Core profiles and extrusions from the file (in file units) and facets them through Core, with the same results as before. It still gives meshes: reading extrusions as solids is step 3. The sectioned solid faceting is in `SolidFaceting`, and the curve frame of linear placements in `AlignmentCurve.Frame`.
+- Writing is unchanged: every item that is not a mesh is written faceted until step 3.
+
+Checked by BodyItemTests (volumes of each profile and of slanted and downward extrusions, arcs, refused values, transforms, colours, the mesh view and copies, moved elements and type instances, writing) and by all earlier tests, unchanged.
 
 ## Tests
 

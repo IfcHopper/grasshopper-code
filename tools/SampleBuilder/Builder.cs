@@ -108,6 +108,14 @@ namespace SampleBuilder
                         Path.Combine(root, "artifacts", "profile"));
                 }
 
+                var faceting = Array.IndexOf(args, "--profile-faceting");
+                if (faceting >= 0)
+                {
+                    if (faceting + 1 >= args.Length || !int.TryParse(args[faceting + 1], out var solids) || solids < 1)
+                        throw new ArgumentException("--profile-faceting needs a positive number of solids.");
+                    return FacetingProfile.Run(solids, objectProxy.CreateInstance().GetType().Assembly);
+                }
+
                 if (args.Contains("--check-goo"))
                 {
                     GooChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
