@@ -1,0 +1,206 @@
+# Parametric geometry (1.2 design draft)
+
+Status: **draft.** Nothing is implemented yet. Scope comes from the [release plan](DEVELOPMENT.md#release-plan). Statements about IFC were checked on 2026-12-22 against the EXPRESS of the pinned IFC4X3_ADD2 snapshot (see [Reference](DEVELOPMENT.md#reference-ifc-43-add2-specification)), IFC4 ADD2 TC1 and IFC2X3 TC1; recheck them against the formal release and the entity pages before implementing each step. Scope decisions are listed [at the end](#decisions).
+
+## Goal
+
+1. Write the solid geometry of IFC, not only meshes: swept, sectioned, CSG and Brep bodies, with all profile types.
+2. Read the same geometry back as parametric values, so a file written by IfcHopper reads back as it was written. This was planned for 1.3; it moves to 1.2.
+3. Write the Axis, FootPrint and Box representations, and read Axis and FootPrint.
+
+Out of scope: presentation (transparency, presentation layers, curve and fill styles) stays in 1.3; writing material profile sets stays in 1.7.
+
+## What exists already
+
+- **Model:** `ProductDefinition.Geometry` is a list of `MeshGeometry` in world coordinates (metres). Elements, types and openings share it.
+- **Writing:** `XbimEntityBuilder.NewBodyRepresentation` writes each mesh as an `IfcPolygonalFaceSet`, or in IFC2X3 as an `IfcFacetedBrep` (closed) or `IfcFaceBasedSurfaceModel` (open). Type maps and mapped items use the same.
+- **Reading:** `XbimGeometryReader` facets face sets, faceted Breps, surface models, extrusions with most profiles, half space clippings, mapped items and `IfcSectionedSolidHorizontal` into meshes. Profiles are internal polygons (`ProfileOutlines.Region`), not a public model.
+- **In place:** `XbimInPlaceEditor.ApplyGeometry` compares meshes relative to the element placement and replaces the Body with face sets when they differ.
+- **Components:** the Geometry inputs of Object, Modify Object, Element Type, Modify Element Type and Opening facet Breps, extrusions, surfaces and SubDs into meshes. The Geometry outputs of Deconstruct Object and Deconstruct Element Type give meshes.
+- **Alignments:** curves and frames along alignments (`XbimAlignments`, `AlignmentCurve`) are evaluated, as needed by sectioned and directrix-based solids.
+
+## IFC rules that shape the design
+
+- **Meshes and solids in one Body are allowed.** `IfcShapeRepresentationTypes` accepts the type `SurfaceOrSolidModel` for any mix of tessellated items, shell or face based surface models and `IfcSolidModel` in IFC4 and IFC4X3. IFC2X3 has no such type, but `SolidModel` accepts any `IfcSolidModel`, which includes `IfcFacetedBrep`, as IFC2X3 already writes closed meshes. Open meshes and solids together cannot be one IFC2X3 Body.
+- **Specific types where they fit:** `Tessellation` (face sets only), `SweptSolid` (extruded and revolved solids, not tapered), `AdvancedSweptSolid` (any swept area solid, swept disks, `IfcSectionedSolidHorizontal`), `CSG` (boolean results, CSG primitives, `IfcCsgSolid`), `Clipping` (`IfcBooleanClippingResult`, `IfcCsgSolid`), `Brep` (`IfcFacetedBrep`), `AdvancedBrep` (`IfcManifoldSolidBrep`).
+- **Booleans are not solid models.** `IfcBooleanResult` is not an `IfcSolidModel`, so in a mixed Body it goes inside an `IfcCsgSolid`.
+- **Box:** `BoundingBox` takes exactly one `IfcBoundingBox`.
+- **Axis and FootPrint:** `Curve2D` and `Curve3D` take curves of that dimension; `GeometricCurveSet` takes points, curves and geometric sets without surfaces.
+- **Sectioned solids** (IFC4X3 only): at least two cross sections of the same profile class and profile type, one `IfcAxis2PlacementLinear` per section without longitudinal offset, and a 3D directrix, so the alignment needs heights.
+
+### What each schema has
+
+| Geometry | IFC4X3 | IFC4 | IFC2X3 |
+| --- | --- | --- | --- |
+| Extruded and revolved area solids | Yes | Yes | Yes |
+| Tapered extruded and revolved area solids | Yes | Yes | No |
+| Fixed reference swept area solid | Yes | Yes | No |
+| Surface curve swept area solid | Yes | Yes | Yes |
+| Directrix derived reference swept area solid | Yes | No | No |
+| Swept disk solid | Yes | Yes | Yes |
+| Polygonal swept disk solid | Yes | Yes | No |
+| `IfcSectionedSolidHorizontal` | Yes | No | No |
+| CSG primitives (block, pyramid, cone, cylinder, sphere), booleans, `IfcCsgSolid` | Yes | Yes | Yes |
+| Half spaces (plain, boxed, polygonal bounded) | Yes | Yes | Yes |
+| Faceted Breps (with voids) | Yes | Yes | Yes |
+| Advanced Breps (NURBS, with voids) | Yes | Yes | No |
+| `IfcIndexedPolyCurve` | Yes | Yes | No |
+| Profiles | 23 types, `IfcOpenCrossProfileDef` 4.3 only | 22 types | No `IfcMirroredProfileDef`; crane rail profiles 2X3 only |
+
+What a schema lacks is downgraded with a warning, as for classes and attributes: to the nearest solid the schema has where one gives the same shape (a fixed reference sweep as a surface curve sweep when the reference is constant, indexed poly curves as polylines and trimmed circles), else to a faceted Brep or mesh.
+
+## Core model
+
+The body of an element, type or opening is a list of **body items**. An item is a mesh, a solid or a Brep. Core stays free of Rhino: it holds the IFC values and facets what it can compute directly (see [faceting](#faceting-and-preview)).
+
+| Type | Content |
+| --- | --- |
+| `BodyItem` | Base of all items; colour; position in world coordinates (metres) |
+| `MeshGeometry` | As now |
+| `Profile` | One class per IFC profile type: parameterised (rectangle, I, L and the others, with their dimensions), arbitrary (outer curve and holes, closed or open), composite, derived (a profile and a 2D transform), mirrored |
+| `Curve` | Lines, polylines, circular arcs, NURBS and composites of them, 2D and 3D; enough for profiles, directrices, axes and footprints |
+| Swept area solids | Profile, position, and per class: direction and depth (extruded, tapered with an end profile), axis and angle (revolved, tapered), directrix and its start and end (fixed reference with a reference direction, surface curve with its surface, directrix derived on an alignment) |
+| Swept disk solids | Directrix, radius, inner radius, start and end; polygonal ones with a fillet radius |
+| `SectionedSolid` | Alignment, profiles, and per profile its distance along, lateral and vertical offsets and axes |
+| CSG | Primitives with their position and dimensions; booleans (union, difference, intersection) of items; half spaces (plane, boxed, polygonal bounded) |
+| `BrepGeometry` | Faces of NURBS or elementary surfaces with trimming loops of 3D edge curves; closed shells and voids, or an open shell |
+| `CutBody` | A body and the solids that cut it (the bodies of its openings), in world coordinates; see [cut bodies](#cut-bodies) |
+
+Rules:
+
+- **Body items replace meshes.** `ProductDefinition.Body` is the list of items; meshes are items among them.
+- **`Geometry` stays, obsolete.** The public `ProductDefinition.Geometry` (list of meshes) is kept for script components and marked `[Obsolete]`, pointing to `Body`. It gives the faceted Body; editing it replaces the Body with those meshes, as it does now.
+- **Solids keep their source.** A solid read from a file keeps its entity, so unchanged solids keep their entities on write back.
+- **Faceting moves to `Geometry/`.** The extrusion and sectioned solid code of `XbimGeometryReader` becomes Core faceting of the new items; the reader builds items instead of meshes.
+- **Solids on an alignment** refer to the `Alignment` object, like linear placements. The alignment must be in the same model; on write, an alignment that is not written (IFC4, IFC2X3, left out) turns the solid into a faceted Brep with a warning, as linear placements become local ones.
+
+## Components
+
+### New versions of the geometry components
+
+Geometry means meshes, Breps and solids. The Geometry inputs and outputs of these components change meaning, so they get new versions with new GUIDs; the old ones stay hidden (`GH_Exposure.hidden`) with an `IGH_UpgradeObject` that replaces them in open definitions, as [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10) requires:
+
+| Component | Change |
+| --- | --- |
+| Object, Modify Object | Geometry takes meshes, Breps, extrusions, surfaces, SubDs and solids. New inputs Axis and Footprint |
+| Element Type, Modify Element Type | Geometry as Object, in type coordinates |
+| Opening | Geometry as Object |
+| Deconstruct Object | Geometry gives meshes, Breps and solids. New outputs Axis and Footprint |
+| Deconstruct Element Type | Geometry as Deconstruct Object, in type coordinates |
+
+- **Meshes stay meshes**, written as face sets.
+- **Breps are advanced Breps.** Every Rhino Brep, extrusion or surface in a Geometry input is written as an `IfcAdvancedBrep` when closed, and as an `IfcShellBasedSurfaceModel` of an `IfcOpenShell` of `IfcAdvancedFace`s when open (decision 12). IfcHopper does not guess whether a Brep is an extrusion or a revolution. In IFC2X3, which has no advanced Breps, they are faceted as before, with a warning.
+- **SubDs are meshes**, faceted as now.
+- **Parametric solids come from IfcHopper's own components**, below. Each gives the **Solid** for the IFC workflow and, as a second output, the **Brep**, the same shape as ordinary Rhino geometry for everything else.
+- The upgrade keeps wires and values. The old components keep writing meshes, so an old definition writes the same file until it is upgraded.
+
+### New geometry components
+
+| Component | Gives |
+| --- | --- |
+| Profile | A parameterised profile by type (rectangle, rounded rectangle, rectangle hollow, circle, circle hollow, ellipse, I, asymmetric I, L, T, U, C, Z, trapezium; crane rails for IFC2X3) and dimensions |
+| Curve Profile | An arbitrary profile from planar closed curves (outer and holes) or an open curve, with an optional thickness for centre line profiles |
+| Composite Profile, Derived Profile, Mirrored Profile | The IFC profile operators |
+| Deconstruct Profile | Type, dimensions, curves |
+| Extrusion, Tapered Extrusion | Profile, position plane, direction, depth (and end profile) |
+| Revolution, Tapered Revolution | Profile, position plane, axis, angle (and end profile) |
+| Sweep | Profile along a directrix curve with a fixed reference direction, or on a surface |
+| Alignment Sweep | Profile along an alignment, its frame derived from it (`IfcDirectrixDerivedReferenceSweptAreaSolid`) |
+| Sectioned Solid | Alignment, profiles, distances, offsets (`IfcSectionedSolidHorizontal`) |
+| Swept Disk | Directrix, radius, inner radius; polygonal with a fillet radius |
+| Block, Pyramid, Cone, Cylinder, Sphere | CSG primitives |
+| Solid Boolean | Union, difference or intersection of two solids |
+| Half Space, Clip | Half spaces (plane, boxed, polygonal bounded) and clipping a solid with them |
+| Deconstruct Solid | Kind, profile, position and the values of its kind |
+
+Each takes its lengths in document units and gives Solid and Brep. A Solid previews itself; it casts to a Brep, so it can go to any Rhino component. Solid parameters can be internalised only when they hold no alignment, like Placement. Deconstruct Solid also takes a [cut body](#cut-bodies).
+
+The components are in a new panel, **6 - Geometry**. Alignment becomes panel 7, Utilities 8 and Params 9, as panels moved in 1.1.
+
+### Cut bodies
+
+IFC stores an element's body uncut, and its openings as separate objects (`IfcRelVoidsElement`). In Grasshopper the user wants the cut shape, and sometimes the parts:
+
+- **Deconstruct Object** gives, for an element with openings, a **cut body** in Geometry: one value that previews and bakes as the body with the openings subtracted, and casts to that cut Brep or mesh.
+- **Deconstruct Solid** on a cut body gives the uncut body and the cutting solids (the bodies of the openings, in world coordinates).
+- **Connected to a Geometry input**, a cut body is written as a boolean difference (`IfcBooleanResult` with DIFFERENCE, in an `IfcCsgSolid` in a mixed Body): the cuts become part of the body, not openings. To keep openings as objects, connect them to Openings instead. IFC4 and IFC4X3 accept solids, CSG primitives, half spaces and closed face sets as operands; IFC2X3 accepts solids (so closed meshes as faceted Breps), half spaces and CSG primitives. Open meshes cannot be operands: such a body is written uncut, with a warning.
+- Elements without openings give their body as it is.
+
+### Axis, FootPrint and Box
+
+- **Axis:** curves along the object, written as `Axis`/`Curve2D` when they lie in the XY plane of the object placement (walls), else `Curve3D` (beams, members).
+- **Footprint:** planar curves in the XY plane of the object placement, written as `FootPrint`/`Curve2D` (one curve) or `GeometricCurveSet`. Curves outside that plane are an error.
+- **Box:** computed when writing: one `IfcBoundingBox` around the Body in object coordinates, in a `Box` subcontext. There is no input. On write back, the Box is written again when the Body changes, and kept when it does not.
+- Deconstruct Object outputs Axis and Footprint in world coordinates.
+
+## Faceting and preview
+
+The fastest route for each kind of item, since previews and Geometry outputs of large models facet thousands of bodies (see [Preview cost](PREVIEW.md#preview-cost)):
+
+- **Analytic items in Core:** swept, revolved and sectioned solids, swept disks, CSG primitives and half space clippings are faceted directly from their IFC values, as the reader does now for extrusions and sectioned solids. This avoids building a Rhino Brep and meshing it, which costs more for the same shape.
+- **Advanced Breps and general booleans in the plugin:** Core cannot facet trimmed NURBS surfaces or compute solid booleans robustly. The plugin meshes Breps with Rhino and subtracts with Rhino mesh booleans, as it does for openings now. Core callers without the plugin get these items reported as skipped.
+- **Cached:** each item is faceted once per tolerance and kept with it, so repeated solves and redraws reuse the mesh; editing an item makes a new one.
+- **Brep outputs on demand:** the Brep output of the geometry components is built only when something is connected to it.
+- Step 1 measures this on the synthetic wall models of [PREVIEW.md](PREVIEW.md) with extruded bodies, against the Rhino route, before the choice is final.
+
+## Writing
+
+- **Meshes only:** Write IFC gets a new last input, Meshes Only (default false). When true, every body item is faceted and written as meshes, as 1.1 wrote them: for quick exports and for software that reads solids badly. The Box is still written; Axis and Footprint are kept, since they are curves. Written in place, it applies to the Bodies that are written anew; unchanged Bodies keep their entities.
+- **One Body per object**, with the most specific representation type of the table above; `SurfaceOrSolidModel` for a real mix (IFC4, IFC4X3), `SolidModel` with closed meshes as faceted Breps (IFC2X3). Open meshes with solids in IFC2X3: the whole Body becomes a `SurfaceModel` of faceted items, with a warning.
+- **Positions:** solids are written relative to the element placement, like meshes. A solid with a position writes it as its `Position`; profiles are 2D in the solid's own position.
+- **Profiles:** written once per value and shared by the solids that use them, like materials. Curves of lines and arcs are `IfcIndexedPolyCurve` with arc segments (IFC4, IFC4X3) or `IfcPolyline` and trimmed circles in an `IfcCompositeCurve` (IFC2X3); NURBS spans as `IfcBSplineCurveWithKnots` (IFC4 and later).
+- **Colours:** each item keeps its colour as an `IfcStyledItem`, as meshes do now.
+- **Types:** type maps take any body items; instances stay mapped items.
+- **In place:** body items are compared item by item relative to the element placement. Unchanged items keep their entities; a changed Body is written anew. Solids along an alignment follow an edit of the alignment without a change, as read sectioned solids already do.
+
+## Reading
+
+- Every item that `XbimGeometryReader` reads becomes a body item; items of the table above are read as parametric values, others as meshes as now.
+- `IfcIndexedPolyCurve` is read, for profiles and for alignments (listed as missing in [ALIGNMENT.md](ALIGNMENT.md#what-exists-already)).
+- Profile fillet radii are read and kept.
+- Axis and FootPrint representations are read on first access, like geometry.
+- What still cannot be read (e.g. curve bounded surfaces outside Breps) is reported as skipped, as now.
+
+## Steps
+
+Each step can be merged separately.
+
+1. Core body items, profiles and curves; faceting moved from the reader to `Geometry/`, cached, and measured against the Rhino route. No change visible to users.
+2. Profiles: all types, read and written; Profile, Curve Profile, the profile operators and Deconstruct Profile; `IfcIndexedPolyCurve` read.
+3. Extruded and revolved solids, plain and tapered: components, write, read, in place.
+4. Panel 6 - Geometry; new versions of Object, Modify Object, Element Type, Modify Element Type, Opening and the two Deconstruct components, with upgrade objects; mixed Bodies; types and mapped items; cut bodies.
+5. Advanced Breps: Rhino Breps written as `IfcAdvancedBrep`, read back as Breps; IFC2X3 faceted.
+6. Sweeps: fixed reference, surface curve, swept disks.
+7. Along alignments: Sectioned Solid and Alignment Sweep.
+8. CSG: primitives, booleans, half spaces and clippings, read as parametric values.
+9. Axis, Footprint and Box; Meshes Only on Write IFC.
+10. Sample 20 (parametric geometry), documentation, release notes; written files checked in IfcOpenShell and the ifclite viewer.
+
+Steps 1 to 4 can ship in an early beta.
+
+## Tests
+
+- Each solid kind: write, read back and compare in metres and millimetres, at large coordinates, in each schema, with the downgrades.
+- Faceted volume of each solid against its exact volume.
+- Mixed Bodies: representation types valid by `IfcShapeRepresentationTypes` in each schema.
+- In place: unchanged solids keep their entities; changed ones are replaced; solids along an edited alignment follow.
+- Upgrade objects: an old definition with wires and internalised values opens with the new components and writes the same file (checked in SampleBuilder).
+- Meshes Only: the same file as with every item faceted, in each schema; in place, unchanged Bodies untouched.
+- IfcOpenShell: no schema or EXPRESS rule errors, and the same volumes within the tolerance.
+
+## Decisions
+
+Agreed on 2026-12-22:
+
+1. **Geometry means meshes and solids.** The components whose Geometry inputs or outputs change get new versions; the old ones stay hidden with an upgrade object.
+2. **Scope:** all parametric geometry IFC supports, read and written. Reading moves from 1.3 to 1.2; 1.3 keeps presentation.
+3. **Profiles:** a Profile component in 1.2, with all IFC profile types.
+4. **Box:** computed from the Body on write, no input.
+5. **No switch on the geometry components:** the new components always write what they are given. Rhino Breps are always advanced Breps; extrusions, revolutions and the other solids come from IfcHopper's own components, which give the Solid for IFC and the Brep for Rhino.
+6. **Meshes only:** a Meshes Only input on Write IFC, false by default, facets everything on write.
+7. **Core API:** `ProductDefinition.Geometry` stays, marked obsolete, as the faceted Body.
+8. **SubDs** are meshes.
+9. **Cut bodies:** Deconstruct Object gives the body cut by its openings, which Deconstruct Solid splits into the uncut body and the cutting solids.
+10. **Toolbar:** a new panel 6 - Geometry; Alignment, Utilities and Params move one panel on.
+11. **Faceting:** the fastest route per kind: analytic items in Core, advanced Breps and booleans with Rhino, cached; checked by measurement in step 1.
+12. **Open Breps:** an `IfcShellBasedSurfaceModel` of an `IfcOpenShell` of `IfcAdvancedFace`s (IFC4 and IFC4X3: `IfcShell` selects open shells, and the rules of `IfcAdvancedFace` do not require a closed shell), as a `SurfaceModel` or in a `SurfaceOrSolidModel` Body, keeping the exact trimmed surfaces. Step 5 checks that IfcOpenShell and ifclite display it; if one does not, open Breps are faceted, with a warning.
