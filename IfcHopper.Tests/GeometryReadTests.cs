@@ -287,12 +287,13 @@ namespace IfcHopper.Tests
         {
             var path = WriteWithBody(ifc => new IfcRepresentationItem[]
             {
-                ifc.Instances.New<IfcSectionedSpine>(),
+                // A plane is not a body; IfcSectionedSpine, used here before step 11b, is now read when a host facets Breps.
+                ifc.Instances.New<IfcPlane>(),
             });
 
             var element = ReadElement(path);
             Assert.Empty(element.Geometry);
-            Assert.Equal(new[] { "IfcSectionedSpine" }, element.SkippedGeometry);
+            Assert.Equal(new[] { "IfcPlane" }, element.SkippedGeometry);
         }
 
 

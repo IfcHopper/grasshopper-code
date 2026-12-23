@@ -72,14 +72,39 @@ namespace IfcHopper.Core.Model
         /// </summary>
         public bool VerticalSections { get; }
 
-        /// <summary>The distances along, and lateral and vertical offsets, of the sections, and their regions, for faceting.</summary>
-        private protected abstract (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections) Faceting();
+        /// <summary>
+        /// The distances along, and lateral and vertical offsets, of the sections, their regions, and the axes of their positions (null when no
+        /// section has any, see <see cref="AlignmentCrossSection.Axis"/>), for faceting.
+        /// </summary>
+        private protected abstract (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections,
+            IReadOnlyList<(double[] Axis, double[] RefDirection)> Axes) Faceting();
 
         private protected override MeshGeometry Facet()
         {
             var path = Alignment?.Path ?? throw new InvalidOperationException($"The line of alignment '{Alignment?.Name}' cannot be evaluated.");
-            var (positions, sections) = Faceting();
-            return SolidFaceting.ToMesh(path.Sectioned(positions, sections, FollowsCant, Capped, ChordTolerance, !VerticalSections), Colour);
+            var (positions, sections, axes) = Faceting();
+            return SolidFaceting.ToMesh(path.Sectioned(positions, sections, FollowsCant, Capped, ChordTolerance, !VerticalSections, axes), Colour);
+        }
+
+        /// <summary>
+        /// The placement of the section at <paramref name="distance"/> along, a <paramref name="fraction"/> of the way from the cross section
+        /// <paramref name="span"/> to the next (0 to 1), in world metres: its origin at the blended offsets, X the section's normal, Y the profile's X
+        /// axis and Z the profile's Y axis; across the tangent in 3D, in a vertical plane, or turned by the axes of the positions, blended between
+        /// them. A <see cref="AlignmentSweptAreaSolid"/> has two sections, at its start and end.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="span"/> is not the index of a section followed by another.</exception>
+        /// <exception cref="InvalidOperationException">The line of the alignment cannot be evaluated.</exception>
+        public Placement SectionPlacement(double distance, int span, double fraction)
+        {
+            var path = Alignment?.Path ?? throw new InvalidOperationException($"The line of alignment '{Alignment?.Name}' cannot be evaluated.");
+            var (positions, _, axes) = Faceting();
+            if (span < 0 || span + 1 >= positions.Count) throw new ArgumentOutOfRangeException(nameof(span));
+            var t = Math.Max(0, Math.Min(1, fraction));
+            var (a, b) = (positions[span], positions[span + 1]);
+            double lateral = a.Lateral + (b.Lateral - a.Lateral) * t, vertical = a.Vertical + (b.Vertical - a.Vertical) * t;
+            if (axes == null) return path.PlacementAt(distance, lateral, vertical, FollowsCant, perpendicular: !VerticalSections);
+            var turn = Turn.Blend(path.SectionTurn(a.Distance, axes[span], FollowsCant), path.SectionTurn(b.Distance, axes[span + 1], FollowsCant), t);
+            return path.SectionPlacementAt(distance, lateral, vertical, FollowsCant, turn);
         }
 
         /// <summary>The same solid on another object of the alignment, e.g. a moved copy of it.</summary>
@@ -124,9 +149,11 @@ namespace IfcHopper.Core.Model
         /// <param name="distanceAlong">Distance along the horizontal curve of the alignment.</param>
         /// <param name="offsetLateral">Horizontal offset of the profile's origin, positive to the left.</param>
         /// <param name="offsetVertical">Offset of the profile's origin perpendicular to the line in its vertical plane, positive upwards.</param>
+        /// <param name="axis">See <see cref="Axis"/>; null for the default.</param>
+        /// <param name="refDirection">See <see cref="RefDirection"/>; null for the default.</param>
         /// <exception cref="ArgumentNullException"><paramref name="profile"/> is null.</exception>
-        /// <exception cref="ArgumentException">A value is not finite.</exception>
-        public AlignmentCrossSection(Profile profile, double distanceAlong, double offsetLateral = 0, double offsetVertical = 0)
+        /// <exception cref="ArgumentException">A value is not finite, an axis has no length, or <paramref name="refDirection"/> lies along <paramref name="axis"/>.</exception>
+        public AlignmentCrossSection(Profile profile, double distanceAlong, double offsetLateral = 0, double offsetVertical = 0, double[] axis = null, double[] refDirection = null)
         {
             Profile = profile ?? throw new ArgumentNullException(nameof(profile));
             foreach (var value in new[] { distanceAlong, offsetLateral, offsetVertical })
@@ -134,6 +161,21 @@ namespace IfcHopper.Core.Model
             DistanceAlong = distanceAlong;
             OffsetLateral = offsetLateral;
             OffsetVertical = offsetVertical;
+            _axis = Direction(axis, nameof(axis));
+            _refDirection = Direction(refDirection, nameof(refDirection));
+            if (_axis != null && _refDirection != null && Vector3.Distance(Vector3.Cross(_axis, _refDirection), new double[3]) < 1e-9)
+                throw new ArgumentException("The RefDirection of a cross section must not lie along its Axis.", nameof(refDirection));
+        }
+
+        private readonly double[] _axis, _refDirection;
+
+        private static double[] Direction(double[] v, string parameter)
+        {
+            if (v == null) return null;
+            if (v.Length != 3 || v.Any(c => double.IsNaN(c) || double.IsInfinity(c))) throw new ArgumentException("An axis must have three finite components.", parameter);
+            var length = Math.Sqrt(Vector3.Dot(v, v));
+            if (!(length > 0)) throw new ArgumentException("An axis must have a length.", parameter);
+            return Vector3.Scale(v, 1 / length);
         }
 
         /// <summary>The section.</summary>
@@ -147,6 +189,28 @@ namespace IfcHopper.Core.Model
 
         /// <summary>Offset perpendicular to the line in its vertical plane, positive upwards.</summary>
         public double OffsetVertical { get; }
+
+        /// <summary>
+        /// A copy of the unit Axis of the position (IfcAxis2PlacementLinear.Axis), or null: the profile's Y axis. Like <see cref="RefDirection"/>
+        /// it is given in the frame of the alignment at the section, X along the horizontal tangent, Y to the left and Z up, tilted by the cant
+        /// when the solid follows it; null means Z.
+        /// </summary>
+        /// <remarks>
+        /// IFC 4.3 does not say how a reader turns sections by these axes, or between positions. IfcHopper reads and draws them as IfcOpenShell 0.9
+        /// does (see <see cref="AlignmentCurve.SectionTurn"/>): when any section of a solid has axes, every section lies in the plane through the
+        /// profile's Y axis (Axis) square to RefDirection, or to the tangent in 3D when it has none; a section without axes lies in the vertical
+        /// plane across the horizontal tangent. Between positions the sections turn from one to the next relative to the frame of the line.
+        /// </remarks>
+        public double[] Axis => (double[])_axis?.Clone();
+
+        /// <summary>
+        /// A copy of the unit RefDirection of the position (IfcAxis2PlacementLinear.RefDirection), or null: the normal of the section, made
+        /// square to <see cref="Axis"/>; in the frame of the alignment, as Axis is. Null: the tangent of the line in 3D made square to Axis.
+        /// </summary>
+        public double[] RefDirection => (double[])_refDirection?.Clone();
+
+        /// <summary>True when the position has an Axis or a RefDirection.</summary>
+        public bool HasAxes => _axis != null || _refDirection != null;
     }
 
     /// <summary>
@@ -209,8 +273,16 @@ namespace IfcHopper.Core.Model
                 throw new ArgumentException("The cross sections must have the same number of loops and points, so that they can be interpolated: use profiles of one type with the same rounded corners.", "crossSections");
         }
 
-        private protected override (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections) Faceting() =>
-            (CrossSections.Select(c => (c.DistanceAlong, c.OffsetLateral, c.OffsetVertical)).ToList(), CrossSections.Select(c => c.Profile.Regions()).ToList());
+        private protected override (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections,
+            IReadOnlyList<(double[] Axis, double[] RefDirection)> Axes) Faceting() =>
+            (CrossSections.Select(c => (c.DistanceAlong, c.OffsetLateral, c.OffsetVertical)).ToList(), CrossSections.Select(c => c.Profile.Regions()).ToList(),
+                HasAxes ? CrossSections.Select(c => (c.Axis, c.RefDirection)).ToList() : null);
+
+        /// <summary>
+        /// True when a cross section has axes (<see cref="AlignmentCrossSection.Axis"/>): the sections are turned by them, and those without lie in
+        /// vertical planes; <see cref="AlignmentSolid.VerticalSections"/> is then not used.
+        /// </summary>
+        public bool HasAxes => CrossSections.Any(c => c.HasAxes);
 
         /// <summary>The same sections, ends open or closed.</summary>
         public SectionedSolidHorizontal WithCapped(bool capped) =>
@@ -275,11 +347,12 @@ namespace IfcHopper.Core.Model
         /// <summary>Distance along where the sweep ends; null for the end of the line.</summary>
         public double? EndDistance { get; }
 
-        private protected override (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections) Faceting()
+        private protected override (IReadOnlyList<(double Distance, double Lateral, double Vertical)> Positions, IReadOnlyList<List<ProfileOutlines.Region>> Sections,
+            IReadOnlyList<(double[] Axis, double[] RefDirection)> Axes) Faceting()
         {
             var regions = SweptArea.Regions();
             var end = EndDistance ?? Alignment.Path.Length;
-            return (new[] { (StartDistance ?? 0, 0.0, 0.0), (end, 0.0, 0.0) }, new[] { regions, regions });
+            return (new[] { (StartDistance ?? 0, 0.0, 0.0), (end, 0.0, 0.0) }, new[] { regions, regions }, null);
         }
 
         /// <summary>The same sweep, ends open or closed.</summary>

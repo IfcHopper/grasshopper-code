@@ -69,11 +69,20 @@ namespace IfcHopper.Core.Geometry
         /// <param name="chordTolerance">Largest distance between the sampled and the true directrix, in the unit of the curve.</param>
         /// <param name="capped">False leaves the ends open: an open mesh of the sides only.</param>
         /// <param name="perpendicular">True for sections across the tangent in 3D, false for sections in vertical planes.</param>
+        /// <param name="axes">
+        /// Null, or the Axis and RefDirection of each position in the frame of the curve (either may be null): the sections are then turned by
+        /// them (<see cref="AlignmentCurve.SectionTurn"/>), and between positions by a blend of their turns, and <paramref name="perpendicular"/>
+        /// is not used.
+        /// </param>
         /// <exception cref="NotSupportedException">The positions and sections do not match.</exception>
+        /// <exception cref="ArgumentException">The axes of a position are unusable (<see cref="AlignmentCurve.SectionTurn"/>).</exception>
         internal static LocalMesh Sectioned(AlignmentCurve curve, List<(double Distance, double Lateral, double Vertical)> positions,
-            List<List<Region>> sections, double chordTolerance, bool capped = true, bool perpendicular = true)
+            List<List<Region>> sections, double chordTolerance, bool capped = true, bool perpendicular = true,
+            IReadOnlyList<(double[] Axis, double[] RefDirection)> axes = null)
         {
             if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
+            if (axes != null && axes.Count != positions.Count) throw new NotSupportedException("cross sections and axes do not match");
+            var turns = axes?.Select((a, i) => curve.SectionTurn(positions[i].Distance, a.Axis, a.RefDirection)).ToList();
             if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");
 
             // Orient every section like the first one, so interpolated loops keep their correspondence.
@@ -93,7 +102,9 @@ namespace IfcHopper.Core.Geometry
                 while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;
                 var (a, b) = (positions[span], positions[span + 1]);
                 var f = b.Distance > a.Distance ? Math.Max(0, Math.Min(1, (s - a.Distance) / (b.Distance - a.Distance))) : 0;
-                var frame = curve.SectionFrame(s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical), perpendicular);
+                double lateral = a.Lateral + f * (b.Lateral - a.Lateral), vertical = a.Vertical + f * (b.Vertical - a.Vertical);
+                var frame = turns == null ? curve.SectionFrame(s, lateral, vertical, perpendicular)
+                    : curve.SectionFrame(s, lateral, vertical, Turn.Blend(turns[span], turns[span + 1], f));
 
                 List<int> Ring(List<double[]> from, List<double[]> to) =>
                     mesh.AddLoop(from.Select((p, i) => frame.Apply(new[] { 0, p[0] + f * (to[i][0] - p[0]), p[1] + f * (to[i][1] - p[1]) })));

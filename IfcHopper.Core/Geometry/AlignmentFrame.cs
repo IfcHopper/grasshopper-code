@@ -48,6 +48,45 @@ namespace IfcHopper.Core.Geometry
             return new Affine(frame.Origin, Rotate(frame.X, left, angle), Rotate(frame.Y, left, angle), Rotate(frame.Z, left, angle));
         }
 
+        /// <summary>
+        /// The frame of a cross section whose position has axes: <see cref="Frame"/> at the offsets, its axes turned by <paramref name="turn"/>
+        /// (<see cref="SectionTurn"/>, or a blend of two), so that X is the section's normal, Y the profile's X axis and Z the profile's Y axis.
+        /// </summary>
+        public Affine SectionFrame(double distance, double lateral, double vertical, Turn turn)
+        {
+            var frame = Frame(distance, lateral, vertical);
+            return new Affine(frame.Origin, frame.ApplyVector(turn.Apply(new[] { 1.0, 0, 0 })), frame.ApplyVector(turn.Apply(new[] { 0.0, 1, 0 })),
+                frame.ApplyVector(turn.Apply(new[] { 0.0, 0, 1 })));
+        }
+
+        /// <summary>
+        /// How a cross section is turned against <see cref="Frame"/> at <paramref name="distance"/> by the axes of its position, given in that
+        /// frame (X along the horizontal tangent, Y to the left, Z up, tilted by cant). As IfcOpenShell 0.9 reads IfcAxis2PlacementLinear, which
+        /// IFC leaves open: Axis (default Z) is the profile's Y axis; RefDirection, made square to it, is the section's normal, and without it
+        /// the tangent of the curve in 3D made square to Axis is. So Axis Z and RefDirection X give the section in the vertical plane across the
+        /// horizontal tangent: no turn.
+        /// </summary>
+        /// <exception cref="ArgumentException">RefDirection lies along Axis, or Axis along the tangent without a RefDirection.</exception>
+        public Turn SectionTurn(double distance, double[] axis, double[] refDirection)
+        {
+            var y = Vector3.Normalize(axis ?? new[] { 0.0, 0, 1 });
+            double[] normal;
+            if (refDirection != null) normal = refDirection;
+            else
+            {
+                // The tangent in 3D, in the frame's axes.
+                var frame = Frame(distance);
+                var tangent = SectionFrame(distance, 0, 0, true).X;
+                normal = new[] { Vector3.Dot(tangent, frame.X), Vector3.Dot(tangent, frame.Y), Vector3.Dot(tangent, frame.Z) };
+            }
+            var n = Vector3.Subtract(normal, Vector3.Scale(y, Vector3.Dot(normal, y)));
+            var length = Math.Sqrt(Vector3.Dot(n, n));
+            if (!(length > 1e-9 * Math.Sqrt(Vector3.Dot(normal, normal))))
+                throw new ArgumentException(refDirection != null ? "The RefDirection of a cross section lies along its Axis." : "The Axis of a cross section lies along the line.");
+            n = Vector3.Scale(n, 1 / length);
+            return Turn.FromAxes(n, Vector3.Cross(y, n), y);
+        }
+
         /// <summary>A vector turned around a unit axis (Rodrigues).</summary>
         private static double[] Rotate(double[] v, double[] axis, double angle)
         {

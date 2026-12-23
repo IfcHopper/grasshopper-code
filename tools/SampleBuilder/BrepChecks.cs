@@ -154,6 +154,8 @@ namespace SampleBuilder
 
                 CheckSweptSurfaces(path, Path.Combine(folder, "breps-swept.ifc"), cases.Single(c => c.Name == "Cylinder"), Goo);
                 CheckSectionedSurface(folder, Goo);
+                CheckSectionAxes(folder, Goo);
+                CheckSectionedSpines(folder, Goo);
 
                 // IFC2X3 has no advanced Breps: they are faceted, with a warning.
                 var old = Path.Combine(folder, "breps-2x3.ifc");
@@ -322,6 +324,174 @@ namespace SampleBuilder
             var max = new Point3d(188.73297, 19.91058, 13.8) * 1000;
             if (box.Min.DistanceTo(min) > 10 || box.Max.DistanceTo(max) > 10)
                 throw new InvalidOperationException($"Breps: the sectioned surface spans {box.Min} – {box.Max} mm; IfcOpenShell puts it at {min} – {max}.");
+        }
+
+        /// <summary>The curved, rising alignment of the sectioned surface check.</summary>
+        private static Alignment Curved() =>
+            new Alignment("Curved", HorizontalLayout.Create(0, 0, 0, new[] { ("LINE", 100.0, 0.0, 0.0), ("CIRCULARARC", 100, 200, 200) }),
+                VerticalLayout.Create(0, 10, new[] { ("CONSTANTGRADIENT", 200.0, 0.02, 0.02) })) { GlobalId = GlobalIds.FromSeed("sectioned surface") };
+
+        /// <summary>The Rhino Brep of an item's goo: a Brep, or a solid cast to one.</summary>
+        private static Brep BrepOf(BodyItem item, Func<BodyItem, IGH_Goo> goo, string name)
+        {
+            var value = goo(item);
+            if (value is GH_Brep plain && plain.Value != null) return plain.Value;
+            Brep brep = null;
+            if (value == null || !value.CastTo(out brep) || brep == null) throw new InvalidOperationException($"Breps: Rhino built no Brep of {name}.");
+            return brep;
+        }
+
+        /// <summary>A valid closed Rhino Brep of the item, and its volume in m³ (the document is in millimetres).</summary>
+        private static double SolidVolume(BodyItem item, Func<BodyItem, IGH_Goo> goo, string name)
+        {
+            var brep = BrepOf(item, goo, name);
+            if (!brep.IsSolid || !brep.IsValid) throw new InvalidOperationException($"Breps: {name} must be a valid closed Brep (solid {brep.IsSolid}, valid {brep.IsValid}).");
+            return VolumeMassProperties.Compute(brep).Volume * 1e-9;
+        }
+
+        /// <summary>
+        /// Sections turned by the axes of their positions (step 11b), read as IfcOpenShell 0.9 draws them. Tilted half a radian about the
+        /// tangent along the curve, the rectangle of 1 m² gives a solid of 70 m³ (its sections lie in vertical planes along 70 m of the plan);
+        /// with Axis up and RefDirection along world X at both positions of the file, every section faces X, as IfcOpenShell draws it, and the
+        /// solid holds 1 m² times its length in X.
+        /// </summary>
+        private static void CheckSectionAxes(string folder, Func<BodyItem, IGH_Goo> goo)
+        {
+            var alignment = Curved();
+            var tilt = new[] { 0, Math.Sin(0.5), Math.Cos(0.5) };
+            var tilted = new SectionedSolidHorizontal(alignment, new[] { 120.0, 190 }.Select(d => new AlignmentCrossSection(new RectangleProfile(2, 0.5), d, axis: tilt)));
+            var volume = SolidVolume(tilted, goo, "the tilted sectioned solid");
+            Console.WriteLine($"Breps: tilted sections: {volume:G8} m³, exact 70.");
+            if (Math.Abs(volume / 70 - 1) > 1e-4) throw new InvalidOperationException($"Breps: the tilted sectioned solid has {volume} m³, expected 70.");
+
+            var element = new Element("Fixed");
+            element.Body.Add(new SectionedSolidHorizontal(alignment, new[] { new AlignmentCrossSection(new RectangleProfile(2, 0.5), 120), new AlignmentCrossSection(new RectangleProfile(2, 0.5), 190) }));
+            var model = IfcHopperModel.CreateDefault();
+            ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Add(element);
+            model.Project.Alignments.Add(alignment);
+            var solidPath = Path.Combine(folder, "sectioned-plain.ifc");
+            var warnings = IfcBackend.Writer.Write(model, solidPath, IfcSchema.Ifc4x3);
+            if (warnings.Count > 0) throw new InvalidOperationException($"Breps: section axes: writing the solid warned: {string.Join(" ", warnings)}");
+            var path = Path.Combine(folder, "sectioned-axes.ifc");
+            using (var ifc = Xbim.IO.Memory.MemoryModel.OpenRead(solidPath))
+            {
+                using (var transaction = ifc.BeginTransaction("Axes"))
+                {
+                    Xbim.Ifc4x3.GeometryResource.IfcDirection Direction(double x, double y, double z) =>
+                        ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcDirection>(d => d.DirectionRatios.AddRange(new Xbim.Ifc4x3.MeasureResource.IfcReal[] { x, y, z }));
+                    foreach (var position in ifc.Instances.OfType<Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal>().Single().CrossSectionPositions)
+                    {
+                        position.Axis = Direction(0, 0, 1);
+                        position.RefDirection = Direction(1, 0, 0);
+                    }
+                    transaction.Commit();
+                }
+                using (var stream = File.Create(path)) ifc.SaveAsStep21(stream);
+            }
+            Keep(path);
+            var read = IfcBackend.Reader.Read(path);
+            var item = ((Building)read.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Single(e => e.Name == "Fixed").Body.SingleOrDefault() as SectionedSolidHorizontal
+                ?? throw new InvalidOperationException("Breps: the sectioned solid with axes did not read back as one.");
+            if (!item.HasAxes) throw new InvalidOperationException("Breps: the sectioned solid read back without its axes.");
+            var brep = BrepOf(item, goo, "the sectioned solid with fixed axes");
+            var fixedVolume = SolidVolume(item, goo, "the sectioned solid with fixed axes");
+            var box = brep.GetBoundingBox(true);
+            var length = (box.Max.X - box.Min.X) * 1e-3;
+            Console.WriteLine($"Breps: fixed axes: {fixedVolume:G8} m³, exact {length:G8} m³, X from {box.Min.X * 1e-3:F4} to {box.Max.X * 1e-3:F4} m.");
+            if (Math.Abs(fixedVolume / length - 1) > 1e-4) throw new InvalidOperationException($"Breps: the sectioned solid with fixed axes has {fixedVolume} m³, expected {length}.");
+            // IfcOpenShell 0.9 puts the end sections at X 119.9667 and 186.9931 m.
+            if (Math.Abs(box.Min.X - 119966.7) > 1 || Math.Abs(box.Max.X - 186993.1) > 1)
+                throw new InvalidOperationException($"Breps: the sectioned solid with fixed axes spans X {box.Min.X} – {box.Max.X} mm; IfcOpenShell puts its ends at 119966.7 and 186993.1.");
+        }
+
+        /// <summary>
+        /// IfcSectionedSpine (step 11b), swept as xBIM builds it: a rectangle 2 x 1 m widening to 4 x 1 m along 10 m (30 m³), the same
+        /// rectangle turned a quarter turn about a straight spine of 10 m (a twisted bar of 20 m³), and a spine bent at a right angle, the corner
+        /// section in the plane that halves it, not widened, and turned to it by the blend: 160/π·√½ m³.
+        /// </summary>
+        private static void CheckSectionedSpines(string folder, Func<BodyItem, IGH_Goo> goo)
+        {
+            var s = Math.Sqrt(0.5);
+            double[] alongX = { 1, 0, 0 }, alongY = { 0, 1, 0 }, up = { 0, 0, 1 };
+            // Turning sections are ruled between stations about 10° apart (the 5 mm chord tolerance at the corners), which cuts their corners:
+            // the twist and the bend come out 0.5 % and 0.2 % small.
+            var cases = new (string Name, double[][] Points, (double Width, double[] Origin, double[] Z, double[] X)[] Sections, double Volume, double Tolerance)[]
+            {
+                ("taper", new[] { new[] { 0.0, 0, 0 }, new[] { 10.0, 0, 0 } }, new[] { (2.0, new[] { 0.0, 0, 0 }, alongX, alongY), (4.0, new[] { 10.0, 0, 0 }, alongX, alongY) }, 30, 1e-6),
+                ("twist", new[] { new[] { 0.0, 0, 0 }, new[] { 10.0, 0, 0 } }, new[] { (2.0, new[] { 0.0, 0, 0 }, alongX, alongY), (2.0, new[] { 10.0, 0, 0 }, alongX, up) }, 20, 1e-2),
+                ("bend", new[] { new[] { 0.0, 0, 0 }, new[] { 10.0, 0, 0 }, new[] { 10.0, 10, 0 } },
+                    new[] { (2.0, new[] { 0.0, 0, 0 }, alongX, alongY), (2.0, new[] { 10.0, 0, 0 }, new[] { s, s, 0 }, new[] { -s, s, 0 }), (2.0, new[] { 10.0, 10, 0 }, alongY, new[] { -1.0, 0, 0 }) },
+                    // Each leg turns its section by 45° about the vertical as it goes, so the leg is a prism 1 m high over the area the 2 m
+                    // section sweeps: its centre moves 10 m along X while it turns, 80/π·√½ m² (its long edges bow outwards).
+                    160 / Math.PI * s, 1e-2),
+            };
+            foreach (var (name, points, sections, expected, tolerance) in cases)
+            {
+                var element = new Element("Spine");
+                element.Body.Add(new ExtrudedAreaSolid(new RectangleProfile(1, 1), Affine.Identity, new[] { 0.0, 0, 1 }, 1));
+                var model = IfcHopperModel.CreateDefault();
+                ((Building)model.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Add(element);
+                var source = Path.Combine(folder, $"spine-{name}-source.ifc");
+                var warnings = IfcBackend.Writer.Write(model, source, IfcSchema.Ifc4);
+                if (warnings.Count > 0) throw new InvalidOperationException($"Breps: spine {name}: writing warned: {string.Join(" ", warnings)}");
+                var path = Path.Combine(folder, $"spine-{name}.ifc");
+                using (var ifc = Xbim.IO.Memory.MemoryModel.OpenRead(source))
+                {
+                    using (var transaction = ifc.BeginTransaction("Spine"))
+                    {
+                        Xbim.Ifc4.GeometryResource.IfcCartesianPoint Point(double[] p) => ifc.Instances.New<Xbim.Ifc4.GeometryResource.IfcCartesianPoint>(c => c.SetXYZ(p[0], p[1], p[2]));
+                        Xbim.Ifc4.GeometryResource.IfcDirection Direction(double[] d) => ifc.Instances.New<Xbim.Ifc4.GeometryResource.IfcDirection>(c => c.SetXYZ(d[0], d[1], d[2]));
+                        var spine = ifc.Instances.New<Xbim.Ifc4.GeometryResource.IfcCompositeCurve>(c =>
+                        {
+                            for (int i = 1; i < points.Length; i++)
+                            {
+                                var line = ifc.Instances.New<Xbim.Ifc4.GeometryResource.IfcPolyline>(l => l.Points.AddRange(new[] { Point(points[i - 1]), Point(points[i]) }));
+                                c.Segments.Add(ifc.Instances.New<Xbim.Ifc4.GeometryResource.IfcCompositeCurveSegment>(g =>
+                                {
+                                    g.Transition = Xbim.Ifc4.Interfaces.IfcTransitionCode.CONTINUOUS;
+                                    g.SameSense = true;
+                                    g.ParentCurve = line;
+                                }));
+                            }
+                            c.SelfIntersect = false;
+                        });
+                        var item = ifc.Instances.New<Xbim.Ifc4.GeometricModelResource.IfcSectionedSpine>(g =>
+                        {
+                            g.SpineCurve = spine;
+                            foreach (var section in sections)
+                            {
+                                g.CrossSections.Add(ifc.Instances.New<Xbim.Ifc4.ProfileResource.IfcRectangleProfileDef>(r =>
+                                {
+                                    r.ProfileType = Xbim.Ifc4.Interfaces.IfcProfileTypeEnum.AREA;
+                                    r.XDim = section.Width;
+                                    r.YDim = 1;
+                                }));
+                                g.CrossSectionPositions.Add(ifc.Instances.New<Xbim.Ifc4.GeometryResource.IfcAxis2Placement3D>(a =>
+                                {
+                                    a.Location = Point(section.Origin);
+                                    a.Axis = Direction(section.Z);
+                                    a.RefDirection = Direction(section.X);
+                                }));
+                            }
+                        });
+                        var extrusion = ifc.Instances.OfType<Xbim.Ifc4.GeometricModelResource.IfcExtrudedAreaSolid>().Single();
+                        var representation = ifc.Instances.OfType<Xbim.Ifc4.RepresentationResource.IfcShapeRepresentation>().Single(r => r.Items.Contains(extrusion));
+                        representation.Items.Remove(extrusion);
+                        representation.Items.Add(item);
+                        representation.RepresentationType = "SectionedSpine";
+                        transaction.Commit();
+                    }
+                    using (var stream = File.Create(path)) ifc.SaveAsStep21(stream);
+                }
+                Keep(path);
+                var read = IfcBackend.Reader.Read(path);
+                var readElement = ((Building)read.Project.Sites[0].Facilities[0]).Storeys[0].Elements.Single(e => e.Name == "Spine");
+                if (readElement.SkippedGeometry.Count > 0) throw new InvalidOperationException($"Breps: spine {name}: reading skipped {string.Join(", ", readElement.SkippedGeometry)}.");
+                var brep = readElement.Body.SingleOrDefault() as BrepGeometry ?? throw new InvalidOperationException($"Breps: spine {name} did not read back as one Brep.");
+                var volume = SolidVolume(brep, goo, $"spine {name}");
+                Console.WriteLine($"Breps: spine {name}: {volume:G8} m³, exact {expected:G8}.");
+                if (Math.Abs(volume / expected - 1) > tolerance) throw new InvalidOperationException($"Breps: spine {name} has {volume} m³, expected {expected}.");
+            }
         }
 
         /// <summary>Copies the file to the folder IFCHOPPER_BREP_OUTPUT names, when set, for checking with other tools (IfcOpenShell).</summary>

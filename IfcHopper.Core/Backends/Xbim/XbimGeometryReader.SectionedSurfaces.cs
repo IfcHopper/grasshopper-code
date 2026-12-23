@@ -14,8 +14,8 @@ namespace IfcHopper.Core.Backends.Xbim
     {
         /// <summary>
         /// An IfcSectionedSurface as an open Brep of one face in file units, or null when the item is not one. Its sections lie as those of
-        /// IfcSectionedSolidHorizontal are read (<see cref="SectionedSolid"/>): across the tangent of the directrix in 3D, or in vertical planes
-        /// when the positions have the axes of vertical sections. Consecutive sections are interpolated linearly, point by point, as IFC 4.3
+        /// IfcSectionedSolidHorizontal are read (<see cref="SectionedSolid"/>): across the tangent of the directrix in 3D, in vertical planes
+        /// when the positions have the axes of vertical sections, or as other axes turn them. Consecutive sections are interpolated linearly, point by point, as IFC 4.3
         /// states for sections without guide curves; the face is a B-spline of degree 1 through the points of the sections at the stations the
         /// solid is faceted at, so it follows the directrix within the chord tolerance.
         /// </summary>
@@ -46,7 +46,10 @@ namespace IfcHopper.Core.Backends.Xbim
                 .Where(i => i == 0 || lines.Any(l => Vector3.Distance(l[i], l[i - 1]) > 1e-12)).ToList();
             if (kept.Count < 2) throw new NotSupportedException("cross sections of no width");
 
-            var perpendicular = VerticalSections(surface.Directrix, surface.CrossSectionPositions) != true;
+            var verticalSections = VerticalSections(surface.Directrix, surface.CrossSectionPositions);
+            var perpendicular = verticalSections != true;
+            var axes = verticalSections == null ? SectionAxes(surface.Directrix, surface.CrossSectionPositions) : null;
+            var turns = axes?.Select((a, i) => curve.SectionTurn(positions[i].Distance, a.Axis, a.RefDirection)).ToList();
             var reach = lines.SelectMany(l => l).Max(p => Math.Sqrt(p[0] * p[0] + p[1] * p[1]));
             var stations = curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, ChordTolerance / _toMetres, reach);
             // Rows along U across the sections, one point per station along V.
@@ -57,7 +60,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;
                 var (a, b) = (positions[span], positions[span + 1]);
                 var f = Math.Max(0, Math.Min(1, (s - a.Distance) / (b.Distance - a.Distance)));
-                var frame = curve.SectionFrame(s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical), perpendicular);
+                double lateral = a.Lateral + f * (b.Lateral - a.Lateral), vertical = a.Vertical + f * (b.Vertical - a.Vertical);
+                var frame = turns == null ? curve.SectionFrame(s, lateral, vertical, perpendicular)
+                    : curve.SectionFrame(s, lateral, vertical, Turn.Blend(turns[span], turns[span + 1], f));
                 for (int r = 0; r < kept.Count; r++)
                 {
                     double[] p = lines[span][kept[r]], q = lines[span + 1][kept[r]];

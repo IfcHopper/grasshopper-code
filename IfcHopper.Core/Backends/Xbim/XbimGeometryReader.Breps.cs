@@ -20,7 +20,7 @@ namespace IfcHopper.Core.Backends.Xbim
     internal partial class XbimGeometryReader
     {
         /// <summary>The parametric value of an item: a swept solid or surface (<see cref="Solid"/>), a sweep along a curve or swept disk (<see cref="Sweep"/>), a Brep with exact surfaces, or null.</summary>
-        internal BodyItem Parametric(IIfcRepresentationItem item) => (BodyItem)Solid(item) ?? Sweep(item) ?? (BodyItem)Primitive(item) ?? Brep(item) ?? SectionedSurface(item);
+        internal BodyItem Parametric(IIfcRepresentationItem item) => (BodyItem)Solid(item) ?? Sweep(item) ?? (BodyItem)Primitive(item) ?? Brep(item) ?? SectionedSurface(item) ?? SectionedSpine(item);
 
         /// <summary>
         /// A solid or Brep in file units moved by <paramref name="transform"/> and scaled to metres. A Brep becomes a new item in metres, not a

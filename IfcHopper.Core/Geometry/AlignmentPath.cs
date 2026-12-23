@@ -117,17 +117,32 @@ namespace IfcHopper.Core.Geometry
         /// <param name="capped">False leaves the ends open.</param>
         /// <param name="chordTolerance">Largest distance between the sampled and the true line, in metres.</param>
         /// <param name="perpendicular">True for sections across the tangent in 3D, false for sections in vertical planes.</param>
+        /// <param name="axes">Null, or the axes of each position in the frame of the line (<see cref="SolidFaceting.Sectioned"/>).</param>
         internal LocalMesh Sectioned(IReadOnlyList<(double Distance, double Lateral, double Vertical)> positions, IReadOnlyList<List<ProfileOutlines.Region>> sections,
-            bool cant, bool capped, double chordTolerance, bool perpendicular)
+            bool cant, bool capped, double chordTolerance, bool perpendicular, IReadOnlyList<(double[] Axis, double[] RefDirection)> axes = null)
         {
             var k = 1 / _toMetres;
             var scaling = Affine.Scaling(k);
             var local = SolidFaceting.Sectioned(cant ? _curve : _upright, positions.Select(p => (p.Distance * k, p.Lateral * k, p.Vertical * k)).ToList(),
-                sections.Select(s => s.Select(r => r.Transform(scaling)).ToList()).ToList(), chordTolerance * k, capped, perpendicular);
+                sections.Select(s => s.Select(r => r.Transform(scaling)).ToList()).ToList(), chordTolerance * k, capped, perpendicular, axes);
             var mesh = new LocalMesh { Closed = local.Closed };
             mesh.Vertices.AddRange(local.Vertices.Select(ToWorld));
             mesh.Faces.AddRange(local.Faces);
             return mesh;
+        }
+
+        /// <summary>The turn of a section at <paramref name="distance"/> (metres) by the axes of its position (<see cref="AlignmentCurve.SectionTurn"/>).</summary>
+        internal Turn SectionTurn(double distance, (double[] Axis, double[] RefDirection) axes, bool cant) =>
+            (cant ? _curve : _upright).SectionTurn(distance / _toMetres, axes.Axis, axes.RefDirection);
+
+        /// <summary>
+        /// The placement of a section turned by <paramref name="turn"/>, in world metres: X its normal, Y the profile's X axis, Z the profile's Y
+        /// axis; the offsets as for <see cref="PlacementAt"/>.
+        /// </summary>
+        internal Placement SectionPlacementAt(double distance, double lateral, double vertical, bool cant, Turn turn)
+        {
+            var section = (cant ? _curve : _upright).SectionFrame(distance / _toMetres, lateral / _toMetres, vertical / _toMetres, turn);
+            return new Placement(ToWorld(section.Origin), _toWorld.ApplyVector(section.X), _toWorld.ApplyVector(section.Z));
         }
 
         private double[] ToWorld(double[] point) => _world.PointToWorld(new[] { point[0] * _toMetres, point[1] * _toMetres, point[2] * _toMetres });

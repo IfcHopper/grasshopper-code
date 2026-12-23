@@ -67,7 +67,7 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 - **Rhino Breps** in the Geometry input of the new components are written as `IfcAdvancedBrep`s: B-spline and elementary surfaces, with their trimming edges and voids. Open Breps are written as surface models of advanced faces. Advanced Breps in files are read back as Rhino Breps. IFC2X3 has no advanced Breps, so they are faceted there, with a warning. SubDs are still faceted.
 - **Mixed bodies:** a Body can hold meshes, solids and Breps together, in elements and in types. It is written with the most specific IFC representation type.
 - **Openings:** the new Deconstruct Object gives a cut body for each item an opening reaches. It previews and casts as the body less the openings. Connected to another Geometry input, a cut body is written as an `IfcBooleanResult` difference.
-- **Reading:** every kind above is read back as the solid it was written as, with its profile, position and values, in the file's units and angles. A file written by IfcHopper reads back unchanged. From other software, these are also read as solids: sweeps trimmed by StartParam and EndParam (the part between them), Brep faces on surfaces of linear extrusion and revolution (as B-splines), polygonal bounded half spaces with arcs in their boundary (exact), and `IfcSectionedSurface` (an open Brep). The new Deconstruct Object gives solids and Breps; the old one still gives meshes.
+- **Reading:** every kind above is read back as the solid it was written as, with its profile, position and values, in the file's units and angles. A file written by IfcHopper reads back unchanged. From other software, these are also read as solids: sweeps trimmed by StartParam and EndParam (the part between them), Brep faces on surfaces of linear extrusion and revolution (as B-splines), polygonal bounded half spaces with arcs in their boundary (exact), `IfcSectionedSurface` (an open Brep), sectioned solids whose positions have other axes (turned as IfcOpenShell turns them) and `IfcSectionedSpine` (a closed Brep, swept as xBIM builds it). Where IFC leaves the shape open, IfcHopper follows those tools. The new Deconstruct Object gives solids and Breps; the old one still gives meshes.
 - **In place:** unchanged solids keep their entities when a file is written back. When a Body changes, its unchanged items are kept and only the changed ones are written anew. A replaced item, and every item of a deleted object, is deleted with what nothing else uses: its faces and edges, profiles, positions and boolean operands.
 - **Axis and Footprint:** curves on the new Object and Modify Object are written as the Axis (`Curve2D` or `Curve3D`) and FootPrint (`Curve2D` or `GeometricCurveSet`) representations. Deconstruct Object reads them back. A footprint must lie in the XY plane of the object's placement.
 - **Box:** a bounding box of the Body is written in object coordinates. It is written again when the Body changes in place.
@@ -93,13 +93,14 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
   - it applies the operator of derived and mirrored profiles twice, also at the end of tapered extrusions;
   - it ignores the end profile of tapered revolutions;
   - it ignores StartParam and EndParam of alignment sweeps;
+  - it tilts every section of a sectioned solid by the Axis of the first position, so sections whose Axis turns with the line (tilted along a curve, or vertical with changing cant) end differently from IfcHopper, which tilts each by its own;
+  - it does not draw `IfcSectionedSpine`;
   - it reports `IfcSurfaceWeightsPositive` for every rational B-spline surface, including one it builds itself.
 
   Sample 20 shows several of these. The Meshes Only file draws the same everywhere.
 - **Not read** (reported as skipped or faceted):
   - sweeps trimmed inside a B-spline segment, by lengths inside an ellipse or B-spline, or by parameter values on an `IfcIndexedPolyCurve`, which IFC does not parameterise;
-  - positions along an alignment with axes other than those of vertical sections: IFC 4.3 gives these axes relative to the curve, while IfcOpenShell reads them, and IfcHopper writes them, in the element's coordinates;
-  - `IfcSectionedSpine`, whose shape between sections IFC leaves undefined, and sectioned surfaces with guide curves;
+  - sectioned surfaces with guide curves;
   - half spaces on surfaces other than planes.
 - `IfcFacetedBrep` is read as a closed mesh, as before.
 - **Cut bodies and booleans** need Rhino to compute their meshes, and Rhino's mesh booleans can fail. Breps from other software whose faces are bounded only by seams have not been tried.
