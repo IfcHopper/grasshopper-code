@@ -227,7 +227,7 @@ namespace IfcHopper.Components
         public override void BakeGeometry(RhinoDoc doc, ObjectAttributes att, List<Guid> obj_ids)
         {
             foreach (var element in _roots)
-                if (new ElementGoo(element).BakeGeometry(doc, att, true, out var id)) obj_ids.Add(id);
+                new ElementGoo(element).Bake(doc, att, true, false, obj_ids);
         }
 
         public override void RemovedFromDocument(GH_Document document)

@@ -5,6 +5,7 @@ using Grasshopper.Kernel;
 using Grasshopper.Kernel.Components;
 using Grasshopper.Kernel.Types;
 using Rhino;
+using Rhino.DocObjects;
 using Rhino.Geometry;
 
 namespace SampleBuilder
@@ -95,13 +96,12 @@ namespace SampleBuilder
                             var bake = (IGH_BakeAwareData)goo;
                             if (!bake.BakeGeometry(doc, doc.CreateDefaultAttributes(), out var id))
                                 throw new InvalidOperationException("The source element could not be baked.");
+                            // The box is a Brep, so it bakes as a Brep: its IFC colour is the object colour.
                             var baked = doc.Objects.FindId(id);
-                            if (!(baked.Geometry is Mesh bakedMesh)) throw new InvalidOperationException("Expected a baked mesh.");
-                            if (expected.HasValue && (baked.Attributes.ObjectColor.ToArgb() != expected.Value.ToArgb()
-                                || bakedMesh.VertexColors.Count != bakedMesh.Vertices.Count
-                                || bakedMesh.VertexColors.Any(c => c.ToArgb() != expected.Value.ToArgb())))
+                            if (!(baked.Geometry is Brep bakedBrep) || !bakedBrep.IsSolid) throw new InvalidOperationException("Expected a baked solid Brep.");
+                            if (expected.HasValue && (baked.Attributes.ColorSource != ObjectColorSource.ColorFromObject || baked.Attributes.ObjectColor.ToArgb() != expected.Value.ToArgb()))
                                 throw new InvalidOperationException("Baking must retain the original IFC colour after Custom Preview conversion.");
-                            if (!expected.HasValue && bakedMesh.VertexColors.Count != 0)
+                            if (!expected.HasValue && baked.Attributes.ColorSource == ObjectColorSource.ColorFromObject)
                                 throw new InvalidOperationException("Baking an unstyled element must not invent a colour.");
                             doc.Objects.Delete(id, true);
                             MaterialPreviewChecks.CheckColour(objects[i], expected);

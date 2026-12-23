@@ -70,8 +70,9 @@ namespace SampleBuilder
             CheckGenericParameter(element);
             CheckFailedPreview(plugin);
             CheckBakeAndCasts(plugin);
+            CheckSolidBake(plugin);
             CheckDocumentUnits(plugin);
-            Console.WriteLine("Goo checks passed: persistence, independent copies, mesh casts, and mesh/block bake options.");
+            Console.WriteLine("Goo checks passed: persistence, independent copies, mesh casts, and Brep/mesh/block bake options.");
         }
 
         private static void CheckFailedPreview(Assembly plugin)
@@ -200,6 +201,105 @@ namespace SampleBuilder
             if (ids.Count != 1 || !(doc.Objects.FindId(ids[0]) is MeshObject bakedMesh) ||
                 Math.Abs(bakedMesh.Geometry.GetBoundingBox(true).Max.X - 3000) > 1e-6)
                 throw new InvalidOperationException("The mesh-only setting must bake a mesh.");
+        }
+
+        /// <summary>
+        /// Solids bake as Breps (cut by openings), the other items of an element as one mesh, grouped; a type with a solid bakes a block of
+        /// Breps; Bake as meshes bakes one mesh and survives a round trip; a Solid parameter bakes its Brep. Volumes in mm³.
+        /// </summary>
+        private static void CheckSolidBake(Assembly plugin)
+        {
+            Builder.RhinoDocument().ModelUnitSystem = UnitSystem.Meters;
+            using var doc = RhinoDoc.CreateHeadless(null);
+            doc.ModelUnitSystem = UnitSystem.Millimeters;
+            var red = new Colour(1, 0, 0);
+            Affine At(double x, double y, double z) => new Affine(new[] { x, y, z }, new[] { 1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 });
+            ExtrudedAreaSolid Wall() => new ExtrudedAreaSolid(new RectangleProfile(4, 0.2), Affine.Identity, new[] { 0.0, 0, 1 }, 3, red);
+            var triangle = new MeshGeometry(new[] { new[] { 0.0, 0.0, 5.0 }, new[] { 1.0, 0.0, 5.0 }, new[] { 0.0, 1.0, 5.0 } }, new[] { new[] { 0, 1, 2 } });
+
+            var parameterType = plugin.GetType("IfcHopper.Types.ElementParam", throwOnError: true);
+            List<RhinoObject> Bake(Element value, bool asMeshes = false)
+            {
+                var parameter = (IGH_Param)Activator.CreateInstance(parameterType);
+                parameter.CreateAttributes();
+                parameterType.GetProperty("BakeAsMeshes").SetValue(parameter, asMeshes);
+                parameter.AddVolatileData(new GH_Path(0), 0, Create(plugin, "ElementGoo", value));
+                var ids = new List<Guid>();
+                ((IGH_BakeAwareObject)parameter).BakeGeometry(doc, ids);
+                return ids.Select(id => doc.Objects.FindId(id)).ToList();
+            }
+            double Volume(RhinoObject obj) => ((Rhino.Geometry.Brep)obj.Geometry).GetVolume();
+
+            // A wall of a solid and a mesh: a Brep in the wall's colour and a mesh, grouped as the wall.
+            var wall = new Element("Wall", "IfcWall");
+            wall.Body.Add(Wall());
+            wall.Body.Add(triangle);
+            var baked = Bake(wall);
+            if (baked.Count != 2 || !(baked[0] is BrepObject brep) || !(baked[1] is MeshObject) || !brep.BrepGeometry.IsSolid ||
+                Math.Abs(Volume(brep) - 2.4e9) > 1e3 || brep.Attributes.ObjectColor.ToArgb() != System.Drawing.Color.FromArgb(255, 255, 0, 0).ToArgb() ||
+                baked.Any(o => o.Attributes.Name != "Wall" || o.Attributes.GetUserString("IfcClass") != "IfcWall"))
+                throw new InvalidOperationException("A wall of a solid and a mesh must bake as its Brep and a mesh: " + string.Join(", ", baked.Select(o => o?.ObjectType.ToString())));
+            var groups = baked.Select(o => o.Attributes.GetGroupList()).ToList();
+            if (groups.Any(g => g == null || g.Length != 1) || groups[0][0] != groups[1][0] || doc.Groups.FindIndex(groups[0][0]).Name != "Wall")
+                throw new InvalidOperationException("The objects of one element must bake in one group named after it.");
+
+            // An opening cuts the Brep: 1 x 0.2 x 1 m less.
+            var cut = new Element("Cut wall", "IfcWall");
+            cut.Body.Add(Wall());
+            var opening = new Opening("Hole");
+            opening.Body.Add(new Block(At(-0.5, -0.5, 1), 1, 1, 1));
+            cut.Openings.Add(opening);
+            baked = Bake(cut);
+            if (baked.Count != 1 || !(baked[0] is BrepObject cutBrep) || !cutBrep.BrepGeometry.IsSolid || Math.Abs(Volume(cutBrep) - 2.2e9) > 1e3 ||
+                baked[0].Attributes.GetGroupList() != null)
+                throw new InvalidOperationException("A wall with an opening must bake as one ungrouped Brep with the opening cut.");
+
+            // A part of an assembly bakes with its own name, in the group of the assembly.
+            var assembly = new Element("Stand", "IfcElementAssembly");
+            assembly.Body.Add(Wall());
+            var plate = new Element("Plate", "IfcPlate");
+            plate.Body.Add(new Block(At(0, 0, 3), 1, 1, 0.1));
+            assembly.Parts.Add(plate);
+            baked = Bake(assembly);
+            if (baked.Count != 2 || baked.Any(o => !(o is BrepObject)) || baked[1].Attributes.Name != "Plate" || baked[1].Attributes.GetUserString("IfcClass") != "IfcPlate" ||
+                baked[0].Attributes.GetGroupList()?[0] != baked[1].Attributes.GetGroupList()?[0] || doc.Groups.FindIndex(baked[0].Attributes.GetGroupList()[0]).Name != "Stand")
+                throw new InvalidOperationException("An assembly must bake its parts as Breps with their own names, grouped as the assembly.");
+
+            // A type with a solid: a block of a Brep, placed by the instance.
+            var type = new ElementType("Column type", "IfcColumnType");
+            type.Body.Add(new Block(Affine.Identity, 0.3, 0.3, 3));
+            var column = new Element("Column", "IfcColumn");
+            column.PlaceType(type, Placement.Translation(2, 0, 0).ToAffine());
+            baked = Bake(column);
+            if (baked.Count != 1 || !(baked[0] is InstanceObject instance) || instance.InstanceDefinition.GetObjects().Length != 1 ||
+                !(instance.InstanceDefinition.GetObjects()[0] is BrepObject definitionBrep) || Math.Abs(Volume(definitionBrep) - 0.27e9) > 1e3)
+                throw new InvalidOperationException("A type with a solid must bake as a block of its Brep.");
+
+            // Bake as meshes: one mesh per element, as 1.1; the setting survives a round trip.
+            baked = Bake(wall, asMeshes: true);
+            if (baked.Count != 1 || !(baked[0] is MeshObject) || baked[0].Attributes.GetGroupList() != null)
+                throw new InvalidOperationException("Bake as meshes must bake one mesh per element.");
+            var meshParameter = (IGH_Param)Activator.CreateInstance(parameterType);
+            meshParameter.CreateAttributes();
+            parameterType.GetProperty("BakeAsMeshes").SetValue(meshParameter, true);
+            var reopened = (IGH_Param)Activator.CreateInstance(parameterType);
+            reopened.CreateAttributes();
+            var archive = new GH_Archive();
+            if (!archive.AppendObject(meshParameter, "Element") || !archive.ExtractObject(reopened, "Element") || !(bool)parameterType.GetProperty("BakeAsMeshes").GetValue(reopened))
+                throw new InvalidOperationException("The Bake as meshes setting must survive a round trip.");
+            var fresh = (IGH_Param)Activator.CreateInstance(parameterType);
+            if ((bool)parameterType.GetProperty("BakeAsMeshes").GetValue(fresh))
+                throw new InvalidOperationException("Bake as meshes must be off by default.");
+
+            // A Solid parameter bakes its Brep.
+            var solidParameter = (IGH_Param)Activator.CreateInstance(plugin.GetType("IfcHopper.Types.SolidParam", throwOnError: true));
+            solidParameter.CreateAttributes();
+            solidParameter.AddVolatileData(new GH_Path(0), 0, Create(plugin, "SolidGoo", Wall()));
+            var solidIds = new List<Guid>();
+            ((IGH_BakeAwareObject)solidParameter).BakeGeometry(doc, solidIds);
+            if (solidIds.Count != 1 || !(doc.Objects.FindId(solidIds[0]) is BrepObject solidBrep) || Math.Abs(Volume(solidBrep) - 2.4e9) > 1e3)
+                throw new InvalidOperationException("A Solid parameter must bake its Brep.");
+            Console.WriteLine("Solid bake checks passed: Breps, cut Breps, groups, blocks of Breps, Bake as meshes and Solid parameters.");
         }
 
         private static void CheckDocumentUnits(Assembly plugin)

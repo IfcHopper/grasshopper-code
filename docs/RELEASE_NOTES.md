@@ -35,6 +35,8 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 
 **Changed: profiles read from files.** Profiles keep their fillet and edge radii and flange slopes. Rounded rectangles, trapeziums, asymmetric I, Z, centre line, mirrored and crane rail profiles are now drawn. Before, radii and slopes were ignored and those types were skipped.
 
+**Changed: bake.** Elements bake their solids and Breps as Rhino Breps, cut by their openings, and their meshes as one mesh; the objects of an element are grouped. Block definitions of types hold Breps. **Bake as meshes** in the Element parameter menu bakes one mesh per element, as 1.1 did. This applies to the old component versions too, since they give the same Element values.
+
 **Changed for scripts:** `ProductDefinition.Geometry` is obsolete: use `Body`, the list of body items (meshes, solids and Breps). `Geometry` still gives the Body faceted, and setting it replaces the Body with those meshes.
 
 ### Profiles and solids
@@ -69,6 +71,7 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 - **In place:** unchanged solids keep their entities when a file is written back. When a Body changes, its unchanged items are kept and only the changed ones are written anew. A replaced item, and every item of a deleted object, is deleted with what nothing else uses: its faces and edges, profiles, positions and boolean operands.
 - **Axis and Footprint:** curves on the new Object and Modify Object are written as the Axis (`Curve2D` or `Curve3D`) and FootPrint (`Curve2D` or `GeometricCurveSet`) representations. Deconstruct Object reads them back. A footprint must lie in the XY plane of the object's placement.
 - **Box:** a bounding box of the Body is written in object coordinates. It is written again when the Body changes in place.
+- **Bake:** solids and Breps bake as Breps: those of an element with its openings subtracted, each object named after its element with its IFC class, GlobalId and colour, grouped per element. Types bake as blocks of Breps. Solid outputs, such as those of the geometry components and Deconstruct Solid, bake as their Breps.
 - **Meshes Only** on Write IFC writes every body faceted, as 1.1 did, for viewers that read solids badly. Axis, FootPrint and Box are still written. It applies to that write only.
 - **IFC2X3 composite curves** are now written with `SelfIntersect` `.F.` instead of `$`, which IFC2X3 refuses. This affected open profiles and directrices with arcs.
 - **Reading fix:** non-uniformly scaled derived profiles and mapped items in IFC4X3 files are read with their correct second scale. xBIM 6.1.605 derives it as 1.

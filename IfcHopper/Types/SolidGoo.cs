@@ -3,6 +3,8 @@ using GH_IO.Serialization;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
 using IfcHopper.Core.Model;
+using Rhino;
+using Rhino.DocObjects;
 using Rhino.Geometry;
 
 namespace IfcHopper.Types
@@ -11,13 +13,13 @@ namespace IfcHopper.Types
     /// Solid wrapper (an IFC solid body item, e.g. IfcExtrudedAreaSolid): previews its Brep as Grasshopper previews Breps (its faceted mesh
     /// only when it has no Brep), casts to a Brep and a mesh, and can be internalised. Solids are immutable, so copies share the Core value
     /// and the cached Brep and mesh are never handed out uncopied. It is Grasshopper geometry, so Geometry parameters take it and
-    /// transform components move it: a rigid or uniformly scaling transform keeps a solid, any other gives its Brep.
+    /// transform components move it: a rigid or uniformly scaling transform keeps a solid, any other gives its Brep. It bakes as its Brep.
     /// </summary>
     /// <remarks>
     /// Saved as the versioned text of <see cref="Core.IO.ISolidText"/> (metres, so independent of the document units). Previews and casts
     /// use the units of the active Rhino document, as goo has no owner; a component's outputs use its own document.
     /// </remarks>
-    public class SolidGoo : IfcHopperGoo<BodyItem>, IGH_PreviewData, IGH_GeometricGoo
+    public class SolidGoo : IfcHopperGoo<BodyItem>, IGH_PreviewData, IGH_GeometricGoo, IGH_BakeAwareData
     {
         private const string TextKey = "IfcHopperSolid";
         private Mesh _mesh;
@@ -159,6 +161,32 @@ namespace IfcHopper.Types
         public BoundingBox GetBoundingBox(Transform xform) => Brep()?.GetBoundingBox(xform) ?? Mesh()?.GetBoundingBox(xform) ?? BoundingBox.Empty;
 
         public IGH_GeometricGoo DuplicateGeometry() => new SolidGoo(Value);
+
+        /// <summary>
+        /// Bakes the solid in the units of <paramref name="doc"/>: its Brep, or its faceted mesh when it has no Brep (e.g. a boolean Rhino cannot
+        /// do), with its IFC colour as the object colour.
+        /// </summary>
+        public bool BakeGeometry(RhinoDoc doc, ObjectAttributes att, out Guid obj_guid)
+        {
+            obj_guid = Guid.Empty;
+            if (Value == null || doc == null) return false;
+            var units = DocumentUnits.ForRhino(doc);
+            var attributes = att?.Duplicate() ?? doc.CreateDefaultAttributes();
+            if (Value.Colour != null)
+            {
+                attributes.ObjectColor = DocumentGeometry.ToColor(Value.Colour);
+                attributes.ColorSource = ObjectColorSource.ColorFromObject;
+            }
+            // The cached Brep is in the active document's units, which are usually those of the bake document.
+            var brep = units.MetresPerUnit == DocumentUnits.Fallback.MetresPerUnit ? Brep() : BrepPreview.Of(Value, units)?.Brep;
+            if (brep != null) obj_guid = doc.Objects.AddBrep(brep, attributes);
+            else
+            {
+                using var mesh = DocumentGeometry.ToRhino(Value.ToMesh(), units);
+                if (mesh != null && mesh.Faces.Count > 0) obj_guid = doc.Objects.AddMesh(mesh, attributes);
+            }
+            return obj_guid != Guid.Empty;
+        }
 
         /// <summary>The solid transformed (document units): a solid while the transform keeps it one, else its Brep (its mesh when it has no Brep).</summary>
         public IGH_GeometricGoo Transform(Transform xform)
