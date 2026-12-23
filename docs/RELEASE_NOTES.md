@@ -81,6 +81,7 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 - **Vertical Layout from Vertices** can set out a parabola by its horizontal lengths in and out, through the new last inputs Length In and Length Out. Unequal lengths give an unsymmetrical curve: two parabolas meeting at the vertex station.
 - Solid and Brep previews draw their edges 1 pixel wide.
 - The **Half Space** Boundary input takes any closed planar curve, not only polylines; its arcs are written exact. An internalised half space saves its boundary as a polygon, with a warning.
+- **Writing to one file twice at once**, for example from two Write IFC components given the same path, could fail with "Access to the path is denied" on Rhino 8 and Rhino 9. The writes now replace the file in turn, and a file another program holds for a moment, such as a virus scanner, is tried again a few times.
 - New sample **20 Parametric geometry**: a pavilion built only from IFC solids, written once with solids and once with Meshes Only.
 
 ### Known issues
@@ -110,12 +111,12 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 
 To be completed at release. On the branch so far (2026-12-23, Windows x64, SDK 10.0.405):
 
-- all 1209 Core tests pass on .NET 8, .NET 10 and .NET Framework 4.8, with no skips;
+- all 1228 Core tests pass on .NET 8, .NET 10 and .NET Framework 4.8, with no skips;
 - the plugin builds without warnings;
 - the SampleBuilder host checks pass in headless Rhino 8.27.26019.16021 (.NET 8), and all 20 samples were built;
 - the maintainer tested alpha builds by hand in the Rhino 8 window.
 
-Not yet verified: Rhino 9, the ifclite viewer, Rhino 8 in .NET Framework mode (`net48/`), macOS, and installation from the Package Manager.
+Not yet verified: Rhino 9, Rhino 8 in .NET Framework mode (`net48/`), macOS, and installation from the Package Manager.
 
 ## 1.1.0
 

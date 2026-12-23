@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
@@ -79,9 +81,18 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
+        /// <summary>Replacements of one destination, by full path, are made one at a time.</summary>
+        private static readonly ConcurrentDictionary<string, object> ReplaceLocks =
+            new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Attempts to replace a destination that another program holds for a moment.</summary>
+        private const int ReplaceAttempts = 5;
+
         /// <summary>
         /// Saves through a temporary file so a failed write never leaves a truncated file, e.g. when overwriting the source.
         /// On failure the destination is unchanged and the temporary file is deleted (#54).
+        /// Windows refuses to replace a file that is still being replaced, so saves to one path in this process replace it
+        /// in turn, and a destination held by another program (an indexer or a virus scanner) is retried a few times.
         /// </summary>
         private static void Save(MemoryModel ifc, string path)
         {
@@ -94,17 +105,21 @@ namespace IfcHopper.Core.Backends.Xbim
             {
                 using (var stream = File.Create(temp))
                     ifc.SaveAsStep21(stream);
-#if NETFRAMEWORK
-                // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
-                // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
-                try { File.Move(temp, path); }
-                catch (IOException) when (File.Exists(path))
+                lock (ReplaceLocks.GetOrAdd(path, _ => new object()))
                 {
-                    File.Replace(temp, path, null);
+                    for (var attempt = 1; ; attempt++)
+                    {
+                        try
+                        {
+                            Replace(temp, path);
+                            break;
+                        }
+                        catch (Exception error) when (attempt < ReplaceAttempts && Held(error, path))
+                        {
+                            Thread.Sleep(20 * attempt);
+                        }
+                    }
                 }
-#else
-                File.Move(temp, path, true);
-#endif
             }
             finally
             {
@@ -114,6 +129,29 @@ namespace IfcHopper.Core.Backends.Xbim
                 catch (UnauthorizedAccessException) { }
             }
         }
+
+        private static void Replace(string temp, string path)
+        {
+#if NETFRAMEWORK
+            // .NET Framework has no overwriting File.Move. File.Replace swaps an existing destination in one step
+            // on the same volume, which the sibling temporary file guarantees; a new destination is a plain move.
+            try { File.Move(temp, path); }
+            catch (IOException) when (File.Exists(path))
+            {
+                File.Replace(temp, path, null);
+            }
+#else
+            File.Move(temp, path, true);
+#endif
+        }
+
+        /// <summary>
+        /// Whether a failed replacement may succeed when tried again: the destination is a file that something holds,
+        /// not a folder or a path that cannot be written.
+        /// </summary>
+        private static bool Held(Exception error, string path) =>
+            (error is IOException || error is UnauthorizedAccessException) && !Directory.Exists(path)
+            && !(error is FileNotFoundException) && !(error is DirectoryNotFoundException) && !(error is PathTooLongException);
 
         private IReadOnlyList<string> WriteNew(IfcHopperModel model, string path, IfcSchema schema)
         {
