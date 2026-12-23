@@ -31,6 +31,33 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void ParametricGeometrySample_KeepsItsSolids()
+        {
+            var elements = TestModel.Descendants(IfcBackend.Reader.Read(SampleIfc("20 Parametric geometry")).Project).OfType<Element>().ToList();
+            Element Named(string name) => elements.Single(e => e.Name == name);
+            // A difference reads back as a cut body, the block cut by the cylinder.
+            var cut = Assert.IsType<CutBody>(Assert.Single(Named("Back wall").Body));
+            Assert.IsType<Block>(cut.Body);
+            Assert.IsType<RightCircularCylinder>(Assert.Single(cut.Cuts));
+            Assert.IsType<ClippedSolid>(Assert.Single(Named("Garden wall").Body));
+            Assert.IsType<RevolvedAreaSolid>(Assert.Single(Named("Planter").Body));
+            Assert.IsType<FixedReferenceSweptAreaSolid>(Assert.Single(Named("Bench").Body));
+            Assert.IsAssignableFrom<SweptDiskSolid>(Assert.Single(Named("Handrail").Body));
+            Assert.IsType<AlignmentSweptAreaSolid>(Assert.Single(Named("Kerb").Body));
+            Assert.Single(Named("Back wall").Axis);
+            Assert.Single(Named("Roof").Footprint);
+            Assert.DoesNotContain(elements.SelectMany(e => e.Body), item => item is MeshGeometry);
+        }
+
+        [Fact]
+        public void ParametricGeometrySample_MeshesOnlyHasOnlyMeshes()
+        {
+            var elements = TestModel.Descendants(IfcBackend.Reader.Read(SampleIfc("20 Parametric geometry meshes only")).Project).OfType<Element>().ToList();
+            Assert.NotEmpty(elements);
+            Assert.All(elements, e => Assert.All(e.Body, item => Assert.IsType<MeshGeometry>(item)));
+        }
+
+        [Fact]
         public void AlignmentSample_RailwayReferencesItsTrack()
         {
             var project = IfcBackend.Reader.Read(SampleIfc("18 Alignment")).Project;

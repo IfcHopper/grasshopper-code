@@ -141,11 +141,26 @@ namespace SampleBuilder
                 case Point3d point: return new GH_Point(point);
                 case Vector3d vector: return new GH_Vector(vector);
                 case Interval interval: return new GH_Interval(interval);
+                case Line line: return new GH_Line(line);
                 case Curve curve: return new GH_Curve(curve);
                 case Color colour: return new GH_Colour(colour);
                 default: return value;
             }
         }
+
+        /// <summary>Moves an object so that its top-left corner is at (x, y) again, e.g. after it got more parameters (its pivot is its centre).</summary>
+        public static void Anchor(IGH_DocumentObject obj, float x, float y)
+        {
+            obj.Attributes.ExpireLayout();
+            obj.Attributes.PerformLayout();
+            var bounds = obj.Attributes.Bounds;
+            obj.Attributes.Pivot = new PointF(obj.Attributes.Pivot.X + x - bounds.X, obj.Attributes.Pivot.Y + y - bounds.Y);
+            obj.Attributes.ExpireLayout();
+            obj.Attributes.PerformLayout();
+        }
+
+        /// <summary>The y below the lowest of the objects.</summary>
+        public static float Below(IEnumerable<IGH_DocumentObject> objects, float gap = 30) => objects.Max(o => o.Attributes.Bounds.Bottom) + gap;
 
         /// <summary>The y below an object, for stacking objects by their real height.</summary>
         public static float Below(IGH_DocumentObject obj, float gap = 30) => obj.Attributes.Bounds.Bottom + gap;

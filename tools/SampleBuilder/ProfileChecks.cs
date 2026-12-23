@@ -184,7 +184,7 @@ namespace SampleBuilder
         }
 
         /// <summary>Chooses a profile type from the component's menu, as a user does.</summary>
-        private static void ChooseType(IGH_Component component, string type)
+        internal static void ChooseType(IGH_Component component, string type)
         {
             using (var menu = new ContextMenuStrip())
             {
