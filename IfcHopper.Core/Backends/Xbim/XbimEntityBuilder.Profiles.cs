@@ -601,6 +601,12 @@ namespace IfcHopper.Core.Backends.Xbim
             return New<IIfcPolyline>(p => p.Points.AddRange(points));
         }
 
+        /// <summary>
+        /// SelfIntersect of a curve that may cross itself: unknown (.U.). IFC2X3 needs it set too, but xBIM writes an unknown LOGICAL there as
+        /// $, which IFC2X3 refuses: there it is false.
+        /// </summary>
+        private IfcLogical UnknownSelfIntersect => _schema == IfcSchema.Ifc2x3 ? new IfcLogical(false) : new IfcLogical((bool?)null);
+
         private IIfcCompositeCurve NewCompositeCurve(List<CurveSegment> pieces, bool closed)
         {
             var parents = new List<IIfcBoundedCurve>();
@@ -626,7 +632,7 @@ namespace IfcHopper.Core.Backends.Xbim
             return New<IIfcCompositeCurve>(c =>
             {
                 // Core checks that area outlines do not cross themselves; open curves are not checked, so their crossing is unknown.
-                c.SelfIntersect = closed ? new IfcLogical(false) : new IfcLogical((bool?)null);
+                c.SelfIntersect = closed ? new IfcLogical(false) : UnknownSelfIntersect;
                 c.Segments.AddRange(parents.Select((parent, i) => New<IIfcCompositeCurveSegment>(s =>
                 {
                     s.Transition = closed || i < parents.Count - 1 ? IfcTransitionCode.CONTINUOUS : IfcTransitionCode.DISCONTINUOUS;

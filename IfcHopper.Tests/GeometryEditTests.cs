@@ -79,7 +79,7 @@ namespace IfcHopper.Tests
             {
                 Assert.Empty(ifc.Instances.OfType<IfcExtrudedAreaSolid>());
                 Assert.Single(ifc.Instances.OfType<IfcPolygonalFaceSet>());
-                Assert.Single(ifc.Instances.OfType<IfcShapeRepresentation>());
+                Assert.Single(ifc.Instances.OfType<IfcShapeRepresentation>(), r => r.RepresentationIdentifier == "Body");
             }
             var mesh = Assert.Single(GeometryReadTests.ReadElement(path).Geometry);
             Assert.Equal(3, mesh.Vertices.Min(v => v[0]), 9);

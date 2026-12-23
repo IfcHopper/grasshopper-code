@@ -24,6 +24,33 @@ namespace IfcHopper.Core.Model
         /// <summary>Fills <see cref="Openings"/> on first access (models read from a file).</summary>
         internal void LoadOpenings(Func<IEnumerable<Opening>> loader) => _openings.SetLoader(loader);
 
+        private LazyList<CompositeCurve> _axis = new LazyList<CompositeCurve>();
+        private LazyList<CompositeCurve> _footprint = new LazyList<CompositeCurve>();
+
+        /// <summary>
+        /// Curves along the element (the Axis representation), in world coordinates, metres. Written as Curve2D when they all lie in the XY
+        /// plane of the element placement, else as Curve3D.
+        /// </summary>
+        /// <remarks>Loads the curves on first access for elements read from a file. Curves are immutable; edit the list.</remarks>
+        public List<CompositeCurve> Axis => _axis.Value;
+
+        /// <summary>
+        /// Planar curves outlining the element seen from above (the FootPrint representation), in world coordinates, metres. They must lie in
+        /// the XY plane of the element placement (<see cref="PlanarCurves.InXYPlane"/>); writing fails otherwise.
+        /// </summary>
+        /// <remarks>Loads the curves on first access for elements read from a file. Curves are immutable; edit the list.</remarks>
+        public List<CompositeCurve> Footprint => _footprint.Value;
+
+        internal bool AxisLoaded => _axis.IsLoaded;
+        internal bool FootprintLoaded => _footprint.IsLoaded;
+
+        /// <summary>Fills <see cref="Axis"/> and <see cref="Footprint"/> on first access (elements read from a file).</summary>
+        internal void LoadCurves(Func<IEnumerable<CompositeCurve>> axis, Func<IEnumerable<CompositeCurve>> footprint)
+        {
+            _axis.SetLoader(axis);
+            _footprint.SetLoader(footprint);
+        }
+
         /// <summary>The element's direct material assignment. Loads the material on first access for read elements.</summary>
         public MaterialDefinition OwnMaterial => base.Material;
 
@@ -98,6 +125,8 @@ namespace IfcHopper.Core.Model
                 : item is AlignmentSolid along && onAlignment != null ? onAlignment(along) : item.Transform(rigid));
             var transform = _typeTransform;
             _typeTransform = new Lazy<Affine>(() => transform.Value == null ? null : Moved(transform.Value, move));
+            _axis = LazyList<CompositeCurve>.Mapped(_axis, curve => curve.Transform(rigid));
+            _footprint = LazyList<CompositeCurve>.Mapped(_footprint, curve => curve.Transform(rigid));
 
             var openings = _openings;
             _openings = new LazyList<Opening>();
@@ -134,6 +163,8 @@ namespace IfcHopper.Core.Model
         {
             base.CopyChildren();
             _openings = LazyList<Opening>.CopyOf(_openings);
+            _axis = LazyList<CompositeCurve>.CopyOf(_axis);
+            _footprint = LazyList<CompositeCurve>.CopyOf(_footprint);
         }
     }
 }

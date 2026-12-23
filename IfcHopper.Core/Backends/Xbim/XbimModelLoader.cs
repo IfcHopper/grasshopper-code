@@ -236,6 +236,8 @@ namespace IfcHopper.Core.Backends.Xbim
                 opening.LoadFills(() => ifcOpening.HasFillings.Select(r => r.RelatedBuildingElement).Where(e => e != null).Select(LoadElement));
             element.LoadGeometry(skipped => new XbimGeometryReader(_toMetres, _alignments, skipped, _mappedFacets, _styles, _raw,
                 curve => _alignmentReader.SolidLink(curve, LoadAlignment)).Read(entity));
+            element.LoadCurves(() => CurveReader().ReadCurves(entity, XbimEntityBuilder.AxisIdentifier),
+                () => CurveReader().ReadCurves(entity, XbimEntityBuilder.FootprintIdentifier));
             element.LoadMaterial(() => _materials.Associated(entity));
             element.Tag = entity.Tag;
             element.LoadAttributes(() => ReadAttributes(entity));
@@ -280,6 +282,9 @@ namespace IfcHopper.Core.Backends.Xbim
             type.LoadAttributes(() => ReadAttributes(entity));
             return _types[entity] = type;
         }
+
+        /// <summary>A reader for Axis and FootPrint curves, which reports nothing as skipped.</summary>
+        private XbimGeometryReader CurveReader() => new XbimGeometryReader(_toMetres, _alignments, new List<string>(), _mappedFacets, _styles, _raw);
 
         private T LoadChildren<T>(T target, IIfcObjectDefinition entity) where T : ModelObject
         {

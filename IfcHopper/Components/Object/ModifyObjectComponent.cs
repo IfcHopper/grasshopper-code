@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using IfcHopper.Core.Geometry;
 using Grasshopper.Kernel;
 using IfcHopper.Core.Model;
 using IfcHopper.Types;
@@ -60,6 +62,7 @@ namespace IfcHopper.Components
                 "Unconnected: unchanged.", GH_ParamAccess.item)].Optional = true;
             ComponentPlacement.RegisterInput(this, ComponentPlacement.ModifyDescription);
             ComponentAttributes.RegisterInputs(this, true);
+            if (KeepsSolids) ComponentCurves.RegisterInputs(this, true);
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -80,8 +83,30 @@ namespace IfcHopper.Components
 
             var oldPlacement = element.Placement;
             ApplyPlacement(DA, Input.Placement, element);
-            if (ComponentInputs.IsSupplied(Params.Input[Input.Geometry])) element.ReplaceBody(ComponentGeometry.Read(this, DA, Input.Geometry, KeepsSolids));
+            if (ComponentInputs.IsSupplied(Params.Input[Input.Geometry]))
+            {
+                element.ReplaceBody(ComponentGeometry.Read(this, DA, Input.Geometry, KeepsSolids));
+                // New geometry is given in world coordinates; the curves still move with a new placement.
+                if (oldPlacement != null && element.Placement != oldPlacement && KeepsSolids)
+                {
+                    var move = element.Placement.Compose(Placement.World.RelativeTo(oldPlacement)).ToAffine();
+                    MoveAll(element.Axis, move);
+                    MoveAll(element.Footprint, move);
+                }
+            }
             else if (oldPlacement != null && element.Placement != oldPlacement) element.MoveGeometry(oldPlacement, element.Placement);
+            if (KeepsSolids)
+            {
+                foreach (var (name, list) in new[] { (ComponentCurves.AxisName, element.Axis), (ComponentCurves.FootprintName, element.Footprint) })
+                {
+                    if (!ComponentCurves.IsSupplied(this, name)) continue;
+                    var curves = ComponentCurves.Read(this, DA, name);
+                    if (curves == null) return;
+                    list.Clear();
+                    list.AddRange(curves);
+                }
+                if (!ComponentCurves.CheckFootprint(this, element)) return;
+            }
 
             var colour = ComponentGeometry.ReadColour(DA, Input.Colour);
             if (colour != null) element.SetColour(colour);
@@ -103,6 +128,11 @@ namespace IfcHopper.Components
 
             if (!ComponentAttributes.Apply(this, DA, Input.Tag, element.IfcClass, t => element.Tag = t, element.Attributes)) return;
             DA.SetData(Output, new ElementGoo(element));
+        }
+
+        private static void MoveAll(List<CompositeCurve> curves, Affine move)
+        {
+            for (int i = 0; i < curves.Count; i++) curves[i] = curves[i].Transform(move);
         }
 
         /// <summary>Whether IfcHopper solids are kept (1.2), or faceted to meshes as the 1.0 version does.</summary>

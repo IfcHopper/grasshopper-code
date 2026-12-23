@@ -181,7 +181,7 @@ Each step can be merged separately.
 6. (Done) Sweeps: fixed reference, surface curve, swept disks. See [below](#sweeps-step-6).
 7. (Done) Along alignments: Sectioned Solid and Alignment Sweep. See [below](#solids-along-alignments-step-7).
 8. (Done) CSG: primitives, booleans, half spaces and clippings, read as parametric values. See [below](#csg-step-8).
-9. Axis, Footprint and Box; Meshes Only on Write IFC.
+9. (Done) Axis, Footprint and Box; Meshes Only on Write IFC. See [below](#axis-footprint-box-and-meshes-only-step-9).
 10. Sample 20 (parametric geometry), documentation, release notes; written files checked in IfcOpenShell and the ifclite viewer.
 
 Steps 1 to 4 can ship in an early beta.
@@ -537,6 +537,65 @@ Limits:
 - a clipping's mesh has inner faces where its parts meet;
 - unions and intersections need Rhino to facet exactly;
 - IfcOpenShell 0.9 does not draw cones and cylinders.
+
+## Axis, Footprint, Box and Meshes Only (step 9)
+
+- **Core:**
+  - `Element.Axis` and `Element.Footprint` are lists of `CompositeCurve` in world coordinates and metres, like the Body of an element. They are read on first access, copied with the element and moved by `MoveGeometry` and Move Model. Element types have neither.
+  - `PlanarCurves.InXYPlane(curve, placement)` tells whether a curve lies in the XY plane of a placement, within 1 µm; Object and Modify Object use it to check footprints.
+  - `IfcHopperModel.MeshesOnly` is the Write IFC setting.
+- **Writing** (`XbimEntityBuilder.Representations.cs`), in IFC2X3, IFC4 and IFC4X3. Each representation is in the subcontext of the 3D model context named as its identifier (`Axis`, `FootPrint`, `Box`); the subcontext is created when the file has none.
+  - **Axis:** `Curve2D` when every curve lies in the XY plane of the placement; the curves are then flattened and written like profile curves. Otherwise `Curve3D`, with the curves written like directrices.
+  - **FootPrint:** `Curve2D` for one curve, else one `IfcGeometricCurveSet` (`GeometricCurveSet`). A curve out of the XY plane of the placement fails the write with an error naming the element. An element without a placement takes its parent's, so its footprint is only checked on write.
+  - **Curves in both:** a whole circle or ellipse is written as an `IfcCircle` or `IfcEllipse`. In IFC4 and later, lines and circular arcs are written as an `IfcIndexedPolyCurve`. Otherwise curves are written as an `IfcPolyline` or an `IfcCompositeCurve`; in IFC2X3, NURBS are faceted, as for profiles and directrices.
+  - **Box:** one `IfcBoundingBox` around the faceted Body, in the coordinates of the placement and the file's units (`BoundingBox`). It is left out for an element without a Body, for a flat Body (a size under 1 µm), and when an item cannot be faceted without Rhino.
+  - **Order:** the shape holds Body, Axis, FootPrint and Box, in that order.
+  - **Meshes Only:** every body item is faceted in world coordinates and then moved into the placement's coordinates, exactly as a body of meshes is written. So the file is the same as one written from a model whose items were replaced by `ToMesh()`. Type representation maps are faceted too. Instances still map their type.
+  - **IFC2X3 composite curves:** an IFC2X3 `IfcCompositeCurve` that may cross itself now gets `SelfIntersect` `.F.`, instead of the `$` xBIM writes for an unknown LOGICAL; IFC2X3 refuses `$` there. This also fixes the open profiles and directrices with arcs written since steps 2 and 6. IFC4 and later keep `.U.`.
+- **Reading** (`XbimGeometryReader.Curves.cs`): the curve items, and the curves of geometric curve sets, of every representation labelled `Axis` or `FootPrint` (case ignored), in world coordinates. Curves that cannot be read, and mapped items, are left out without a message.
+- **In place:**
+  - A changed Body is written again together with a new Box. An unchanged Body keeps both its entities and its Box.
+  - Axis and FootPrint are compared with the file's, relative to the placement, only when they were read. Changed ones are written again; unchanged ones are kept, also when they moved with their element.
+  - A shape shared with other products is left to them: the element gets its own shape, with all its representations written anew.
+  - Deleting a representation also deletes the corner point of its bounding box.
+  - Meshes Only applies to the Bodies written anew; unchanged Bodies keep their solids.
+- **Components:**
+  - **Object and Modify Object (1.2):** Axis and Footprint curve-list inputs, appended at the end. Modify Object follows the other inputs: unconnected keeps the curves, which move with a new placement (also when new geometry is given); connected but empty removes them. A footprint out of the XY plane of the given placement is refused with an error.
+  - **Deconstruct Object (1.2):** Axis and Footprint outputs, appended at the end.
+  - **Write IFC:** Meshes Only, a new last input, false by default. It applies to that write only: the shared model is left as it was.
+  - The 1.0 versions are unchanged.
+
+**Core tests** (`AxisFootprintTests`, 16 cases) cover:
+- a planar axis as `Curve2D` in each schema, read back in world coordinates from a millimetre file;
+- a 3D axis as `Curve3D`;
+- one footprint as `Curve2D` and two as a curve set with a circle, in IFC4X3 and IFC2X3;
+- a footprint out of the plane failing the write;
+- the Box in object coordinates and millimetres, and no Box for a flat or empty Body;
+- moved and copied curves;
+- in place: read curves kept, a changed body rewriting its Box only, and an edited axis and a new footprint written;
+- Meshes Only giving the same DATA section as a body of faceted items in IFC4X3, IFC4 and IFC2X3 (GlobalIds and times masked), with a mesh, an extrusion, a block, a clipping and a swept disk;
+- Meshes Only in place leaving an unchanged extrusion alone.
+
+Existing tests that took a product's only representation, or the only subcontext, now pick the Body.
+
+**In headless Rhino 8** (8.38, .NET 8, Windows x64), SampleBuilder `--check-axis-footprint`, in a millimetre document:
+- Object takes a Block, an axis and a footprint on a turned placement.
+- Deconstruct Object gives the curves back where they were.
+- Modify Object moves them with a new placement, and its copy alone gets an arc axis and two footprints.
+- A footprint out of the plane is refused.
+- Write IFC ends with Meshes Only, false by default.
+- The model is written in IFC4X3, IFC4 and IFC2X3 with and without Meshes Only, with all five representation kinds; IfcBlock is present only without Meshes Only, and the curves read back.
+
+The other host checks pass; `--check-added-parameters` covers 114 components. Two checks pinned the old input layout and now take the appended inputs:
+- `--check-inputs`: the 1.2 Object and Modify Object contracts end with Axis and Footprint.
+- `--check-geometry`: the 1.0 → 1.2 upgrades keep the old inputs and outputs as a prefix, with the wire on the old last input, and leave the appended inputs unwired.
+
+**IfcOpenShell 0.9.0.post1** (2026-12-23) checked the six files of `--check-axis-footprint`:
+- no schema or rule errors in any of them (the IFC2X3 ones only after the `SelfIntersect` fix);
+- it draws the walls at 2.4 m³ where Core puts them, and lists Body, Axis, FootPrint and Box;
+- its volume of an `IfcBlock` comes out negative, also for a block it builds itself at the origin: that is its triangle winding.
+
+Not checked: the ifclite viewer, Rhino 9, macOS, and net48 in Rhino.
 
 ## Tests
 

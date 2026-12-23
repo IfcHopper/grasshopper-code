@@ -42,6 +42,12 @@ namespace IfcHopper.Core.Backends.Xbim
             // A solid along an alignment stays in world coordinates: its curve is in those of the alignment, which must be the element's.
             var local = items.Select(i => !(i is AlignmentSolid along) ? i.Transform(toLocal)
                 : Writable(along, placement) ? i : (BodyItem)i.ToMesh().Transform(toLocal)).ToList();
+            // Meshes only: every item faceted in the coordinates it is given in, then moved, as a body of meshes would be written.
+            if (MeshesOnly)
+            {
+                items = items.Select(i => (BodyItem)Faceted(i)).Where(m => m != null).ToList();
+                local = items.Select(i => i.Transform(toLocal)).ToList();
+            }
             var faceted = false;
             // In IFC2X3 Breps are faceted like meshes, so they count as meshes here, open when they are not solids.
             if (_schema == IfcSchema.Ifc2x3 && local.Any(i => !(i is MeshGeometry) && !(i is BrepGeometry))
@@ -67,7 +73,7 @@ namespace IfcHopper.Core.Backends.Xbim
             foreach (var (item, original) in local.Zip(items, (l, o) => (l, o)))
             {
                 // A kept surface (an uncapped sweep read from a file) cannot join other items: it is written anew, as a mesh.
-                var kept = faceted || original is SweptAreaSolid open && !open.Capped || original is AlignmentSolid along && !along.Capped ? null : reuse?.Invoke(original);
+                var kept = faceted || MeshesOnly || original is SweptAreaSolid open && !open.Capped || original is AlignmentSolid along && !along.Capped ? null : reuse?.Invoke(original);
                 if (kept != null)
                 {
                     solids.Add((kept, null));

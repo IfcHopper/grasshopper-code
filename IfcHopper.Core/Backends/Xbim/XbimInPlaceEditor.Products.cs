@@ -143,26 +143,34 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Replaces the Body representation when the geometry differs from the file's, compared relative to the element placement
-        /// (geometry moved with its element is unchanged). Unchanged geometry keeps the original items, including skipped ones; so does an
-        /// instance still placing the same type in the same way, also when the type's geometry is edited. Instances of a type get mapped items.
+        /// Replaces the representations that differ from the file's, compared relative to the element placement (geometry moved with its
+        /// element is unchanged): the Body and the Box around it when the body differs, the Axis and the FootPrint when their curves do.
+        /// Unchanged geometry keeps the original items, including skipped ones; so does an instance still placing the same type in the same
+        /// way, also when the type's geometry is edited. Instances of a type get mapped items. Other representations are kept.
         /// </summary>
         private void ApplyGeometry(Element element, IIfcElement entity, Element baseline)
         {
             var placement = element.Placement ?? baseline.Placement ?? Placement.World;
             var baselinePlacement = baseline.Placement ?? Placement.World;
-            if (element.TypeTransform != null && baseline.TypeTransform != null && element.Type?.GlobalId != null && element.Type.GlobalId == baseline.Type?.GlobalId &&
-                SameTransform(element.TypeTransform, placement, baseline.TypeTransform, baselinePlacement))
-                return;
-            if (SameBody(element.Body, placement, baseline.Body, baselinePlacement)) return;
+            var sameInstance = element.TypeTransform != null && baseline.TypeTransform != null && element.Type?.GlobalId != null && element.Type.GlobalId == baseline.Type?.GlobalId &&
+                SameTransform(element.TypeTransform, placement, baseline.TypeTransform, baselinePlacement);
+            var bodyChanged = element.GeometryLoaded && !sameInstance && !SameBody(element.Body, placement, baseline.Body, baselinePlacement);
+            var axisChanged = element.AxisLoaded && !SameCurves(element.Axis, placement, baseline.Axis, baselinePlacement);
+            var footprintChanged = element.FootprintLoaded && !SameCurves(element.Footprint, placement, baseline.Footprint, baselinePlacement);
+            if (!bodyChanged && !axisChanged && !footprintChanged) return;
 
             var product = (IIfcProduct)entity;
             var oldShape = product.Representation;
-            var bodies = XbimGeometryReader.BodyRepresentations(entity).Cast<IIfcRepresentation>().ToList();
-            var kept = new List<IIfcRepresentation>();
-            // A shape shared with other products is left to them and this element gets its own Body only,
+            // A shape shared with other products is left to them and this element gets its own shape, written anew,
             // since a representation belongs to one product shape.
             var ownShape = oldShape != null && !(oldShape is IIfcProductDefinitionShape shared && shared.ShapeOfProduct.Count() > 1);
+            if (oldShape != null && !ownShape) bodyChanged = axisChanged = footprintChanged = true;
+
+            var all = oldShape?.Representations.ToList() ?? new List<IIfcRepresentation>();
+            var bodies = bodyChanged ? XbimGeometryReader.BodyRepresentations(entity).Cast<IIfcRepresentation>().ToList() : new List<IIfcRepresentation>();
+            bool Is(IIfcRepresentation r, string identifier) => string.Equals(r.RepresentationIdentifier?.ToString(), identifier, StringComparison.OrdinalIgnoreCase);
+            var replaced = all.Where(r => bodies.Contains(r) || bodyChanged && Is(r, Builder.BoxIdentifier) || axisChanged && Is(r, Builder.AxisIdentifier)
+                || footprintChanged && Is(r, Builder.FootprintIdentifier)).ToList();
 
             // Solids and cut bodies unchanged relative to the element keep their entities, moved into the new Body; the rest is written anew.
             var oldItems = new HashSet<IIfcRepresentationItem>(bodies.SelectMany(b => b.Items));
@@ -174,16 +182,39 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (match == null || !(product.Model.Instances[source.EntityLabel] is IIfcRepresentationItem entityItem) || !oldItems.Contains(entityItem)) return null;
                 return reused.Add(entityItem) ? entityItem : null;
             }
-            var newBody = Builder.NewInstanceBody(element, placement) ?? (element.Body.Count > 0 ? Builder.NewBodyRepresentation(element.Body, placement, Reuse) : null);
+            var added = new List<IIfcRepresentation>();
+            if (bodyChanged)
+            {
+                added.Add(Builder.NewInstanceBody(element, placement) ?? (element.Body.Count > 0 ? Builder.NewBodyRepresentation(element.Body, placement, Reuse) : null));
+                added.Add(Builder.NewBoxRepresentation(element.Body, placement));
+            }
+            if (axisChanged) added.Add(Builder.NewAxisRepresentation(element.Axis, placement));
+            if (footprintChanged) added.Add(Builder.NewFootprintRepresentation(element.Footprint, placement, element.Name));
 
+            var kept = new List<IIfcRepresentation>();
             if (ownShape)
             {
-                kept.AddRange(oldShape.Representations.Where(r => !bodies.Contains(r)));
-                foreach (var body in bodies) DeleteRepresentation(body, reused);
+                kept.AddRange(all.Where(r => !replaced.Contains(r)));
+                foreach (var representation in replaced) DeleteRepresentation(representation, reused);
                 Delete(oldShape);
             }
-            if (newBody != null) kept.Add(newBody);
+            kept.AddRange(added.Where(r => r != null));
             product.Representation = kept.Count == 0 ? null : Builder.NewShape(kept);
+        }
+
+        /// <summary>True when two lists of curves are the same relative to their placements, segment by segment.</summary>
+        private static bool SameCurves(List<CompositeCurve> curves, Placement placement, List<CompositeCurve> baseline, Placement baselinePlacement)
+        {
+            if (curves.Count != baseline.Count) return false;
+            for (int i = 0; i < curves.Count; i++)
+            {
+                var a = curves[i].Segments;
+                var b = baseline[i].Segments;
+                if (a.Count != b.Count) return false;
+                for (int j = 0; j < a.Count; j++)
+                    if (a[j].GetType() != b[j].GetType() || !SameVertices(a[j].Points(), placement, b[j].Points(), baselinePlacement)) return false;
+            }
+            return true;
         }
 
         /// <summary>True when two type transforms are the same relative to their element placements.</summary>
@@ -195,7 +226,7 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Deletes a representation with its items, their styled items and the point lists and faces of face sets (deeper data is left).
+        /// Deletes a representation with its items, their styled items, the point lists and faces of face sets and the corners of bounding boxes (deeper data is left).
         /// The styles, and the curves and segments of IFC4X3 files, are released: deleted at the end of the edit if nothing else uses them.
         /// </summary>
         /// <param name="representation">The representation to delete.</param>
@@ -216,6 +247,7 @@ namespace IfcHopper.Core.Backends.Xbim
                     continue;
                 }
                 if (item is IIfcTessellatedFaceSet faceSet) Delete(faceSet.Coordinates);
+                if (item is IIfcBoundingBox box) Delete(box.Corner);
                 if (item is IIfcPolygonalFaceSet polygonal) foreach (var face in polygonal.Faces.ToList()) Delete(face);
                 Delete(item);
             }

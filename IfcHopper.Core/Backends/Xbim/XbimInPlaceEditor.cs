@@ -61,9 +61,13 @@ namespace IfcHopper.Core.Backends.Xbim
             _organization = organization;
         }
 
+        /// <summary>Writes the bodies written anew as meshes (<see cref="IfcHopperModel.MeshesOnly"/>); unchanged bodies keep their entities.</summary>
+        internal bool MeshesOnly { get; set; }
+
         /// <summary>Creates new entities in the schema of the file, downgrading what it does not support (see <see cref="Warnings"/>).</summary>
         private Builder Builder => _builder ?? (_builder = new Builder(_ifc, _schema, 1.0 / _toMetres, _byGlobalId.Keys, _units)
         {
+            MeshesOnly = MeshesOnly,
             Author = _author,
             Organization = _organization,
             Existing = id => _byGlobalId.TryGetValue(id, out var entity) ? entity : null,

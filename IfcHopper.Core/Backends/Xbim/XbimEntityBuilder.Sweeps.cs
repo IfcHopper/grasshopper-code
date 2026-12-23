@@ -181,7 +181,7 @@ namespace IfcHopper.Core.Backends.Xbim
             // IfcCompositeCurve: a closed curve has no discontinuous segment, an open one exactly one, its last.
             return New<IIfcCompositeCurve>(c =>
             {
-                c.SelfIntersect = new IfcLogical((bool?)null);
+                c.SelfIntersect = UnknownSelfIntersect;
                 c.Segments.AddRange(parents.Select((parent, i) => New<IIfcCompositeCurveSegment>(s =>
                 {
                     s.Transition = closed || i < parents.Count - 1 ? IfcTransitionCode.CONTINUOUS : IfcTransitionCode.DISCONTINUOUS;

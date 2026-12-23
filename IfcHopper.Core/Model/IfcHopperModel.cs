@@ -29,6 +29,12 @@ namespace IfcHopper.Core.Model
         public string Organization { get; set; }
 
         /// <summary>
+        /// Writes every body item faceted, as meshes (IfcPolygonalFaceSet, or IfcFacetedBrep in IFC2X3), for viewers that draw nothing else.
+        /// Written in place, it applies to the bodies written anew; unchanged bodies keep their entities. Boxes, axes and footprints are written as usual.
+        /// </summary>
+        public bool MeshesOnly { get; set; }
+
+        /// <summary>
         /// Edited types read from the model's file (Apply Edits), written back onto the file's types by GlobalId, so they change for all
         /// their occurrences. Types used by the model's objects are written as well and need not be listed.
         /// </summary>

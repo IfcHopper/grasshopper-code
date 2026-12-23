@@ -60,7 +60,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 ApplyElementType(element, (IIfcElement)entity, (Element)baseline);
                 if (element.MaterialLoaded) ApplyMaterial(element.OwnMaterial, entity, ((Element)baseline).OwnMaterial);
                 ApplyAttributes(entity, element.Tag, ((Element)baseline).Tag, element.AttributesLoaded ? element.Attributes : null, ((Element)baseline).Attributes);
-                if (element.GeometryLoaded) ApplyGeometry(element, (IIfcElement)entity, (Element)baseline);
+                if (element.GeometryLoaded || element.AxisLoaded || element.FootprintLoaded) ApplyGeometry(element, (IIfcElement)entity, (Element)baseline);
                 if (element.OpeningsLoaded) ApplyOpenings(element, (IIfcElement)entity, scope);
                 if (element is Opening opening && opening.FillsLoaded && entity is IIfcOpeningElement ifcOpening) ApplyFills(opening, ifcOpening);
             }

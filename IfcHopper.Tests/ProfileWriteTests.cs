@@ -349,7 +349,8 @@ namespace IfcHopper.Tests
                     Assert.True(back.All(q => q[1] >= -1e-12) && back.Any(q => q[1] > 0.49));
                     var openSegments = Assert.IsAssignableFrom<IIfcCompositeCurve>(open.Curve).Segments.Cast<IIfcCompositeCurveSegment>().ToList();
                     Assert.Equal(IfcTransitionCode.DISCONTINUOUS, openSegments.Last().Transition);
-                    Assert.Null(((IIfcCompositeCurve)open.Curve).SelfIntersect.Value);
+                    // Unknown, except in IFC2X3, where xBIM would write an unknown LOGICAL as $, which IFC2X3 refuses.
+                    Assert.Equal(schema == IfcSchema.Ifc2x3 ? false : (bool?)null, ((IIfcCompositeCurve)open.Curve).SelfIntersect.Value);
                     Assert.Equal(false, ((IIfcCompositeCurve)closed.OuterCurve).SelfIntersect.Value);
                     // A closed polyline ends on its first point.
                     var points = Assert.IsAssignableFrom<IIfcPolyline>(polygon.OuterCurve).Points.ToList();

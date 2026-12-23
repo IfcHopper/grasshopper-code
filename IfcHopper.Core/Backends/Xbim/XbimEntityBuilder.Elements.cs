@@ -32,7 +32,8 @@ namespace IfcHopper.Core.Backends.Xbim
             AssociateMaterial(ifcElement, element.OwnMaterial);
 
             var body = NewInstanceBody(element, world) ?? (element.Body.Count > 0 ? NewBodyRepresentation(element.Body, world) : null);
-            if (body != null) ifcElement.Representation = NewShape(new[] { body });
+            var representations = (body == null ? Enumerable.Empty<IIfcRepresentation>() : new[] { body }).Concat(NewOtherRepresentations(element, world)).ToList();
+            if (representations.Count > 0) ifcElement.Representation = NewShape(representations);
             return ifcElement;
         }
 

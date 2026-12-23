@@ -66,6 +66,7 @@ namespace IfcHopper.Components
             ComponentPlacement.RegisterInput(this, ComponentPlacement.Description + " For a block instance, empty means the block's insertion plane.");
             pManager[pManager.AddTextParameter(ComponentGlobalId.Name, ComponentGlobalId.NickName, ComponentGlobalId.Description, GH_ParamAccess.item)].Optional = true;
             ComponentAttributes.RegisterInputs(this, false);
+            if (KeepsSolids) ComponentCurves.RegisterInputs(this, false);
         }
 
         /// <summary>Types made from block definitions in this solution, so instances of one block share one type.</summary>
@@ -157,6 +158,15 @@ namespace IfcHopper.Components
             ComponentPropertySets.Apply(this, DA, Input.PropertySets, element);
             ComponentClassifications.Apply(this, DA, element);
             if (!ComponentAttributes.Apply(this, DA, Input.Tag, element.IfcClass, t => element.Tag = t, element.Attributes)) return;
+            if (KeepsSolids)
+            {
+                var axis = ComponentCurves.Read(this, DA, ComponentCurves.AxisName);
+                var footprint = ComponentCurves.Read(this, DA, ComponentCurves.FootprintName);
+                if (axis == null || footprint == null) return;
+                element.Axis.AddRange(axis);
+                element.Footprint.AddRange(footprint);
+                if (!ComponentCurves.CheckFootprint(this, element)) return;
+            }
             DA.SetData(Output, new ElementGoo(element));
         }
 

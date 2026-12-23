@@ -62,7 +62,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var sourcePath = XbimDocumentCache.UnchangedPathOf(source);
             using (var ifc = MemoryModel.OpenRead(sourcePath))
             {
-                var editor = new XbimInPlaceEditor(ifc, _schema, model.Author, model.Organization);
+                var editor = new XbimInPlaceEditor(ifc, _schema, model.Author, model.Organization) { MeshesOnly = model.MeshesOnly };
                 using (var txn = ifc.BeginTransaction("IfcHopper edit"))
                 {
                     editor.Apply(model.Project, model.Types, model.Materials);
@@ -119,7 +119,7 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             using (var ifc = new MemoryModel(Factory(schema)))
             {
-                var builder = new XbimEntityBuilder(ifc, _schema) { Author = model.Author, Organization = model.Organization };
+                var builder = new XbimEntityBuilder(ifc, _schema) { Author = model.Author, Organization = model.Organization, MeshesOnly = model.MeshesOnly };
                 using (var txn = ifc.BeginTransaction("IfcHopper write"))
                 {
                     builder.AddProject(model.Project);

@@ -54,6 +54,7 @@ namespace IfcHopper.Components
             RegisterPlacementOutput(pManager);
             ComponentAttributes.RegisterOutputs(this);
             RegisterLinearPlacementOutput(pManager);
+            if (KeepsSolids) ComponentCurves.RegisterOutputs(this);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -91,6 +92,7 @@ namespace IfcHopper.Components
             SetPlacement(DA, 14, element);
             ComponentAttributes.SetOutputs(this, DA, 15, element.Tag, element.Attributes, element.IfcClass);
             SetLinearPlacement(DA, element);
+            if (KeepsSolids) ComponentCurves.SetOutputs(this, DA, element);
 
             if (element.SkippedGeometry.Count > 0)
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Geometry not converted: " +

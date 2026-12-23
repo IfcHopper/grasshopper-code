@@ -265,7 +265,7 @@ namespace IfcHopper.Tests
                 {
                     var curve = (IfcCurve)ifc.Instances.OfType<IfcAlignment>().Single().Representation.Representations.First(r => r.RepresentationIdentifier == "Axis").Items[0];
                     var bench = ifc.Instances.OfType<IfcElement>().Single(p => p.Name == "Bench");
-                    var body = bench.Representation.Representations.Single();
+                    var body = bench.Representation.Representations.Single(r => r.RepresentationIdentifier == "Body");
                     body.Items.Clear();
                     body.RepresentationType = "AdvancedSweptSolid";
                     body.Items.Add(ifc.Instances.New<IfcSectionedSolidHorizontal>(s =>

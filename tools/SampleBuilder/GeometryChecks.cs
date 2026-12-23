@@ -72,11 +72,13 @@ namespace SampleBuilder
                     var problems = new List<string>();
                     if (upgraded.ComponentGuid != upgrade.UpgradeTo) problems.Add("wrong component");
                     if (canvas.Document.Objects.Contains(old) || !canvas.Document.Objects.Contains(upgraded)) problems.Add("the old component is still in the document");
-                    if (!upgraded.Params.Input.Select(p => p.Name).SequenceEqual(inputs)) problems.Add($"inputs {string.Join("|", upgraded.Params.Input.Select(p => p.Name))} (was {string.Join("|", inputs)})");
-                    if (!upgraded.Params.Output.Select(p => p.Name).SequenceEqual(outputs)) problems.Add("outputs changed");
+                    // The new version may have parameters appended since (Axis and Footprint, step 9), which the compatibility rules allow.
+                    if (!upgraded.Params.Input.Select(p => p.Name).Take(inputs.Count).SequenceEqual(inputs)) problems.Add($"inputs {string.Join("|", upgraded.Params.Input.Select(p => p.Name))} (was {string.Join("|", inputs)})");
+                    if (!upgraded.Params.Output.Select(p => p.Name).Take(outputs.Count).SequenceEqual(outputs)) problems.Add("outputs changed");
                     if (text != null && !((Param_String)upgraded.Params.Input.First(p => p.Name == text.Name)).PersistentData.AllData(true).OfType<GH_String>().Any(s => s.Value == "Kept"))
                         problems.Add($"the value of {text.Name} was lost");
-                    if (!upgraded.Params.Input.Last().Sources.Contains(panel)) problems.Add("the input wire was lost");
+                    if (!upgraded.Params.Input[inputs.Count - 1].Sources.Contains(panel)) problems.Add("the input wire was lost");
+                    if (upgraded.Params.Input.Skip(inputs.Count).Any(p => p.SourceCount > 0)) problems.Add("an appended input got a wire");
                     if (!recipient.Sources.Contains(upgraded.Params.Output[0]) || recipient.Sources.Count != 1) problems.Add("the output wire was lost");
                     if (problems.Count > 0) throw new InvalidOperationException($"Upgrades: {name}: {string.Join("; ", problems)}.");
                     canvas.Document.Enabled = true;

@@ -140,6 +140,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-axis-footprint"))
+                {
+                    AxisFootprintChecks.Run();
+                    return 0;
+                }
+
                 if (args.Contains("--check-csg"))
                 {
                     CsgChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
