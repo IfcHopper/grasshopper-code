@@ -12,7 +12,10 @@ using Rhino.Geometry;
 
 namespace IfcHopper.Components
 {
-    /// <summary>Base of the CSG primitive components: Position, the dimensions in document units, the Solid and Brep outputs.</summary>
+    /// <summary>
+    /// Base of the CSG primitive components: Position, the dimensions in document units, the Solid and Brep outputs. Every dimension has a
+    /// default (a solid about a metre across, in the document's units when the component is made), so a new component shows a solid at once.
+    /// </summary>
     public abstract class CsgPrimitiveComponent : SweptSolidComponent
     {
         protected CsgPrimitiveComponent(string name, string nickname, string description) : base(name, nickname, description)
@@ -21,25 +24,48 @@ namespace IfcHopper.Components
 
         public override GH_Exposure Exposure => GH_Exposure.tertiary;
 
-        /// <summary>Adds a dimension input, in document units.</summary>
-        protected static void AddLength(GH_InputParamManager pManager, string name, string nickname, string description) =>
-            pManager.AddNumberParameter(name, nickname, description + ", in document units; positive.", GH_ParamAccess.item);
+        /// <summary>A length in metres as a value in the units of the active Rhino document, for defaults.</summary>
+        private static double Default(double metres) => DocumentUnits.Fallback.FromMetres(metres);
 
-        /// <summary>Makes the primitive from the position and the dimensions of inputs 1 and later, in metres.</summary>
-        private protected abstract CsgPrimitive Create(Affine position, double[] metres);
+        /// <summary>Adds a dimension input, in document units, with a default of <paramref name="metres"/>.</summary>
+        protected static void AddLength(GH_InputParamManager pManager, string name, string nickname, string description, double metres) =>
+            pManager.AddNumberParameter(name, nickname, description + ", in document units; positive.", GH_ParamAccess.item, Default(metres));
+
+        /// <summary>Adds an interval input along an axis of Position, in document units, with a default from <paramref name="start"/> to <paramref name="end"/> metres.</summary>
+        protected static void AddInterval(GH_InputParamManager pManager, string name, string nickname, string description, double start, double end) =>
+            pManager.AddIntervalParameter(name, nickname, description + ", in document units; not of length 0.", GH_ParamAccess.item, new Interval(Default(start), Default(end)));
+
+        /// <summary>Makes the primitive from the position and the remaining inputs; null when an input is missing.</summary>
+        private protected abstract CsgPrimitive Create(IGH_DataAccess DA, Affine position, DocumentUnits units);
+
+        /// <summary>A length input in metres.</summary>
+        private protected static bool GetLength(IGH_DataAccess DA, int index, DocumentUnits units, out double metres)
+        {
+            double value = 0;
+            metres = DA.GetData(index, ref value) ? units.ToMetres(value) : double.NaN;
+            return !double.IsNaN(metres);
+        }
+
+        /// <summary>An interval input in metres, as its lower end and its length (reversed intervals count from their lower end).</summary>
+        private protected static bool GetInterval(IGH_DataAccess DA, int index, DocumentUnits units, out double start, out double length)
+        {
+            var interval = Interval.Unset;
+            start = length = double.NaN;
+            if (!DA.GetData(index, ref interval) || !interval.IsValid) return false;
+            start = units.ToMetres(interval.Min);
+            length = units.ToMetres(interval.Length);
+            return true;
+        }
+
+        /// <summary>The position moved along its own axes by <paramref name="x"/>, <paramref name="y"/> and <paramref name="z"/> metres.</summary>
+        private protected static Affine Offset(Affine position, double x, double y, double z) =>
+            new Affine(position.Apply(new[] { x, y, z }), position.X, position.Y, position.Z);
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
             var units = DocumentUnits.For(this);
             if (!GetPositionInput(DA, 0, units, out var position)) return;
-            var metres = new double[Params.Input.Count - 1];
-            for (int i = 0; i < metres.Length; i++)
-            {
-                double value = 0;
-                if (!DA.GetData(i + 1, ref value)) return;
-                metres[i] = units.ToMetres(value);
-            }
-            SetSolidOutputs(DA, () => Create(position, metres));
+            SetSolidOutputs(DA, () => Create(DA, position, units));
         }
     }
 
@@ -47,19 +73,23 @@ namespace IfcHopper.Components
     public class BlockComponent : CsgPrimitiveComponent
     {
         public BlockComponent()
-          : base("Block", "Block", "A rectangular box (IfcBlock), a CSG primitive: from the origin of Position along its X, Y and Z axes.")
+          : base("Block", "Block", "A rectangular box (IfcBlock), a CSG primitive: spanning intervals along the X, Y and Z axes of Position. By default a metre cube centred on the origin in X and Y, standing on the XY plane.")
         {
         }
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            AddPosition(pManager, "Plane of the box: its origin is a corner, its axes the edges from it. World XY by default.");
-            AddLength(pManager, "X Length", "X", "Size along the X axis of Position");
-            AddLength(pManager, "Y Length", "Y", "Size along the Y axis of Position");
-            AddLength(pManager, "Z Length", "Z", "Size along the Z axis of Position");
+            AddPosition(pManager, "Plane of the box: the intervals run along its axes from its origin. World XY by default.");
+            AddInterval(pManager, "X", "X", "Extent along the X axis of Position", -0.5, 0.5);
+            AddInterval(pManager, "Y", "Y", "Extent along the Y axis of Position", -0.5, 0.5);
+            AddInterval(pManager, "Z", "Z", "Extent along the Z axis of Position", 0, 1);
         }
 
-        private protected override CsgPrimitive Create(Affine position, double[] m) => new Block(position, m[0], m[1], m[2]);
+        private protected override CsgPrimitive Create(IGH_DataAccess DA, Affine position, DocumentUnits units)
+        {
+            if (!GetInterval(DA, 1, units, out var x, out var dx) || !GetInterval(DA, 2, units, out var y, out var dy) || !GetInterval(DA, 3, units, out var z, out var dz)) return null;
+            return new Block(Offset(position, x, y, z), dx, dy, dz);
+        }
 
         protected override Bitmap Icon => Properties.Resources.Block;
 
@@ -71,19 +101,23 @@ namespace IfcHopper.Components
     {
         public PyramidComponent()
           : base("Pyramid", "Pyramid",
-              "A pyramid on a rectangular base (IfcRectangularPyramid), a CSG primitive: the base from the origin of Position along its X and Y axes, the apex above its middle.")
+              "A pyramid on a rectangular base (IfcRectangularPyramid), a CSG primitive: the base in the XY plane of Position, spanning intervals along its X and Y axes, the apex above its middle. By default a metre square base centred on the origin and a metre high.")
         {
         }
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            AddPosition(pManager, "Plane of the base: its origin is a corner of the base, its Z axis points to the apex. World XY by default.");
-            AddLength(pManager, "X Length", "X", "Size of the base along the X axis of Position");
-            AddLength(pManager, "Y Length", "Y", "Size of the base along the Y axis of Position");
-            AddLength(pManager, "Height", "H", "Height of the apex above the base");
+            AddPosition(pManager, "Plane of the base: the intervals run along its axes from its origin, its Z axis points to the apex. World XY by default.");
+            AddInterval(pManager, "X", "X", "Extent of the base along the X axis of Position", -0.5, 0.5);
+            AddInterval(pManager, "Y", "Y", "Extent of the base along the Y axis of Position", -0.5, 0.5);
+            AddLength(pManager, "Height", "H", "Height of the apex above the base", 1);
         }
 
-        private protected override CsgPrimitive Create(Affine position, double[] m) => new RectangularPyramid(position, m[0], m[1], m[2]);
+        private protected override CsgPrimitive Create(IGH_DataAccess DA, Affine position, DocumentUnits units)
+        {
+            if (!GetInterval(DA, 1, units, out var x, out var dx) || !GetInterval(DA, 2, units, out var y, out var dy) || !GetLength(DA, 3, units, out var height)) return null;
+            return new RectangularPyramid(Offset(position, x, y, 0), dx, dy, height);
+        }
 
         protected override Bitmap Icon => Properties.Resources.Pyramid;
 
@@ -101,11 +135,12 @@ namespace IfcHopper.Components
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             AddPosition(pManager, "Plane of the base: its origin is the centre of the base, its Z axis points to the apex. World XY by default.");
-            AddLength(pManager, "Height", "H", "Height of the apex above the base");
-            AddLength(pManager, "Bottom Radius", "R", "Radius of the base");
+            AddLength(pManager, "Height", "H", "Height of the apex above the base", 1);
+            AddLength(pManager, "Bottom Radius", "R", "Radius of the base", 0.5);
         }
 
-        private protected override CsgPrimitive Create(Affine position, double[] m) => new RightCircularCone(position, m[0], m[1]);
+        private protected override CsgPrimitive Create(IGH_DataAccess DA, Affine position, DocumentUnits units) =>
+            GetLength(DA, 1, units, out var height) && GetLength(DA, 2, units, out var radius) ? new RightCircularCone(position, height, radius) : null;
 
         protected override Bitmap Icon => Properties.Resources.Cone;
 
@@ -123,11 +158,12 @@ namespace IfcHopper.Components
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             AddPosition(pManager, "Plane of the base: its origin is the centre of the base, its Z axis the cylinder's axis. World XY by default.");
-            AddLength(pManager, "Height", "H", "Distance between the base and the top");
-            AddLength(pManager, "Radius", "R", "Radius of the cylinder");
+            AddLength(pManager, "Height", "H", "Distance between the base and the top", 1);
+            AddLength(pManager, "Radius", "R", "Radius of the cylinder", 0.5);
         }
 
-        private protected override CsgPrimitive Create(Affine position, double[] m) => new RightCircularCylinder(position, m[0], m[1]);
+        private protected override CsgPrimitive Create(IGH_DataAccess DA, Affine position, DocumentUnits units) =>
+            GetLength(DA, 1, units, out var height) && GetLength(DA, 2, units, out var radius) ? new RightCircularCylinder(position, height, radius) : null;
 
         protected override Bitmap Icon => Properties.Resources.Cylinder;
 
@@ -145,10 +181,11 @@ namespace IfcHopper.Components
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
             AddPosition(pManager, "Plane whose origin is the centre of the sphere. World XY by default.");
-            AddLength(pManager, "Radius", "R", "Radius of the sphere");
+            AddLength(pManager, "Radius", "R", "Radius of the sphere", 0.5);
         }
 
-        private protected override CsgPrimitive Create(Affine position, double[] m) => new CsgSphere(position, m[0]);
+        private protected override CsgPrimitive Create(IGH_DataAccess DA, Affine position, DocumentUnits units) =>
+            GetLength(DA, 1, units, out var radius) ? new CsgSphere(position, radius) : null;
 
         protected override Bitmap Icon => Properties.Resources.Sphere;
 

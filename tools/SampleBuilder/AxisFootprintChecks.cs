@@ -35,9 +35,9 @@ namespace SampleBuilder
             {
                 var block = (IGH_Component)canvas.Ifc("Block", 0, 0);
                 Canvas.Set(block, "Position", placement);
-                Canvas.Set(block, "X Length", 4000);
-                Canvas.Set(block, "Y Length", 200);
-                Canvas.Set(block, "Z Length", 3000);
+                Canvas.Set(block, "X", new Interval(0, 4000));
+                Canvas.Set(block, "Y", new Interval(-100, 100));
+                Canvas.Set(block, "Z", new Interval(0, 3000));
                 var o = (IGH_Component)canvas.Ifc("Object", 300, 0);
                 Canvas.Set(o, "Class", "IfcWall");
                 Canvas.Set(o, "Name", "Wall");

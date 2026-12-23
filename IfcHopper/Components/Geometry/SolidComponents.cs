@@ -115,6 +115,8 @@ namespace IfcHopper.Components
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, MessageOf(e));
                 return;
             }
+            // Null: an input was missing, which Grasshopper reports itself.
+            if (solid == null) return;
             DA.SetData(0, new SolidGoo(solid));
             if (Params.Output[1].Recipients.Count == 0) return;
             var brep = SolidBreps.Of(solid, DocumentUnits.For(this));

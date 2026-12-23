@@ -489,6 +489,9 @@ Limits:
 - **Saved text:** a Solid parameter internalises primitives, and unions, intersections, cut bodies and clippings whose operands are capped swept solids, swept disks or such items, in format 2 of `XbimSolidText`. Meshes and Breps are not saved as text: keep such solids connected. A Half Space parameter internalises its half spaces, as text in metres.
 - **Components** (panel 6):
   - **Tertiary:** Block, Pyramid, Cone, Cylinder and Sphere. Each takes Position (a plane, World XY by default) and its dimensions in document units, and gives Solid and Brep. The Breps are Rhino's box, cone, cylinder and sphere, and a pyramid of planar faces.
+    - Block takes X, Y and Z intervals along the axes of Position. Pyramid takes X and Y intervals for its base and a Height. Reversed intervals count from their lower end; intervals of length 0 are refused.
+    - Every dimension has a default, so a new component shows a solid at once. The defaults are a metre in the units of the Rhino document when the component is made, and are saved with the definition. Block and Pyramid default to −0.5 to 0.5 m in X and Y, centred on the origin, standing on the XY plane: the block 1 m high, the pyramid 1 m to its apex. Cone and Cylinder default to 1 m high with a 0.5 m radius, and Sphere to a 0.5 m radius.
+    - `--check-csg` makes one new component of each and checks these bounds in a millimetre document.
   - **Quaternary:**
     - **Solid Boolean:** A, B, and Operation (0 union, 1 difference, 2 intersection). A difference is a cut body. The operands are IfcHopper solids, closed Breps (kept as advanced Breps) or closed meshes. The Brep is Rhino's Brep boolean of the operands' Breps.
     - **Half Space:** Plane, Flip, and an optional Boundary (a closed planar polyline) or Box (written as its world-aligned bounds). The half space is the side the plane's Z axis points into, AgreementFlag false. Flip takes the other side.

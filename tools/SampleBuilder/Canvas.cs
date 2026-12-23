@@ -140,6 +140,7 @@ namespace SampleBuilder
                 case Plane plane: return new GH_Plane(plane);
                 case Point3d point: return new GH_Point(point);
                 case Vector3d vector: return new GH_Vector(vector);
+                case Interval interval: return new GH_Interval(interval);
                 case Curve curve: return new GH_Curve(curve);
                 case Color colour: return new GH_Colour(colour);
                 default: return value;

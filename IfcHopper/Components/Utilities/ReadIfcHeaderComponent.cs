@@ -10,7 +10,7 @@ namespace IfcHopper.Components
         public ReadIfcHeaderComponent()
           : base("Read IFC Header", "Header",
               "Reads the header of an IFC file and the project name.",
-              ComponentCategory.Tab, ComponentCategory.File)
+              ComponentCategory.Tab, ComponentCategory.Utilities)
         {
         }
 

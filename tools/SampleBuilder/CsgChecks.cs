@@ -43,7 +43,7 @@ namespace SampleBuilder
             using (canvas.Document)
             {
                 float Y() => cases.Count * 200;
-                IGH_Component Primitive(string name, Plane position, params (string Input, double Value)[] values)
+                IGH_Component Primitive(string name, Plane position, params (string Input, object Value)[] values)
                 {
                     var c = (IGH_Component)canvas.Ifc(name, 0, Y());
                     Canvas.Set(c, "Position", position);
@@ -77,17 +77,17 @@ namespace SampleBuilder
                 void Add(string name, IGH_Component c, Type kind, double volume, double facetTolerance) =>
                     cases.Add(new Case { Name = name, Component = c, Kind = kind, Volume = volume, FacetTolerance = facetTolerance });
 
-                var cube = Primitive("Block", Plane.WorldXY, ("X Length", 2000), ("Y Length", 2000), ("Z Length", 2000));
-                var unit = Primitive("Block", Plane.WorldXY, ("X Length", 1000), ("Y Length", 1000), ("Z Length", 1000));
+                var cube = Primitive("Block", Plane.WorldXY, ("X", new Interval(0, 2000)), ("Y", new Interval(0, 2000)), ("Z", new Interval(0, 2000)));
+                var unit = Primitive("Block", Plane.WorldXY, ("X", new Interval(0, 1000)), ("Y", new Interval(0, 1000)), ("Z", new Interval(0, 1000)));
                 var ball = Primitive("Sphere", new Plane(new Point3d(2000, 2000, 2000), Vector3d.ZAxis), ("Radius", 1000));
                 var cornerBall = Primitive("Sphere", Plane.WorldXY, ("Radius", 1000));
-                var slab = Primitive("Block", Plane.WorldXY, ("X Length", 2000), ("Y Length", 2000), ("Z Length", 1000));
+                var slab = Primitive("Block", Plane.WorldXY, ("X", new Interval(0, 2000)), ("Y", new Interval(0, 2000)), ("Z", new Interval(0, 1000)));
                 var hole = Primitive("Cylinder", new Plane(new Point3d(1000, 1000, 0), Vector3d.ZAxis), ("Height", 1000), ("Radius", 500));
                 var turned = new Plane(new Point3d(5000, 0, 0), Vector3d.YAxis, -Vector3d.XAxis);
 
                 // Exact volumes in m³; faceting within 3 % (a 24-gon has 1.1 % less area than its circle; a faceted sphere 2.8 % less volume).
-                Add("Block", Primitive("Block", turned, ("X Length", 1000), ("Y Length", 2000), ("Z Length", 3000)), typeof(Block), 6, 1e-9);
-                Add("Pyramid", Primitive("Pyramid", Plane.WorldXY, ("X Length", 1000), ("Y Length", 2000), ("Height", 3000)), typeof(RectangularPyramid), 2, 1e-9);
+                Add("Block", Primitive("Block", turned, ("X", new Interval(0, 1000)), ("Y", new Interval(0, 2000)), ("Z", new Interval(0, 3000))), typeof(Block), 6, 1e-9);
+                Add("Pyramid", Primitive("Pyramid", Plane.WorldXY, ("X", new Interval(0, 1000)), ("Y", new Interval(0, 2000)), ("Height", 3000)), typeof(RectangularPyramid), 2, 1e-9);
                 Add("Cone", Primitive("Cone", Plane.WorldXY, ("Height", 3000), ("Bottom Radius", 1000)), typeof(RightCircularCone), Math.PI, 0.03);
                 Add("Cylinder", Primitive("Cylinder", turned, ("Height", 2000), ("Radius", 500)), typeof(RightCircularCylinder), Math.PI * 0.5, 0.03);
                 Add("Sphere", Primitive("Sphere", Plane.WorldXY, ("Radius", 1000)), typeof(CsgSphere), sphere, 0.03);
@@ -111,11 +111,12 @@ namespace SampleBuilder
                 }
 
                 // Values IFC refuses, and inputs that do not fit.
-                var flat = Primitive("Block", Plane.WorldXY, ("X Length", 1000), ("Y Length", 0), ("Z Length", 1000));
+                var flat = Primitive("Block", Plane.WorldXY, ("X", new Interval(0, 1000)), ("Y", new Interval(0, 0)), ("Z", new Interval(0, 1000)));
                 var noRadius = Primitive("Sphere", Plane.WorldXY, ("Radius", -1));
                 var both = HalfSpace(Plane.WorldXY, false, square, new Box(new BoundingBox(0, 0, 0, 1, 1, 1)));
                 var squareToPlane = HalfSpace(new Plane(Point3d.Origin, Vector3d.XAxis), false, square);
                 var badOperation = Boolean(cube, ball, 5);
+                var defaults = new[] { "Block", "Pyramid", "Cone", "Cylinder", "Sphere" }.ToDictionary(n => n, n => (IGH_Component)canvas.Ifc(n, 1200, 200 * Array.IndexOf(new[] { "Block", "Pyramid", "Cone", "Cylinder", "Sphere" }, n)));
 
                 canvas.Document.Enabled = true;
                 canvas.Document.NewSolution(true, GH_SolutionMode.Silent);
@@ -184,6 +185,25 @@ namespace SampleBuilder
                 }
 
                 Expect(flat, "y length");
+
+                // With their defaults, a new component of each primitive gives a solid at once: about a metre across, here in millimetres,
+                // the block and the pyramid centred on the origin in X and Y and standing on the XY plane.
+                foreach (var (name, kind, min, max) in new[]
+                {
+                    ("Block", typeof(Block), new[] { -0.5, -0.5, 0 }, new[] { 0.5, 0.5, 1.0 }),
+                    ("Pyramid", typeof(RectangularPyramid), new[] { -0.5, -0.5, 0 }, new[] { 0.5, 0.5, 1.0 }),
+                    ("Cone", typeof(RightCircularCone), new[] { -0.5, -0.5, 0 }, new[] { 0.5, 0.5, 1.0 }),
+                    ("Cylinder", typeof(RightCircularCylinder), new[] { -0.5, -0.5, 0 }, new[] { 0.5, 0.5, 1.0 }),
+                    ("Sphere", typeof(CsgSphere), new[] { -0.5, -0.5, -0.5 }, new[] { 0.5, 0.5, 0.5 }),
+                })
+                {
+                    var solid = Single(defaults[name]);
+                    var mesh = solid.ToMesh();
+                    var low = Enumerable.Range(0, 3).Select(i => mesh.Vertices.Min(v => v[i])).ToArray();
+                    var high = Enumerable.Range(0, 3).Select(i => mesh.Vertices.Max(v => v[i])).ToArray();
+                    if (solid.GetType() != kind || low.Zip(min, (a, b) => Math.Abs(a - b)).Concat(high.Zip(max, (a, b) => Math.Abs(a - b))).Max() > 1e-9)
+                        throw new InvalidOperationException($"CSG: a new {name} gave {solid.GetType().Name} from {string.Join(", ", low)} to {string.Join(", ", high)} m.");
+                }
                 Expect(noRadius, "radius");
                 Expect(both, "not both", "Half Space");
                 Expect(squareToPlane, "parallel", "Half Space");
