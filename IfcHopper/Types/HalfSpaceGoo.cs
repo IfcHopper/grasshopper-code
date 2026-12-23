@@ -73,6 +73,9 @@ namespace IfcHopper.Types
         public override bool Write(GH_IWriter writer)
         {
             if (Value == null) return true;
+            // The saved text holds a polygon: a boundary read with arcs or B-splines is saved as its faceted polygon.
+            if (Value is PolygonalBoundedHalfSpace bounded && bounded.BoundaryCurve != null)
+                writer.AddMessage("Internalised half space: its curved boundary is saved as a polygon of " + bounded.Boundary.Count + " points.", GH_Message_Type.warning);
             writer.SetString(TextKey, ToText(Value));
             return true;
         }
@@ -156,9 +159,18 @@ namespace IfcHopper.Types
             if (Value is PolygonalBoundedHalfSpace bounded)
             {
                 var position = ToPlane(bounded.Position, units);
-                var points = bounded.Boundary.Select(p => position.PointAt(units.FromMetres(p[0]), units.FromMetres(p[1]))).ToList();
-                points.Add(points[0]);
-                curves.Add(new PolylineCurve(points));
+                if (bounded.BoundaryCurve != null)
+                {
+                    var exact = ProfileCurves.ToRhino(bounded.BoundaryCurve, units);
+                    exact.Transform(Transform.PlaneToPlane(Plane.WorldXY, position));
+                    curves.Add(exact);
+                }
+                else
+                {
+                    var points = bounded.Boundary.Select(p => position.PointAt(units.FromMetres(p[0]), units.FromMetres(p[1]))).ToList();
+                    points.Add(points[0]);
+                    curves.Add(new PolylineCurve(points));
+                }
             }
             if (Value is BoxedHalfSpace boxed)
             {

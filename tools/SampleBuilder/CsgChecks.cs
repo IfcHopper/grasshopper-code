@@ -102,6 +102,11 @@ namespace SampleBuilder
                 // A notch at the corner: the prism shares two faces with the block, where Rhino's Brep booleans fail and the faceted solid is used.
                 var corner = new PolylineCurve(new[] { new Point3d(0, 0, 0), new Point3d(500, 0, 0), new Point3d(500, 500, 0), new Point3d(0, 500, 0), new Point3d(0, 0, 0) });
                 Add("Clip at a corner", Clip(unit, HalfSpace(new Plane(new Point3d(0, 0, 250), Vector3d.ZAxis), true, corner)), typeof(ClippedSolid), 1 - 0.0625, 1e-6);
+                // A boundary of a line and a half circle of radius 0.3 m, kept exact: a D-shaped pocket 0.25 m deep.
+                var d = new PolyCurve();
+                d.Append(new Line(new Point3d(200, 300, 0), new Point3d(800, 300, 0)));
+                d.Append(new Arc(new Point3d(800, 300, 0), new Point3d(500, 600, 0), new Point3d(200, 300, 0)));
+                Add("Clip arc", Clip(unit, HalfSpace(new Plane(new Point3d(0, 0, 250), Vector3d.ZAxis), true, d)), typeof(ClippedSolid), 1 - Math.PI * 0.09 / 2 * 0.25, 0.03);
                 foreach (var c in cases)
                 {
                     c.Brep = canvas.Add(new Param_Brep(), 600, c.Component.Attributes.Pivot.Y);
@@ -151,7 +156,7 @@ namespace SampleBuilder
                 List<object> Values(Case c, string output) => Canvas.Output(c.Deconstruct, output).VolatileData.AllData(true).Select(g => g.ScriptVariable()).ToList();
                 string Text(Case c, string output) => Values(c, output).SingleOrDefault() as string;
                 var kinds = new[] { "IfcBlock", "IfcRectangularPyramid", "IfcRightCircularCone", "IfcRightCircularCylinder", "IfcSphere", "IfcBooleanResult", "IfcBooleanResult",
-                    "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult" };
+                    "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult", "IfcBooleanResult" };
                 for (int i = 0; i < cases.Count; i++)
                     if (Text(cases[i], "Kind") != kinds[i]) throw new InvalidOperationException($"CSG: Deconstruct Solid gave kind {Text(cases[i], "Kind")} for {cases[i].Name}, expected {kinds[i]}.");
                 var blockDimensions = Values(cases[0], "Dimensions").Cast<double>().ToList();
@@ -164,6 +169,11 @@ namespace SampleBuilder
                     throw new InvalidOperationException("CSG: Deconstruct Solid gave the wrong operations or operands of the booleans.");
                 if (Text(cases[8], "Operation") != "DIFFERENCE" || Values(cases[8], "Half Spaces").Count != 1 || Values(cases[8], "Body").Count != 1)
                     throw new InvalidOperationException("CSG: Deconstruct Solid gave the wrong body or half spaces of the clipping.");
+
+                var arcCase = cases.Single(c => c.Name == "Clip arc");
+                if (!(((ClippedSolid)arcCase.Solid).HalfSpaces[0] is PolygonalBoundedHalfSpace arcBound) || arcBound.BoundaryCurve == null
+                    || !arcBound.BoundaryCurve.Segments.Any(s => s is ArcSegment))
+                    throw new InvalidOperationException("CSG: Half Space did not keep the arc of its boundary.");
 
                 // Half spaces internalised: saved and read back as the same values.
                 var halfSpaceGoo = plugin.GetType("IfcHopper.Types.HalfSpaceGoo", throwOnError: true);
@@ -247,6 +257,8 @@ namespace SampleBuilder
                         if (element.SkippedGeometry.Count > 0) throw new InvalidOperationException($"CSG: {schema}: {c.Name}: reading skipped {string.Join(", ", element.SkippedGeometry)}.");
                         var item = element.Body.Single();
                         if (item.GetType() != c.Kind) throw new InvalidOperationException($"CSG: {schema}: {c.Name} read back as {item.GetType().Name}, expected {c.Kind.Name}.");
+                        if (c.Name == "Clip arc" && !(((ClippedSolid)item).HalfSpaces[0] is PolygonalBoundedHalfSpace { BoundaryCurve: { } curve } && curve.Segments.Any(s => s is ArcSegment)))
+                            throw new InvalidOperationException($"CSG: {schema}: the arc of the boundary did not read back.");
                         var written = c.Solid.ToMesh().SignedVolume();
                         var back = item.ToMesh().SignedVolume();
                         Console.WriteLine($"CSG: {schema}: {c.Name}: read as {item.GetType().Name}, {back:G6} m³ (written {written:G6}).");

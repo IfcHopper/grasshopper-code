@@ -89,6 +89,14 @@ namespace IfcHopper.Core.Backends.Xbim
                         h.BaseSurface = plane;
                         h.AgreementFlag = bounded.AgreementFlag;
                         h.Position = NewAxis(bounded.Position);
+                        // A boundary with arcs or B-splines is written exact, as a closed bounded curve in the XY plane of Position (IFC requires
+                        // two dimensions).
+                        if (bounded.BoundaryCurve != null)
+                        {
+                            // IFC4's rule on PolygonalBoundary takes an IfcPolyline or an IfcCompositeCurve only; IFC 4.3 adds the IfcIndexedPolyCurve.
+                            h.PolygonalBoundary = NewCurve(bounded.BoundaryCurve, true, _schema != IfcSchema.Ifc4);
+                            return;
+                        }
                         // A closed IfcPolyline repeats its first point (informal proposition of IfcPolygonalBoundedHalfSpace).
                         var points = bounded.Boundary.Select(p => NewPoint(p.Select(v => v * _fromMetres))).ToList();
                         h.PolygonalBoundary = New<IIfcPolyline>(l => l.Points.AddRange(points.Concat(new[] { points[0] })));

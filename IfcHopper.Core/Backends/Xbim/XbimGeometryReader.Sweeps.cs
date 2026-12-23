@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.Model;
 using Xbim.Ifc4.Interfaces;
+using static IfcHopper.Core.Geometry.Vector3;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -14,11 +16,10 @@ namespace IfcHopper.Core.Backends.Xbim
         /// units and the coordinates of its representation; null for other items.
         /// </summary>
         /// <remarks>
-        /// The whole directrix is swept. StartParam and EndParam are read when they span the whole curve (as IFC2X3 writers give them); ones
-        /// that trim it are not supported, nor are reference surfaces other
-        /// than planes, cylinders, spheres and tori.
+        /// StartParam and EndParam that trim the directrix are read by cutting it (<see cref="TrimmedDirectrix"/>): the item sweeps the part
+        /// between them. Reference surfaces other than planes, cylinders, spheres and tori are not supported.
         /// </remarks>
-        /// <exception cref="NotSupportedException">A profile, curve or surface is not supported, or the parameters trim the directrix.</exception>
+        /// <exception cref="NotSupportedException">A profile, curve or surface is not supported, or a trim falls where it cannot be cut.</exception>
         /// <exception cref="ArgumentException">The sweep is invalid, e.g. a directrix off its reference surface.</exception>
         internal BodyItem Sweep(IIfcRepresentationItem item)
         {
@@ -37,10 +38,9 @@ namespace IfcHopper.Core.Backends.Xbim
                     }
                 case IIfcSweptDiskSolidPolygonal polygonal:
                     {
-                        var points = polygonal.Directrix is IIfcPolyline polyline ? polyline.Points.Select(Point).ToList()
-                            : polygonal.Directrix is IIfcIndexedPolyCurve indexed && (indexed.Segments == null || indexed.Segments.Count == 0) ? PointsOf(indexed, indexed.Points)
+                        var points = polygonal.Directrix is IIfcPolyline polyline ? PolygonalPoints(polyline, Parameters(item))
+                            : polygonal.Directrix is IIfcIndexedPolyCurve indexed && (indexed.Segments == null || indexed.Segments.Count == 0) ? WholeOnly(PointsOf(indexed, indexed.Points), Parameters(item))
                             : throw Unsupported(polygonal.Directrix);
-                        CheckWhole(polygonal.Directrix, Parameters(item));
                         return new SweptDiskSolidPolygonal(points, Double(polygonal.Radius), Optional(polygonal.InnerRadius), Optional(polygonal.FilletRadius));
                     }
                 case IIfcSweptDiskSolid disk:
@@ -52,19 +52,19 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private static Affine PositionOf(IIfcSweptAreaSolid solid) => solid.Position != null ? Axis(solid.Position) : Affine.Identity;
 
-        private static double? Parameter(object value) => value == null ? (double?)null : Double(value);
+        private static CurveMeasure? Parameter(object value) => value == null ? (CurveMeasure?)null : new CurveMeasure(Double(value), false);
 
         /// <summary>
         /// StartParam and EndParam of a sweep. IFC 4.3 gives those of a directrix curve sweep as an IfcCurveMeasureSelect, which xBIM's
-        /// IFC4 interface does not convert (Xbim.Ifc4x3 6.1.605 throws), so they are read from the IFC 4.3 entity; lengths along the
-        /// directrix are not supported.
+        /// IFC4 interface does not convert (Xbim.Ifc4x3 6.1.605 throws), so they are read from the IFC 4.3 entity, as a parameter or a
+        /// length along the directrix.
         /// </summary>
-        private static (double? Start, double? End) Parameters(IIfcRepresentationItem item)
+        private static (CurveMeasure? Start, CurveMeasure? End) Parameters(IIfcRepresentationItem item)
         {
             switch (item)
             {
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcDirectrixCurveSweptAreaSolid sweep:
-                    return (CurveMeasure(sweep.StartParam), CurveMeasure(sweep.EndParam));
+                    return (Measure(sweep.StartParam), Measure(sweep.EndParam));
                 case IIfcFixedReferenceSweptAreaSolid sweep: return (Parameter(sweep.StartParam), Parameter(sweep.EndParam));
                 case IIfcSurfaceCurveSweptAreaSolid sweep: return (Parameter(sweep.StartParam), Parameter(sweep.EndParam));
                 case IIfcSweptDiskSolid disk: return (Parameter(disk.StartParam), Parameter(disk.EndParam));
@@ -72,34 +72,34 @@ namespace IfcHopper.Core.Backends.Xbim
             }
         }
 
-        private static double? CurveMeasure(global::Xbim.Ifc4x3.GeometryResource.IfcCurveMeasureSelect value)
+        private static CurveMeasure? Measure(global::Xbim.Ifc4x3.GeometryResource.IfcCurveMeasureSelect value)
         {
             switch (value)
             {
                 case null: return null;
-                case global::Xbim.Ifc4x3.MeasureResource.IfcParameterValue parameter: return Double(parameter);
-                default: throw new NotSupportedException("StartParam and EndParam as lengths along the directrix");
+                case global::Xbim.Ifc4x3.MeasureResource.IfcParameterValue parameter: return new CurveMeasure(Double(parameter), false);
+                case global::Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure length: return new CurveMeasure(Double(length), true);
+                default: throw new NotSupportedException($"StartParam or EndParam as {value.GetType().Name}");
             }
         }
 
-        /// <summary>The directrix in file units: the whole curve, checked against StartParam and EndParam.</summary>
-        private CompositeCurve Directrix(IIfcCurve curve, (double? Start, double? End) parameters)
+        /// <summary>The directrix in file units, from StartParam to EndParam (<see cref="TrimmedDirectrix"/>).</summary>
+        private CompositeCurve Directrix(IIfcCurve curve, (CurveMeasure? Start, CurveMeasure? End) parameters) => TrimmedDirectrix(curve, parameters);
+
+        /// <summary>The vertices of a polygonal swept disk's polyline from StartParam to EndParam; a cut inside an edge adds a vertex there.</summary>
+        private List<double[]> PolygonalPoints(IIfcPolyline polyline, (CurveMeasure? Start, CurveMeasure? End) parameters)
         {
-            if (curve == null) throw new InvalidDataException("A sweep has no directrix.");
-            CheckWhole(curve, parameters);
-            return ClosedCurve(curve);
+            var curve = TrimmedDirectrix(polyline, parameters);
+            var points = new List<double[]>();
+            foreach (var segment in curve.Segments)
+                foreach (var point in ((PolylineSegment)segment).Vertices)
+                    if (points.Count == 0 || Distance(points[points.Count - 1], point) > 0) points.Add(point);
+            return points;
         }
 
-        /// <summary>Checks that StartParam and EndParam, when given, span the whole curve.</summary>
-        /// <exception cref="NotSupportedException">They trim the curve, or its parameter range is not known here.</exception>
-        private void CheckWhole(IIfcCurve curve, (double? Start, double? End) parameters)
-        {
-            var (start, end) = parameters;
-            if (start == null && end == null) return;
-            var range = ParameterRange(curve);
-            bool Same(double? value, double expected) => value == null || Math.Abs(value.Value - expected) <= 1e-6 * (1 + Math.Abs(range ?? 0));
-            if (range == null || !Same(start, 0) || !Same(end, range.Value)) throw new NotSupportedException("StartParam and EndParam that trim the directrix");
-        }
+        /// <summary>The points of a curve whose parameterisation is not known here, refusing StartParam and EndParam.</summary>
+        private static List<double[]> WholeOnly(List<double[]> points, (CurveMeasure? Start, CurveMeasure? End) parameters) =>
+            parameters.Start == null && parameters.End == null ? points : throw new NotSupportedException("StartParam and EndParam on an IfcIndexedPolyCurve");
 
         /// <summary>
         /// The parameter range of a curve from 0, as ISO 10303-42 parameterises it (quoted by IFC2X3): a polyline one unit per segment, a

@@ -20,7 +20,7 @@ namespace IfcHopper.Core.Backends.Xbim
     internal partial class XbimGeometryReader
     {
         /// <summary>The parametric value of an item: a swept solid or surface (<see cref="Solid"/>), a sweep along a curve or swept disk (<see cref="Sweep"/>), a Brep with exact surfaces, or null.</summary>
-        internal BodyItem Parametric(IIfcRepresentationItem item) => (BodyItem)Solid(item) ?? Sweep(item) ?? (BodyItem)Primitive(item) ?? Brep(item);
+        internal BodyItem Parametric(IIfcRepresentationItem item) => (BodyItem)Solid(item) ?? Sweep(item) ?? (BodyItem)Primitive(item) ?? Brep(item) ?? SectionedSurface(item);
 
         /// <summary>
         /// A solid or Brep in file units moved by <paramref name="transform"/> and scaled to metres. A Brep becomes a new item in metres, not a
@@ -172,10 +172,13 @@ namespace IfcHopper.Core.Backends.Xbim
             return new NurbsSegment(1, points, knots);
         }
 
-        private static BrepSurface Surface(IIfcSurface surface)
+        private BrepSurface Surface(IIfcSurface surface)
         {
             switch (surface)
             {
+                case IIfcSurfaceOfLinearExtrusion _:
+                case IIfcSurfaceOfRevolution _:
+                    return SweptSurface((IIfcSweptSurface)surface);
                 case IIfcBSplineSurfaceWithKnots spline:
                     {
                         IEnumerable<double> Knots(System.Collections.IEnumerable knots, System.Collections.IEnumerable multiplicities) =>

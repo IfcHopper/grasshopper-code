@@ -326,6 +326,49 @@ namespace IfcHopper.Tests
             Assert.Equal(2 - 0.25, back.ToMesh().SignedVolume(), 9);
         }
 
+        [Theory]
+        [InlineData(IfcSchema.Ifc4x3)]
+        [InlineData(IfcSchema.Ifc4)]
+        [InlineData(IfcSchema.Ifc2x3)]
+        public void BoundariesWithArcs_AreWrittenAndReadExact(IfcSchema schema)
+        {
+            // A quarter disc of radius 0.5 m at the block's corner, below 0.25 m: π r² / 4 × 0.25 m goes.
+            var quarter = new CompositeCurve(new CurveSegment[]
+            {
+                new PolylineSegment(new[] { new[] { 0.0, 0, 0 }, new[] { 0.5, 0, 0 } }),
+                new ArcSegment(Affine.Identity, 0.5, 0.5, 0, Math.PI / 2),
+                new PolylineSegment(new[] { new[] { 0.0, 0.5, 0 }, new[] { 0.0, 0, 0 } }),
+            });
+            var halfSpace = new PolygonalBoundedHalfSpace(At(10, 20, 0.25), true, At(10, 20, 0), quarter);
+            Assert.NotNull(halfSpace.BoundaryCurve);
+            var clipped = new ClippedSolid(new Block(At(10, 20, 0), 1, 1, 1), new[] { halfSpace });
+            var exact = 1 - Math.PI * 0.25 / 4 * 0.25;
+            // Core facets the arc: a little less is cut.
+            Assert.Equal(exact, clipped.ToMesh().SignedVolume(), 3);
+
+            var model = TestModel.WithElements(Element(clipped));
+            model.Project.Units = new Units { Length = Units.Find(UnitKind.Length, "mm") };
+            var path = TestFiles.NewPath();
+            Assert.Empty(IfcBackend.Writer.Write(model, path, schema));
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                var bounded = ifc.Instances.OfType<IIfcPolygonalBoundedHalfSpace>().Single();
+                Assert.False(bounded.PolygonalBoundary is IIfcPolyline);
+                if (schema == IfcSchema.Ifc4) Assert.True(bounded.PolygonalBoundary is IIfcCompositeCurve, "IFC4 takes an IfcPolyline or an IfcCompositeCurve only.");
+                Assert.Equal(2L, (long)bounded.PolygonalBoundary.Dim.Value);
+            }
+            var back = Assert.IsType<ClippedSolid>(Assert.Single(GeometryReadTests.ReadElement(path).Body));
+            var read = Assert.IsType<PolygonalBoundedHalfSpace>(Assert.Single(back.HalfSpaces));
+            var arc = Assert.IsType<ArcSegment>(Assert.Single(read.BoundaryCurve.Segments, s => s is ArcSegment));
+            Assert.Equal(0.5, arc.SemiAxis1, 9);
+            Assert.Equal(Math.PI / 2, Math.Abs(arc.Sweep), 9);
+            Assert.Equal(exact, back.ToMesh().SignedVolume(), 3);
+            // Moving it moves the exact boundary too.
+            var moved = (ClippedSolid)back.Transform(new Affine(new[] { 1.0, 0, 0 }, new[] { 1.0, 0, 0 }, new[] { 0, 1.0, 0 }, Up));
+            Assert.NotNull(((PolygonalBoundedHalfSpace)moved.HalfSpaces[0]).BoundaryCurve);
+            Assert.Equal(exact, moved.ToMesh().SignedVolume(), 3);
+        }
+
         [Fact]
         public void ClippedPrimitives_AreBooleanResults()
         {

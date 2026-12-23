@@ -315,6 +315,78 @@ namespace IfcHopper.Tests
             }
         }
 
+        [Fact]
+        public void Reading_SweptFaceSurfaces_GivesThemAsBSplines()
+        {
+            // The cube's faces on swept surfaces: its bottom on a linear extrusion of a line, its top on a revolution of a line and a
+            // quarter circle (the line raised to degree 2 to join the arc). Their shape is checked here, not their fit to the cube.
+            var path = Write(IfcSchema.Ifc4x3, out _, Cube());
+            var edited = TestFiles.NewPath();
+            using (var ifc = MemoryModel.OpenRead(path))
+            {
+                using (var transaction = ifc.BeginTransaction("Swept"))
+                {
+                    Xbim.Ifc4x3.GeometryResource.IfcCartesianPoint Point(params double[] c) =>
+                        ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcCartesianPoint>(p => p.Coordinates.AddRange(c.Select(v => new Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure(v))));
+                    Xbim.Ifc4x3.GeometryResource.IfcDirection Direction(params double[] c) =>
+                        ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcDirection>(d => d.DirectionRatios.AddRange(c.Select(v => new Xbim.Ifc4x3.MeasureResource.IfcReal(v))));
+                    Xbim.Ifc4x3.GeometryResource.IfcCompositeCurveSegment Segment(Xbim.Ifc4x3.GeometryResource.IfcCurve curve) =>
+                        ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcCompositeCurveSegment>(s => { s.ParentCurve = curve; s.SameSense = true; s.Transition = Xbim.Ifc4x3.GeometryResource.IfcTransitionCode.CONTINUOUS; });
+                    var faces = ifc.Instances.OfType<Xbim.Ifc4x3.TopologyResource.IfcAdvancedFace>().ToList();
+                    // In millimetres: a line from (0, 0) to (1000, 0), then a quarter circle of radius 500 about (1000, 500).
+                    var line = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcPolyline>(l => l.Points.AddRange(new[] { Point(0, 0), Point(1000, 0) }));
+                    var arc = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcTrimmedCurve>(t =>
+                    {
+                        t.BasisCurve = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcCircle>(c =>
+                        {
+                            c.Position = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcAxis2Placement2D>(a => a.Location = Point(1000, 500));
+                            c.Radius = 500;
+                        });
+                        t.Trim1.Add(Point(1000, 0));
+                        t.Trim2.Add(Point(1500, 500));
+                        t.SenseAgreement = true;
+                        t.MasterRepresentation = Xbim.Ifc4x3.GeometryResource.IfcTrimmingPreference.CARTESIAN;
+                    });
+                    var composite = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcCompositeCurve>(c => { c.Segments.AddRange(new[] { Segment(line), Segment(arc) }); c.SelfIntersect = false; });
+                    Xbim.Ifc4x3.ProfileResource.IfcArbitraryOpenProfileDef Profile(Xbim.Ifc4x3.GeometryResource.IfcBoundedCurve curve) =>
+                        ifc.Instances.New<Xbim.Ifc4x3.ProfileResource.IfcArbitraryOpenProfileDef>(p => { p.ProfileType = Xbim.Ifc4x3.ProfileResource.IfcProfileTypeEnum.CURVE; p.Curve = curve; });
+                    faces[0].FaceSurface = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcSurfaceOfLinearExtrusion>(s =>
+                    {
+                        s.SweptCurve = Profile(line);
+                        s.ExtrudedDirection = Direction(0, 1, 0);
+                        s.Depth = 2000;
+                    });
+                    faces[1].FaceSurface = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcSurfaceOfRevolution>(s =>
+                    {
+                        s.SweptCurve = Profile(composite);
+                        s.AxisPosition = ifc.Instances.New<Xbim.Ifc4x3.GeometryResource.IfcAxis1Placement>(a => { a.Location = Point(0, 0, 0); a.Axis = Direction(0, 1, 0); });
+                    });
+                    transaction.Commit();
+                }
+                using (var stream = System.IO.File.Create(edited)) ifc.SaveAsStep21(stream);
+            }
+
+            var read = GeometryReadTests.ReadElement(edited);
+            Assert.Empty(read.SkippedGeometry);
+            var brep = Assert.IsType<BrepGeometry>(Assert.Single(read.Body));
+            // Read in metres, in world coordinates: the element stands at (10, 20, 0).
+            double[] World(double x, double y, double z) => new[] { Math.Round(10 + x, 9), Math.Round(20 + y, 9), Math.Round(z, 9) };
+            var extrusion = Assert.IsType<NurbsSurface>(brep.Faces[0].Surface);
+            Assert.Equal((1, 1, 2, 2), (extrusion.DegreeU, extrusion.DegreeV, extrusion.CountU, extrusion.CountV));
+            Assert.Equal(World(1, 2, 0), extrusion.ControlPoint(1, 1).Select(v => Math.Round(v, 9)));
+
+            var revolution = Assert.IsType<NurbsSurface>(brep.Faces[1].Surface);
+            // U: the rational circle, 9 points over 4 quarters; V: the line as a degree 2 Bézier, then the arc, sharing their end.
+            Assert.Equal((2, 2, 9, 5), (revolution.DegreeU, revolution.DegreeV, revolution.CountU, revolution.CountV));
+            Assert.Equal(new[] { 0.0, 0, 0, 1, 1, 2, 2, 2 }, revolution.KnotsV);
+            // The first row is the curve itself (angle 0); a quarter turn about Y takes x to -z, with the radius about the axis kept.
+            Assert.Equal(World(0.5, 0, 0), revolution.ControlPoint(0, 1).Select(v => Math.Round(v, 9)));
+            Assert.Equal(World(1.5, 0.5, 0), revolution.ControlPoint(0, 4).Select(v => Math.Round(v, 9)));
+            Assert.Equal(World(0, 0.5, -1.5), revolution.ControlPoint(2, 4).Select(v => Math.Round(v, 9)));
+            Assert.Equal(Math.Sqrt(0.5), revolution.Weight(1, 0), 9);
+            Assert.Equal(Math.Sqrt(0.5) * Math.Sqrt(0.5), revolution.Weight(1, 3), 9);
+        }
+
         /// <summary>Geometry, topology and profiles that no other entity of the file refers to.</summary>
         internal static List<string> Unreferenced(MemoryModel ifc)
         {

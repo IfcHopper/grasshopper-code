@@ -266,7 +266,7 @@ namespace IfcHopper.Components
     {
         public HalfSpaceComponent()
           : base("Half Space", "HSpace",
-              "The space on one side of a plane, for Clip: plain (IfcHalfSpaceSolid), with an enclosing box (IfcBoxedHalfSpace), or limited to a closed polyline (IfcPolygonalBoundedHalfSpace).",
+              "The space on one side of a plane, for Clip: plain (IfcHalfSpaceSolid), with an enclosing box (IfcBoxedHalfSpace), or limited to a closed planar curve (IfcPolygonalBoundedHalfSpace).",
               ComponentCategory.Tab, ComponentCategory.Geometry)
         {
         }
@@ -278,7 +278,7 @@ namespace IfcHopper.Components
             pManager.AddPlaneParameter("Plane", "P", "The plane bounding the half space. The half space is the side its Z axis points into (what Clip cuts away).", GH_ParamAccess.item, Plane.WorldXY);
             pManager.AddBooleanParameter("Flip", "F", "True takes the other side of the plane: the side its Z axis points away from (IFC's AgreementFlag true). False by default.", GH_ParamAccess.item, false);
             pManager.AddCurveParameter("Boundary", "B",
-                "Optional closed planar polyline: the half space is limited to the prism of this polyline, extended without end square to its plane (IfcPolygonalBoundedHalfSpace). Its plane must not be square to Plane.",
+                "Optional closed planar curve: the half space is limited to the prism of this curve, extended without end square to its plane (IfcPolygonalBoundedHalfSpace). Lines and arcs are kept exact; its plane must not be square to Plane.",
                 GH_ParamAccess.item);
             pManager.AddBoxParameter("Box", "Bx",
                 "Optional box enclosing the result of the clipping, in world coordinates (IfcBoxedHalfSpace); its world-aligned bounding box is written. It helps viewers' computation and does not change the result.",
@@ -317,17 +317,24 @@ namespace IfcHopper.Components
                 HalfSpace halfSpace;
                 if (hasBoundary)
                 {
-                    if (!boundary.TryGetPolyline(out var polyline) || !polyline.IsClosed || !boundary.TryGetPlane(out var boundaryPlane, Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6)))
+                    var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
+                    if (!boundary.IsClosed || !boundary.TryGetPlane(out var boundaryPlane, tolerance))
                     {
-                        AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Boundary must be a closed planar polyline.");
+                        AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Boundary must be a closed planar curve.");
                         return;
                     }
-                    var points = polyline.Take(polyline.Count - 1).Select(p =>
+                    if (boundary.TryGetPolyline(out var polyline))
                     {
-                        boundaryPlane.ClosestParameter(p, out var u, out var v);
-                        return new[] { units.ToMetres(u), units.ToMetres(v) };
-                    });
-                    halfSpace = new PolygonalBoundedHalfSpace(position, flip, HalfSpaceGoo.ToAffine(boundaryPlane, units), points);
+                        var points = polyline.Take(polyline.Count - 1).Select(p =>
+                        {
+                            boundaryPlane.ClosestParameter(p, out var u, out var v);
+                            return new[] { units.ToMetres(u), units.ToMetres(v) };
+                        });
+                        halfSpace = new PolygonalBoundedHalfSpace(position, flip, HalfSpaceGoo.ToAffine(boundaryPlane, units), points);
+                    }
+                    else
+                        halfSpace = new PolygonalBoundedHalfSpace(position, flip, HalfSpaceGoo.ToAffine(boundaryPlane, units),
+                            ProfileCurves.ToCore(boundary, boundaryPlane, units, tolerance));
                 }
                 else if (hasBox)
                 {

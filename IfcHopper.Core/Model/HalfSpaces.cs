@@ -111,7 +111,8 @@ namespace IfcHopper.Core.Model
 
     /// <summary>
     /// A half space limited to the inside of a prism (IfcPolygonalBoundedHalfSpace): a closed polygon in the XY plane of
-    /// <see cref="Position"/>, extended without end along its Z axis.
+    /// <see cref="Position"/>, extended without end along its Z axis. The boundary may also be a closed curve with arcs or B-splines
+    /// (<see cref="BoundaryCurve"/>), as IFC allows any bounded curve; <see cref="Boundary"/> is then its faceted polygon.
     /// </summary>
     public sealed class PolygonalBoundedHalfSpace : HalfSpace
     {
@@ -137,6 +138,24 @@ namespace IfcHopper.Core.Model
             Boundary = points.AsReadOnly();
         }
 
+        /// <summary>Creates a half space bounded by a closed curve, exact, with <see cref="Boundary"/> its faceted polygon.</summary>
+        /// <param name="plane">The plane, as for the polygon.</param>
+        /// <param name="agreementFlag">True when the normal points away from the half space, false when it points into it.</param>
+        /// <param name="position">Placement of the curve; rigid.</param>
+        /// <param name="boundary">A closed curve in the XY plane of <paramref name="position"/> (z 0), metres, enclosing an area.</param>
+        /// <exception cref="ArgumentException">A value is out of range, or the curve leaves the XY plane.</exception>
+        public PolygonalBoundedHalfSpace(Affine plane, bool agreementFlag, Affine position, CompositeCurve boundary)
+            : this(plane, agreementFlag, position, (boundary ?? throw new ArgumentNullException(nameof(boundary))).LoopPoints())
+        {
+            if (boundary.Points().Any(p => Math.Abs(p[2]) > 1e-9 * (1 + Math.Abs(p[0]) + Math.Abs(p[1]))))
+                throw new ArgumentException("The boundary curve must lie in the XY plane of the position.", nameof(boundary));
+            // A curve of straight lines only is the polygon itself.
+            if (boundary.Segments.Any(s => !(s is PolylineSegment))) BoundaryCurve = boundary;
+        }
+
+        /// <summary>The exact boundary when it has arcs or B-splines, in the XY plane of <see cref="Position"/> (metres); null for a polygon.</summary>
+        public CompositeCurve BoundaryCurve { get; }
+
         /// <summary>Placement of the boundary polygon; the prism extends along its Z axis.</summary>
         public Affine Position { get; }
 
@@ -146,8 +165,10 @@ namespace IfcHopper.Core.Model
         /// <inheritdoc />
         public override string Kind => "IfcPolygonalBoundedHalfSpace";
 
-        internal override HalfSpace Moved(Affine rigid, double factor) =>
-            new PolygonalBoundedHalfSpace(MovedPlane(Plane, rigid, factor), AgreementFlag, MovedPlane(Position, rigid, factor), Boundary.Select(p => new[] { p[0] * factor, p[1] * factor }));
+        internal override HalfSpace Moved(Affine rigid, double factor) => BoundaryCurve != null
+            ? new PolygonalBoundedHalfSpace(MovedPlane(Plane, rigid, factor), AgreementFlag, MovedPlane(Position, rigid, factor),
+                BoundaryCurve.Transform(new Affine(new[] { 0.0, 0, 0 }, new[] { factor, 0, 0 }, new[] { 0, factor, 0 }, new[] { 0, 0, factor })))
+            : new PolygonalBoundedHalfSpace(MovedPlane(Plane, rigid, factor), AgreementFlag, MovedPlane(Position, rigid, factor), Boundary.Select(p => new[] { p[0] * factor, p[1] * factor }));
 
         /// <summary>
         /// The triangles of the boundary in the coordinates of the body, each as its corners with the unit normals of its sides pointing out

@@ -64,7 +64,10 @@ namespace IfcHopper.Core.Backends.Xbim
         internal BodyItem Saved(IIfcRepresentationItem item) =>
             item is IIfcBooleanOperand operand ? Operand(operand, Affine.Identity) : Primitive(item);
 
-        /// <summary>A half space in file units, or null when IfcHopper cannot keep it (a base surface other than a plane, a boundary with arcs).</summary>
+        /// <summary>
+        /// A half space in file units, or null when IfcHopper cannot keep it (a base surface other than a plane). A polygonal boundary with
+        /// arcs or B-splines is kept exact (<see cref="PolygonalBoundedHalfSpace.BoundaryCurve"/>).
+        /// </summary>
         private HalfSpace HalfSpace(IIfcHalfSpaceSolid solid)
         {
             if (!(solid.BaseSurface is IIfcPlane plane)) return null;
@@ -76,7 +79,8 @@ namespace IfcHopper.Core.Backends.Xbim
                     return new BoxedHalfSpace(position, solid.AgreementFlag, Point(box.Corner), new[] { Double(box.XDim), Double(box.YDim), Double(box.ZDim) });
                 case IIfcPolygonalBoundedHalfSpace bounded:
                     var segments = Segments(bounded.PolygonalBoundary);
-                    if (segments.Any(s => !(s is PolylineSegment))) return null;
+                    if (segments.Any(s => !(s is PolylineSegment)))
+                        return new PolygonalBoundedHalfSpace(position, solid.AgreementFlag, Axis(bounded.Position), new CompositeCurve(segments));
                     var points = new List<double[]>();
                     foreach (var vertex in segments.SelectMany(s => ((PolylineSegment)s).Vertices))
                         if (points.Count == 0 || Math.Abs(vertex[0] - points[points.Count - 1][0]) + Math.Abs(vertex[1] - points[points.Count - 1][1]) > 0) points.Add(vertex);

@@ -74,14 +74,17 @@ namespace IfcHopper.Core.Backends.Xbim
         /// axes, and those it has are the horizontal tangent (RefDirection) and up, tilted by the cant of the directrix (Axis), as directions in the
         /// coordinates of the element: vertical sections, as IfcHopper writes them. Null for other axes.
         /// </summary>
-        private bool? VerticalSections(IfcSectionedSolidHorizontal solid)
+        private bool? VerticalSections(IfcSectionedSolidHorizontal solid) => VerticalSections(solid.Directrix, solid.CrossSectionPositions);
+
+        /// <inheritdoc cref="VerticalSections(IfcSectionedSolidHorizontal)"/>
+        private bool? VerticalSections(IfcCurve directrix, IEnumerable<IfcAxis2PlacementLinear> sectionPositions)
         {
-            var positions = solid.CrossSectionPositions.ToList();
+            var positions = sectionPositions.ToList();
             if (positions.All(p => p.Axis == null && p.RefDirection == null)) return false;
             AlignmentCurve curve;
             try
             {
-                curve = _alignments.Curve(solid.Directrix);
+                curve = _alignments.Curve(directrix);
             }
             catch (Exception error) when (error is NotSupportedException || error is ArgumentException || error is System.IO.InvalidDataException)
             {

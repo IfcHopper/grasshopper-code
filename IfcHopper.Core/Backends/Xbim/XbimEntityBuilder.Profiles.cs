@@ -511,8 +511,9 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <see cref="CompositeCurve"/> draws them.
         /// </summary>
         /// <param name="close">Close the curve with a straight line when it does not end where it starts.</param>
+        /// <param name="indexed">False where the schema does not take an IfcIndexedPolyCurve: an IfcCompositeCurve is written instead.</param>
         /// <exception cref="ArgumentException">The curve does not lie in the XY plane.</exception>
-        private IIfcBoundedCurve NewCurve(CompositeCurve curve, bool close)
+        private IIfcBoundedCurve NewCurve(CompositeCurve curve, bool close, bool indexed = true)
         {
             var pieces = Pieces(curve, close);
             if (_schema == IfcSchema.Ifc2x3 && pieces.Any(p => p is NurbsSegment))
@@ -523,7 +524,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var nurbsCurves = pieces.Any(p => p is NurbsSegment);
             var closed = Same(pieces[0].StartPoint, pieces[pieces.Count - 1].EndPoint);
             var arcs = pieces.OfType<ArcSegment>().ToList();
-            if (_schema != IfcSchema.Ifc2x3 && !nurbsCurves && arcs.All(IsCircle)) return NewIndexedPolyCurve(pieces);
+            if (indexed && _schema != IfcSchema.Ifc2x3 && !nurbsCurves && arcs.All(IsCircle)) return NewIndexedPolyCurve(pieces);
             if (arcs.Count == 0 && !nurbsCurves) return NewPolyline(pieces.SelectMany(p => ((PolylineSegment)p).Vertices).ToList());
             return NewCompositeCurve(pieces, closed);
         }

@@ -180,10 +180,22 @@ namespace IfcHopper
                     var position = Types.HalfSpaceGoo.ToPlane(bounded.Position, units);
                     var reach = box.Diagonal.Length + cutter.GetBoundingBox(false).Diagonal.Length;
                     var local = bounded.Boundary.Select(p => new Point2d(units.FromMetres(p[0]), units.FromMetres(p[1]))).ToList();
-                    var outline = Pushed(local, position, box, box.Diagonal.Length * 0.1 + 1e-3).Select(p => position.PointAt(p.X, p.Y)).ToList();
-                    outline.Add(outline[0]);
-                    var start = new Polyline(outline.Select(p => p - position.ZAxis * reach));
-                    var side = Surface.CreateExtrusion(start.ToNurbsCurve(), position.ZAxis * 2 * reach);
+                    var pushed = Pushed(local, position, box, box.Diagonal.Length * 0.1 + 1e-3);
+                    Curve start;
+                    // An exact boundary (arcs, B-splines) is swept as it is when no side lies wholly outside the body and so needs no push.
+                    if (bounded.BoundaryCurve != null && pushed.Zip(local, (a, b) => a.DistanceTo(b)).All(d => d == 0))
+                    {
+                        start = ProfileCurves.ToRhino(bounded.BoundaryCurve, units);
+                        start.Transform(Transform.PlaneToPlane(Plane.WorldXY, position));
+                        start.Translate(-position.ZAxis * reach);
+                    }
+                    else
+                    {
+                        var outline = pushed.Select(p => position.PointAt(p.X, p.Y)).ToList();
+                        outline.Add(outline[0]);
+                        start = new Polyline(outline.Select(p => p - position.ZAxis * reach)).ToNurbsCurve();
+                    }
+                    var side = Surface.CreateExtrusion(start, position.ZAxis * 2 * reach);
                     var prism = side == null ? null : Brep.CreateFromSurface(side)?.CapPlanarHoles(tolerance);
                     if (prism == null) return null;
                     if (prism.SolidOrientation == BrepSolidOrientation.Inward) prism.Flip();

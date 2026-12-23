@@ -303,25 +303,135 @@ namespace IfcHopper.Tests
             Assert.Equal(Make("swept disk").ToMesh().Vertices.Min(v => v[2]) + 1, back.ToMesh().Vertices.Min(v => v[2]), 9);
         }
 
-        [Fact]
-        public void Reading_RefusesParametersThatTrimTheDirectrix()
+        /// <summary>A copy of the file with <paramref name="change"/> applied in one transaction.</summary>
+        private static string Edited(string path, Action<MemoryModel> change)
         {
-            var element = new Element("E");
-            element.Body.Add(Make("surface curve"));
-            var path = GeometryTests.Write(element, schema: IfcSchema.Ifc2x3);
-            var trimmed = TestFiles.NewPath();
+            var edited = TestFiles.NewPath();
             using (var ifc = MemoryModel.OpenRead(path))
             {
                 using (var transaction = ifc.BeginTransaction("Trim"))
                 {
-                    ifc.Instances.OfType<IIfcSurfaceCurveSweptAreaSolid>().Single().EndParam = new Xbim.Ifc4.MeasureResource.IfcParameterValue(45);
+                    change(ifc);
                     transaction.Commit();
                 }
-                using (var stream = System.IO.File.Create(trimmed)) ifc.SaveAsStep21(stream);
+                using (var stream = System.IO.File.Create(edited)) ifc.SaveAsStep21(stream);
             }
+            return edited;
+        }
+
+        [Fact]
+        public void Reading_ParametersOfAnIndexedPolyCurve_AreRefused()
+        {
+            // IFC4 writes this directrix as an IfcIndexedPolyCurve, whose parameterisation IFC does not define.
+            var element = new Element("E");
+            element.Body.Add(Make("surface curve"));
+            var trimmed = Edited(GeometryTests.Write(element, new Units(), IfcSchema.Ifc4), ifc =>
+                ifc.Instances.OfType<IIfcSurfaceCurveSweptAreaSolid>().Single().EndParam = new Xbim.Ifc4.MeasureResource.IfcParameterValue(0.5));
             var read = GeometryReadTests.ReadElement(trimmed);
             Assert.Empty(read.Body);
-            Assert.Equal(new[] { "IfcSurfaceCurveSweptAreaSolid (StartParam and EndParam that trim the directrix)" }, read.SkippedGeometry);
+            Assert.Equal(new[] { "IfcSurfaceCurveSweptAreaSolid (StartParam and EndParam as parameters of an IfcIndexedPolyCurve, which IFC does not parameterise)" }, read.SkippedGeometry);
+        }
+
+        [Fact]
+        public void Reading_Ifc4x3LengthsAlongAnIndexedPolyCurve_CutIt()
+        {
+            // A quarter circle of radius 3, from a quarter to three quarters of its length: half the volume.
+            var item = (SurfaceCurveSweptAreaSolid)Make("surface curve");
+            var element = new Element("E");
+            element.Body.Add(item);
+            var path = GeometryTests.Write(element, new Units(), IfcSchema.Ifc4x3);
+            var quarter = 3 * Math.PI / 2 / 4;
+            var trimmed = Edited(path, ifc =>
+            {
+                var sweep = ifc.Instances.OfType<Xbim.Ifc4x3.GeometricModelResource.IfcSurfaceCurveSweptAreaSolid>().Single();
+                Assert.IsAssignableFrom<IIfcIndexedPolyCurve>(sweep.Directrix);
+                sweep.StartParam = new Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure(quarter);
+                sweep.EndParam = new Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure(3 * quarter);
+            });
+            var read = GeometryReadTests.ReadElement(trimmed);
+            Assert.Empty(read.SkippedGeometry);
+            Assert.Equal(Volume(item) / 2, Volume(Assert.Single(read.Body)), 3);
+        }
+
+        [Theory]
+        [InlineData(IfcSchema.Ifc2x3)]
+        public void Reading_ParametersThatTrimTheDirectrix_SweepThePartBetweenThem(IfcSchema schema)
+        {
+            // A quarter circle in degrees from 22.5 to 67.5: half the turn, so half the volume (Pappus), and the same profile and surface.
+            var item = (SurfaceCurveSweptAreaSolid)Make("surface curve");
+            var element = new Element("E");
+            element.Body.Add(item);
+            var degrees = new Units { Length = Units.Find(UnitKind.Length, "mm"), Angle = Units.Find(UnitKind.Angle, "deg") };
+            var trimmed = Edited(GeometryTests.Write(element, degrees, schema), ifc =>
+            {
+                var sweep = ifc.Instances.OfType<IIfcSurfaceCurveSweptAreaSolid>().Single();
+                sweep.StartParam = new Xbim.Ifc4.MeasureResource.IfcParameterValue(22.5);
+                sweep.EndParam = new Xbim.Ifc4.MeasureResource.IfcParameterValue(67.5);
+            });
+            var read = GeometryReadTests.ReadElement(trimmed);
+            Assert.Empty(read.SkippedGeometry);
+            var sweepRead = Assert.IsType<SurfaceCurveSweptAreaSolid>(Assert.Single(read.Body));
+            Assert.Equal(Volume(item) / 2, Volume(sweepRead), 3);
+            var arc = Assert.IsType<ArcSegment>(Assert.Single(sweepRead.Directrix.Segments));
+            Assert.Equal(Math.PI / 4, Math.Abs(arc.Sweep), 9);
+        }
+
+        [Fact]
+        public void Reading_APolygonalDiskTrimmedInsideEdges_StartsAndEndsThere()
+        {
+            // Three edges; parameters 0.5 and 2.5 cut the first and last edges in the middle.
+            var item = (SweptDiskSolidPolygonal)Make("polygonal swept disk");
+            var element = new Element("E");
+            element.Body.Add(item);
+            var trimmed = Edited(GeometryTests.Write(element, new Units(), IfcSchema.Ifc4x3), ifc =>
+            {
+                var disk = ifc.Instances.OfType<IIfcSweptDiskSolid>().Single();
+                disk.StartParam = new Xbim.Ifc4.MeasureResource.IfcParameterValue(0.5);
+                disk.EndParam = new Xbim.Ifc4.MeasureResource.IfcParameterValue(2.5);
+            });
+            var read = Assert.IsType<SweptDiskSolidPolygonal>(Assert.Single(GeometryReadTests.ReadElement(trimmed).Body));
+            var source = item.Points;
+            double[] Mid(double[] a, double[] b) => new[] { (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 };
+            var expected = new[] { Mid(source[0], source[1]), source[1], source[2], Mid(source[2], source[3]) };
+            Assert.Equal(expected.Length, read.Points.Count);
+            for (int i = 0; i < expected.Length; i++)
+                for (int k = 0; k < 3; k++) Assert.Equal(expected[i][k], read.Points[i][k], 9);
+        }
+
+        [Fact]
+        public void Reading_Ifc4x3LengthsAlongTheDirectrix_CutItThere()
+        {
+            // The mixed directrix: a 2 m line, a quarter circle of radius 3 and a B-spline. From 1 m to half way round the arc.
+            var element = new Element("E");
+            element.Body.Add(Make("fixed reference"));
+            var path = GeometryTests.Write(element, new Units(), IfcSchema.Ifc4x3);
+            FixedReferenceSweptAreaSolid Read(double start, double end, out IReadOnlyList<string> skipped)
+            {
+                var trimmed = Edited(path, ifc =>
+                {
+                    var sweep = ifc.Instances.OfType<Xbim.Ifc4x3.GeometricModelResource.IfcFixedReferenceSweptAreaSolid>().Single();
+                    sweep.StartParam = new Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure(start);
+                    sweep.EndParam = new Xbim.Ifc4x3.MeasureResource.IfcLengthMeasure(end);
+                });
+                var read = GeometryReadTests.ReadElement(trimmed);
+                skipped = read.SkippedGeometry;
+                return read.Body.OfType<FixedReferenceSweptAreaSolid>().SingleOrDefault();
+            }
+
+            var cut = Read(1, 2 + 3 * Math.PI / 4, out var none);
+            Assert.Empty(none);
+            Assert.Equal(2, cut.Directrix.Segments.Count);
+            var start = cut.Directrix.Segments[0].StartPoint;
+            var end = cut.Directrix.Segments[1].EndPoint;
+            Assert.Equal(new[] { -1.0, 0, 0 }, start.Select(v => Math.Round(v, 9)));
+            var half = 3 * Math.Sqrt(0.5);
+            Assert.Equal(new[] { Math.Round(half, 9), Math.Round(3 - half, 9), 0 }, end.Select(v => Math.Round(v, 9)));
+
+            // A length inside the B-spline, or a start after the end, is not read and says why.
+            Assert.Null(Read(1, 2 + 3 * Math.PI / 2 + 0.5, out var inside));
+            Assert.Equal(new[] { "IfcFixedReferenceSweptAreaSolid (StartParam or EndParam as a length inside an ellipse or a B-spline)" }, inside);
+            Assert.Null(Read(3, 1, out var reversed));
+            Assert.Single(reversed);
         }
     }
 }
