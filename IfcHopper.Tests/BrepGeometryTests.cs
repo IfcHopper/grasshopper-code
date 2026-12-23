@@ -4,6 +4,7 @@ using System.Linq;
 using IfcHopper.Core.Geometry;
 using IfcHopper.Core.IO;
 using IfcHopper.Core.Model;
+using Xbim.Common;
 using Xbim.Ifc4.Interfaces;
 using Xbim.IO.Memory;
 using Xunit;
@@ -16,8 +17,10 @@ namespace IfcHopper.Tests
     /// </summary>
     /// <remarks>
     /// Core alone cannot facet Breps: these tests set <see cref="BrepGeometry.Mesher"/> to <see cref="PlanarMesh"/>, which facets planar faces
-    /// by their corners, and put it back after each test. Only this class sets it; xUnit runs the tests of one class one at a time.
+    /// by their corners, and put it back after each test. Only the classes of the <see cref="BrepMesherCollection"/> set it, and xUnit runs
+    /// their tests one at a time.
     /// </remarks>
+    [Collection(BrepMesherCollection.Name)]
     public class BrepGeometryTests : IDisposable
     {
         private readonly Func<BrepGeometry, MeshGeometry> _mesher = BrepGeometry.Mesher;
@@ -27,7 +30,7 @@ namespace IfcHopper.Tests
         public void Dispose() => BrepGeometry.Mesher = _mesher;
 
         /// <summary>The mesh of a Brep of planar faces with straight edges: each face the polygon of its outer loop's vertices.</summary>
-        private static MeshGeometry PlanarMesh(BrepGeometry brep) =>
+        internal static MeshGeometry PlanarMesh(BrepGeometry brep) =>
             new MeshGeometry(brep.Vertices, brep.Faces.Select(f => f.Loops[0].Select(o => o.Forward ? brep.Edges[o.Edge].Start : brep.Edges[o.Edge].End).ToArray()),
                 brep.IsSolid);
 
@@ -268,6 +271,64 @@ namespace IfcHopper.Tests
             Assert.Empty(IfcBackend.Writer.Write(model, moved));
             var back = Assert.IsType<BrepGeometry>(GeometryReadTests.ReadElement(moved).Body[0]);
             Assert.Equal(1, back.Vertices.Min(v => v[2]), 9);
+        }
+
+        [Fact]
+        public void InPlace_ReplacedAndDeletedItemsLeaveNothingBehind()
+        {
+            var extrusion = new ExtrudedAreaSolid(new RectangleProfile(1, 2), new Affine(new[] { 10.0, 25, 0 }, new[] { 1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 }), new[] { 0.0, 0, 1 }, 3);
+            var cut = new CutBody(new ExtrudedAreaSolid(new RectangleProfile(2, 2), new Affine(new[] { 20.0, 25, 0 }, new[] { 1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 }), new[] { 0.0, 0, 1 }, 2),
+                new[] { new CsgSphere(new Affine(new[] { 20.0, 25, 2 }, new[] { 1.0, 0, 0 }, new[] { 0, 1.0, 0 }, new[] { 0, 0, 1.0 }), 0.5) });
+            var source = Write(IfcSchema.Ifc4x3, out _, Cube(), extrusion, cut);
+
+            // A changed colour writes the items again: the old topology, profiles, operands and positions go with them.
+            var model = IfcBackend.Reader.Read(source);
+            var read = TestModel.FirstStorey(model).Elements[0];
+            read.Body[0] = read.Body[0].WithColour(new Colour(0, 1, 0));
+            read.Body[1] = read.Body[1].WithColour(new Colour(1, 0, 0));
+            read.Body[2] = read.Body[2].WithColour(new Colour(0, 0, 1));
+            var edited = TestFiles.NewPath();
+            Assert.Empty(IfcBackend.Writer.Write(model, edited));
+            using (var ifc = MemoryModel.OpenRead(edited))
+            {
+                Assert.Single(ifc.Instances.OfType<IIfcAdvancedBrep>());
+                Assert.Equal(6, ifc.Instances.OfType<IIfcAdvancedFace>().Count());
+                Assert.Equal(12, ifc.Instances.OfType<IIfcEdgeCurve>().Count());
+                Assert.Equal(2, ifc.Instances.OfType<IIfcRectangleProfileDef>().Count());
+                Assert.Single(ifc.Instances.OfType<IIfcBooleanResult>());
+                Assert.Single(ifc.Instances.OfType<IIfcSphere>());
+                Assert.Empty(Unreferenced(ifc));
+            }
+
+            // Deleting the element takes all of its geometry.
+            model = IfcBackend.Reader.Read(edited);
+            TestModel.FirstStorey(model).Elements.RemoveAt(0);
+            var deleted = TestFiles.NewPath();
+            IfcBackend.Writer.Write(model, deleted);
+            using (var ifc = MemoryModel.OpenRead(deleted))
+            {
+                Assert.Empty(ifc.Instances.OfType<IIfcTopologicalRepresentationItem>());
+                Assert.Empty(ifc.Instances.OfType<IIfcProfileDef>());
+                Assert.Empty(ifc.Instances.OfType<IIfcBooleanResult>());
+                Assert.Empty(ifc.Instances.OfType<IIfcCsgPrimitive3D>());
+                Assert.Empty(Unreferenced(ifc));
+            }
+        }
+
+        /// <summary>Geometry, topology and profiles that no other entity of the file refers to.</summary>
+        internal static List<string> Unreferenced(MemoryModel ifc)
+        {
+            var referenced = new HashSet<int>();
+            void Visit(object value)
+            {
+                if (value is Xbim.Common.IPersistEntity entity) referenced.Add(entity.EntityLabel);
+                else if (value is System.Collections.IEnumerable list && !(value is string)) foreach (var item in list) Visit(item);
+            }
+            foreach (var entity in ifc.Instances)
+                foreach (var attribute in entity.ExpressType.Properties.Values.Where(p => p.EntityAttribute.State != EntityAttributeState.DerivedOverride)) Visit(attribute.PropertyInfo.GetValue(entity));
+            return ifc.Instances
+                .Where(e => e is IIfcGeometricRepresentationItem || e is IIfcTopologicalRepresentationItem || e is IIfcProfileDef)
+                .Where(e => !referenced.Contains(e.EntityLabel)).Select(e => $"#{e.EntityLabel} {e.ExpressType.Name}").ToList();
         }
     }
 }

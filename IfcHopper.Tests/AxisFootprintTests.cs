@@ -282,7 +282,7 @@ namespace IfcHopper.Tests
             Assert.Equal(Data(b), Data(a));
             using (var ifc = MemoryModel.OpenRead(a))
             {
-                Assert.Empty(ifc.Instances.OfType<IIfcSolidModel>().Where(s => !(s is IIfcFacetedBrep)));
+                Assert.DoesNotContain(ifc.Instances.OfType<IIfcSolidModel>(), s => !(s is IIfcFacetedBrep));
                 Assert.Empty(ifc.Instances.OfType<IIfcBooleanResult>());
                 Assert.NotNull(Representation(ifc, "Box"));
                 Assert.NotNull(Representation(ifc, "Axis"));

@@ -226,8 +226,9 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Deletes a representation with its items, their styled items, the point lists and faces of face sets and the corners of bounding boxes (deeper data is left).
-        /// The styles, and the curves and segments of IFC4X3 files, are released: deleted at the end of the edit if nothing else uses them.
+        /// Deletes a representation with its items, their styled items, the point lists and faces of face sets and the corners of bounding boxes.
+        /// The styles, the curves and segments of IFC4X3 files, and the geometry below the other items (Brep topology, profiles, positions,
+        /// directrices, boolean operands) are released: deleted at the end of the edit if nothing else uses them.
         /// </summary>
         /// <param name="representation">The representation to delete.</param>
         /// <param name="keep">Items that live on in another representation (reused solids); they and their styles stay.</param>
@@ -249,6 +250,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (item is IIfcTessellatedFaceSet faceSet) Delete(faceSet.Coordinates);
                 if (item is IIfcBoundingBox box) Delete(box.Corner);
                 if (item is IIfcPolygonalFaceSet polygonal) foreach (var face in polygonal.Faces.ToList()) Delete(face);
+                foreach (var part in Parts(item)) Release(part);
                 Delete(item);
             }
             Delete(representation);

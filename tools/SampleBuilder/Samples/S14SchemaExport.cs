@@ -12,7 +12,7 @@ namespace SampleBuilder.Samples
         public override string Title => "Schema export";
         public override string Summary =>
             "Write IFC writes IFC4X3_ADD2 by default, or IFC4 or IFC2X3. What an older schema lacks is downgraded where IFC allows, and listed as warnings:\n" +
-            "here the road, its part and the pavement (IFC 4.3 only) and, in IFC2X3, the material description. The transparent wall keeps its colour in all three.";
+            "here the road, its part and the pavement (IFC 4.3 only) and, in IFC2X3, the Breps (written faceted) and the material description. The transparent wall keeps its colour in all three.";
 
         public override IEnumerable<string> ExpectedMessages => _expected;
 
@@ -21,6 +21,7 @@ namespace SampleBuilder.Samples
             "IfcRoad is written as IfcBuilding",
             "IfcRoadPart is written as IfcBuildingStorey",
             "IfcPavement is written as IfcBuildingElementProxy",
+            "Breps are written faceted in IFC2X3",
             "Material descriptions and categories are not saved",
         };
 
