@@ -206,6 +206,15 @@ namespace IfcHopper.Core.Backends.Xbim
                     return;
                 }
 
+                // Unions, intersections and clippings by half spaces stay parametric, built in world metres like cut bodies.
+                if (Combined(item, transform) is BodyItem combined)
+                {
+                    var placedCombined = combined.WithColour(colour);
+                    if (!isMappedSource) placedCombined.Source = item;
+                    meshes.Add(placedCombined);
+                    return;
+                }
+
                 // Solids along an alignment are built in world metres, tied to the alignment, when the product is placed where the alignment is.
                 if (!isMappedSource && AlongAlignment(item, transform) is BodyItem along)
                 {
@@ -333,6 +342,8 @@ namespace IfcHopper.Core.Backends.Xbim
                         default: throw Unsupported(item);
                     }
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid: return SectionedSolid(solid);
+                case IIfcCsgPrimitive3D _: return Primitive(item).FacetLocal();
+                case IIfcCsgSolid csg when csg.TreeRootExpression is IIfcCsgPrimitive3D: return Primitive(item).FacetLocal();
                 case IIfcBooleanResult boolean: return Clipping(boolean);
                 case IIfcCsgSolid csg when csg.TreeRootExpression is IIfcBooleanResult boolean: return Clipping(boolean);
                 default: throw Unsupported(item);
@@ -365,12 +376,17 @@ namespace IfcHopper.Core.Backends.Xbim
         {
             if (!(operand is IIfcRepresentationItem item)) throw Unsupported(operand as IPersistEntity);
             if (CutRoot(item) is IIfcBooleanResult difference) return Cut(difference, transform).WithColour(StyleColour(item));
+            if (Combined(item, transform) is BodyItem combined) return combined.WithColour(StyleColour(item));
             var solid = Parametric(item);
             if (solid != null) return Placed(solid, transform).WithColour(StyleColour(item));
             return ToWorld(Facet(item), transform).WithColour(StyleColour(item));
         }
 
-        /// <summary>A solid minus a plain half space (IfcBooleanClippingResult, or an IfcBooleanResult of that form).</summary>
+        /// <summary>
+        /// A solid minus a plain half space (IfcBooleanClippingResult, or an IfcBooleanResult of that form), faceted: for clippings that
+        /// <see cref="Combined"/> does not keep. IFC 4.3 IfcHalfSpaceSolid: with AgreementFlag true the half space is the side the plane's
+        /// normal points away from, so the solid keeps the side it points into.
+        /// </summary>
         private LocalMesh Clipping(IIfcBooleanResult boolean)
         {
             if (boolean.Operator != IfcBooleanOperator.DIFFERENCE) throw new NotSupportedException(boolean.Operator.ToString());
@@ -382,7 +398,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var solid = Facet(first);
             if (solid.Closed && new MeshGeometry(solid.Vertices, solid.Faces, true).SignedVolume() < 0) solid.Faces.ForEach(Array.Reverse);
             var position = Axis(plane.Position);
-            return MeshClipper.Clip(solid, position.Origin, halfSpace.AgreementFlag ? position.Z : Scale(position.Z, -1));
+            return MeshClipper.Clip(solid, position.Origin, halfSpace.AgreementFlag ? Scale(position.Z, -1) : position.Z);
         }
 
         /// <summary>World mesh in metres; closed meshes are turned outwards, also when the file has them inside out.</summary>

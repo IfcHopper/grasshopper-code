@@ -24,10 +24,10 @@ namespace IfcHopper.Core.Backends.Xbim
         /// Body representation relative to the element placement. Solids along an alignment are written as such when the element is placed where
         /// the alignment is (XbimEntityBuilder.AlignmentSolids.cs). Extruded and revolved solids are written as solids (see
         /// XbimEntityBuilder.Solids.cs), sweeps along a directrix and swept disks as theirs (XbimEntityBuilder.Sweeps.cs, which also gives
-        /// their IFC2X3 downgrades), Breps as advanced Breps (XbimEntityBuilder.Breps.cs), cut bodies as IfcBooleanResult differences (in an IfcCsgSolid when mixed with other items);
+        /// their IFC2X3 downgrades), Breps as advanced Breps (XbimEntityBuilder.Breps.cs), cut bodies as IfcBooleanResult differences, CSG primitives, unions, intersections and clippings by half spaces as theirs (XbimEntityBuilder.Csg.cs; each in an IfcCsgSolid when mixed with other items);
         /// meshes, and solids the schema cannot hold, as one IfcPolygonalFaceSet each, or in IFC2X3 as one IfcFacetedBrep each
         /// (IfcFaceBasedSurfaceModels when a mesh is open). The type follows IfcShapeRepresentationTypes: Tessellation, SweptSolid,
-        /// AdvancedSweptSolid, CSG, SolidModel or SurfaceOrSolidModel; in IFC2X3 Brep, SweptSolid, CSG, SolidModel or SurfaceModel. IFC2X3
+        /// AdvancedSweptSolid, CSG, Clipping (only clipping results), SolidModel or SurfaceOrSolidModel; in IFC2X3 Brep, SweptSolid, CSG, Clipping, SolidModel or SurfaceModel. IFC2X3
         /// cannot mix open meshes with solids, so such a body is written faceted as a SurfaceModel, with a warning. A body of nothing but
         /// uncapped sweeps that have IFC surfaces is written as those surfaces (Surface3D, IFC4 and later); no representation type mixes
         /// surfaces with other items, so elsewhere uncapped sweeps are written as open meshes, with a warning.
@@ -79,12 +79,14 @@ namespace IfcHopper.Core.Backends.Xbim
                 else if (Faceted(item) is MeshGeometry mesh) meshes.Add(mesh);
             }
 
-            var booleans = solids.Count(s => s.Item is IIfcBooleanResult);
-            var alone = booleans == solids.Count && meshes.Count == 0;
-            // A boolean result is a CSG item: with other items it goes into an IfcCsgSolid, a solid model, which carries its style.
+            var booleans = solids.Count(s => IsCsg(s.Item));
+            // IFC2X3's CSG type takes only boolean results: there primitives alone go into IfcCsgSolids too, a SolidModel.
+            var alone = meshes.Count == 0 && solids.All(s => _schema == IfcSchema.Ifc2x3 ? s.Item is IIfcBooleanResult : IsCsg(s.Item));
+            // Boolean results and CSG primitives are CSG items: with other items each goes into an IfcCsgSolid, a solid model, which carries its style.
+            var csgType = solids.All(s => s.Item is IIfcBooleanClippingResult) ? "Clipping" : "CSG";
             var final = solids.Select(s =>
             {
-                var item = s.Item is IIfcBooleanResult result && !alone ? New<IIfcCsgSolid>(c => c.TreeRootExpression = result) : s.Item;
+                var item = IsCsg(s.Item) && !alone ? New<IIfcCsgSolid>(c => c.TreeRootExpression = (IIfcCsgSelect)s.Item) : s.Item;
                 return s.Colour == null ? item : Styled(item, s.Colour);
             }).ToList();
 
@@ -93,12 +95,12 @@ namespace IfcHopper.Core.Backends.Xbim
             if (_schema != IfcSchema.Ifc2x3)
             {
                 all = final.Concat(meshes.Select(m => Styled(NewFaceSet(m), m.Colour))).ToList();
-                type = final.Count == 0 ? "Tessellation" : alone ? "CSG" : SolidRepresentationType(final, meshes.Count);
+                type = final.Count == 0 ? "Tessellation" : alone ? csgType : SolidRepresentationType(final, meshes.Count);
             }
             else if (meshes.All(m => m.IsClosed))
             {
                 all = final.Concat(meshes.Select(m => Styled(NewFacetedBrep(m), m.Colour))).ToList();
-                type = final.Count == 0 ? "Brep" : alone ? "CSG" : meshes.Count == 0 && booleans == 0 ? SolidRepresentationType2x3(final) : "SolidModel";
+                type = final.Count == 0 ? "Brep" : alone ? csgType : meshes.Count == 0 && booleans == 0 ? SolidRepresentationType2x3(final) : "SolidModel";
             }
             else
             {
@@ -124,6 +126,15 @@ namespace IfcHopper.Core.Backends.Xbim
                 case SweptDiskSolid disk: return NewSweptDisk(disk);
                 case BrepGeometry brep: return NewBrep(brep);
                 case AlignmentSolid along: return NewAlignmentSolid(along);
+                case CsgPrimitive primitive: return NewPrimitive(primitive);
+                case BooleanResult boolean:
+                    var combined = NewBoolean(boolean);
+                    if (combined == null) Warn("Unions and intersections with an open mesh are written as meshes: IFC booleans take only closed operands.");
+                    return combined;
+                case ClippedSolid clipped:
+                    var clipping = NewClipping(clipped);
+                    if (clipping == null) Warn("Clipped solids of an open mesh are written as meshes: IFC booleans take only closed operands.");
+                    return clipping;
                 case CutBody cut:
                     var difference = NewDifference(cut);
                     if (difference != null) return difference;
@@ -132,6 +143,9 @@ namespace IfcHopper.Core.Backends.Xbim
                 default: return null;
             }
         }
+
+        /// <summary>Whether an item is a CSG item that is not a solid model: a boolean result or a CSG primitive.</summary>
+        private static bool IsCsg(IIfcRepresentationItem item) => item is IIfcBooleanResult || item is IIfcCsgPrimitive3D;
 
         /// <summary>The cut body as nested IfcBooleanResults (DIFFERENCE), or null when an operand cannot be one (an open mesh).</summary>
         private IIfcBooleanResult NewDifference(CutBody cut)
@@ -160,6 +174,9 @@ namespace IfcHopper.Core.Backends.Xbim
         private IIfcRepresentationItem NewOperand(BodyItem item)
         {
             if (item is CutBody cut) return NewDifference(cut);
+            if (item is BooleanResult boolean) return NewBoolean(boolean);
+            if (item is ClippedSolid clipped) return NewClipping(clipped);
+            if (item is CsgPrimitive primitive) return NewPrimitive(primitive);
             if (item is BrepGeometry brep && !brep.IsSolid) return null;
             var solid = item is SweptAreaSolid swept ? NewSolid(swept) : item is SweptDiskSolid disk ? NewSweptDisk(disk) : item is BrepGeometry b ? NewBrep(b) : null;
             if (solid != null) return solid;

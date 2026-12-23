@@ -21,6 +21,9 @@ namespace IfcHopper
         public static Brep Of(BodyItem item, DocumentUnits units)
         {
             if (item is CutBody cut) return Difference(cut, units);
+            if (item is CsgPrimitive primitive) return Primitive(primitive, units);
+            if (item is BooleanResult boolean) return Combined(boolean, units) ?? Faceted(boolean, units);
+            if (item is ClippedSolid clipped) return Clipped(clipped, units) ?? Faceted(clipped, units);
             if (item is BrepGeometry boundary) return DocumentBreps.ToRhino(boundary, units);
             var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
             if (item is SweptDiskSolid disk) return Pipe(disk, units, tolerance);
@@ -55,9 +58,8 @@ namespace IfcHopper
         private static Brep Difference(CutBody cut, DocumentUnits units)
         {
             var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
-            Brep BrepOf(BodyItem item) => item is MeshGeometry mesh ? Brep.CreateFromMesh(DocumentGeometry.ToRhino(mesh, units), true) : Of(item, units);
-            var body = BrepOf(cut.Body);
-            var cuts = cut.Cuts.Select(BrepOf).ToList();
+            var body = OperandBrep(cut.Body, units);
+            var cuts = cut.Cuts.Select(c => OperandBrep(c, units)).ToList();
             if (body == null || cuts.Any(c => c == null)) return null;
             var result = Brep.CreateBooleanDifference(new[] { body }, cuts, tolerance);
             // Rhino gives nothing when no cut's surface meets the body's: then each cut lies inside the body (a void), contains it, or misses it.
@@ -67,6 +69,193 @@ namespace IfcHopper
             var joined = new Brep();
             foreach (var piece in result) joined.Append(piece);
             return joined;
+        }
+
+        /// <summary>The Brep of an operand: a mesh as a faceted Brep, any other item as its Brep; null when there is none.</summary>
+        private static Brep OperandBrep(BodyItem item, DocumentUnits units) =>
+            item is MeshGeometry mesh ? Brep.CreateFromMesh(DocumentGeometry.ToRhino(mesh, units), true) : Of(item, units);
+
+        /// <summary>
+        /// The Brep of an item's faceted solid, when Rhino's Brep booleans fail (often on coplanar faces): exact for results with flat faces,
+        /// faceted otherwise. Null when the mesh is open, does not join into one solid (the parts of a polygonal bounded clipping meet along
+        /// inner faces), or the booleans of the faceting failed too.
+        /// </summary>
+        private static Brep Faceted(BodyItem item, DocumentUnits units)
+        {
+            if (item is BooleanResult b && b.IsUnresolved) return null;
+            var mesh = item.ToMesh();
+            if (!mesh.IsClosed || mesh.Faces.Count == 0) return null;
+            var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
+            // The parts of a polygonal bounded clipping are separate closed meshes: each its own Brep, then united.
+            var parts = DocumentGeometry.ToRhino(mesh, units).SplitDisjointPieces()
+                .Select(p => Brep.CreateFromMesh(p, true)).Where(b => b != null).ToList();
+            foreach (var part in parts) part.MergeCoplanarFaces(tolerance);
+            if (parts.Count == 0 || parts.Any(p => !p.IsSolid)) return null;
+            var brep = parts.Count == 1 ? parts[0] : Brep.CreateBooleanUnion(parts, tolerance)?.FirstOrDefault();
+            if (brep == null || !brep.IsSolid) return null;
+            brep.MergeCoplanarFaces(tolerance);
+            return brep;
+        }
+
+        /// <summary>One Brep holding every piece of a boolean's result (an empty Brep for none); null when Rhino failed.</summary>
+        private static Brep Joined(Brep[] pieces)
+        {
+            if (pieces == null) return null;
+            var joined = new Brep();
+            foreach (var piece in pieces) joined.Append(piece);
+            return joined;
+        }
+
+        /// <summary>The Brep of a CSG primitive, built in document units about its position, then placed.</summary>
+        private static Brep Primitive(CsgPrimitive primitive, DocumentUnits units)
+        {
+            double L(double metres) => units.FromMetres(metres);
+            Brep brep;
+            switch (primitive)
+            {
+                case Block b:
+                    brep = new Box(Plane.WorldXY, new Interval(0, L(b.XLength)), new Interval(0, L(b.YLength)), new Interval(0, L(b.ZLength))).ToBrep();
+                    break;
+                case RectangularPyramid p:
+                    var mesh = new Mesh();
+                    mesh.Vertices.Add(0, 0, 0);
+                    mesh.Vertices.Add(L(p.XLength), 0, 0);
+                    mesh.Vertices.Add(L(p.XLength), L(p.YLength), 0);
+                    mesh.Vertices.Add(0, L(p.YLength), 0);
+                    mesh.Vertices.Add(L(p.XLength) / 2, L(p.YLength) / 2, L(p.Height));
+                    mesh.Faces.AddFace(3, 2, 1, 0);
+                    for (int k = 0; k < 4; k++) mesh.Faces.AddFace(k, (k + 1) % 4, 4);
+                    brep = Brep.CreateFromMesh(mesh, false);
+                    break;
+                case RightCircularCone c:
+                    // Rhino's cone has its apex at the plane's origin and its base along the plane's Z axis: put the apex at the height, Z downwards.
+                    var apex = new Plane(new Point3d(0, 0, L(c.Height)), Vector3d.XAxis, -Vector3d.YAxis);
+                    brep = new Cone(apex, L(c.Height), L(c.BottomRadius)).ToBrep(true);
+                    break;
+                case RightCircularCylinder c:
+                    brep = new Cylinder(new Circle(Plane.WorldXY, L(c.Radius)), L(c.Height)).ToBrep(true, true);
+                    break;
+                case CsgSphere s:
+                    brep = new Rhino.Geometry.Sphere(Point3d.Origin, L(s.Radius)).ToBrep();
+                    break;
+                default:
+                    return null;
+            }
+            if (brep == null) return null;
+            if (brep.IsSolid && brep.SolidOrientation == BrepSolidOrientation.Inward) brep.Flip();
+            brep.Transform(DocumentBlocks.ToTransform(primitive.Position, units));
+            return brep;
+        }
+
+        /// <summary>The Brep of a union or intersection of the operands' Breps; null when Rhino fails.</summary>
+        private static Brep Combined(BooleanResult boolean, DocumentUnits units)
+        {
+            var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
+            var first = OperandBrep(boolean.First, units);
+            var second = OperandBrep(boolean.Second, units);
+            if (first == null || second == null) return null;
+            var apart = !BoundingBox.Intersection(first.GetBoundingBox(false), second.GetBoundingBox(false)).IsValid;
+            if (boolean.Operation == BooleanOperation.Union)
+                return Joined(apart ? new[] { first, second } : Brep.CreateBooleanUnion(new[] { first, second }, tolerance));
+            return apart ? new Brep() : Joined(Brep.CreateBooleanIntersection(first, second, tolerance));
+        }
+
+        /// <summary>
+        /// The Brep of a clipped solid: its body's Brep minus, for each half space, a box on the half space's side of the plane covering the
+        /// body (for a polygonal bounded one, that box intersected with the prism of its boundary). Null when Rhino fails.
+        /// </summary>
+        private static Brep Clipped(ClippedSolid clipped, DocumentUnits units)
+        {
+            var tolerance = Math.Max(units.FromMetres(units.ToleranceMetres), 1e-6);
+            var result = OperandBrep(clipped.Body, units);
+            foreach (var halfSpace in clipped.HalfSpaces)
+            {
+                if (result == null || !result.IsValid || result.Faces.Count == 0) return result;
+                var box = result.GetBoundingBox(false);
+                var plane = Types.HalfSpaceGoo.ToPlane(halfSpace.Plane, units);
+                var cutter = HalfSpaceBox(plane, halfSpace.AgreementFlag, box);
+                if (cutter == null) continue;
+                if (halfSpace is PolygonalBoundedHalfSpace bounded)
+                {
+                    var position = Types.HalfSpaceGoo.ToPlane(bounded.Position, units);
+                    var reach = box.Diagonal.Length + cutter.GetBoundingBox(false).Diagonal.Length;
+                    var local = bounded.Boundary.Select(p => new Point2d(units.FromMetres(p[0]), units.FromMetres(p[1]))).ToList();
+                    var outline = Pushed(local, position, box, box.Diagonal.Length * 0.1 + 1e-3).Select(p => position.PointAt(p.X, p.Y)).ToList();
+                    outline.Add(outline[0]);
+                    var start = new Polyline(outline.Select(p => p - position.ZAxis * reach));
+                    var side = Surface.CreateExtrusion(start.ToNurbsCurve(), position.ZAxis * 2 * reach);
+                    var prism = side == null ? null : Brep.CreateFromSurface(side)?.CapPlanarHoles(tolerance);
+                    if (prism == null) return null;
+                    if (prism.SolidOrientation == BrepSolidOrientation.Inward) prism.Flip();
+                    var region = Brep.CreateBooleanIntersection(cutter, prism, tolerance);
+                    if (region == null) return null;
+                    if (region.Length == 0) continue;
+                    cutter = Joined(region);
+                }
+                var pieces = Brep.CreateBooleanDifference(result, cutter, tolerance);
+                if (pieces == null) return null;
+                if (pieces.Length == 0)
+                {
+                    // Rhino gives nothing when the surfaces do not meet: the body is wholly inside the cutter (all cut away) or outside it (kept).
+                    var inside = result.Vertices.Count > 0 && cutter.IsPointInside(result.Vertices[0].Location, tolerance, false);
+                    result = inside ? new Brep() : result;
+                    continue;
+                }
+                result = Joined(pieces);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// The boundary with each side that <paramref name="box"/> lies wholly inside moved out by <paramref name="margin"/>: nothing of the
+        /// body is beyond such a side, so the clipping is the same, and the prism no longer shares faces with the body (where Rhino's Brep
+        /// booleans fail, as for a notch at a corner).
+        /// </summary>
+        private static List<Point2d> Pushed(List<Point2d> boundary, Plane position, BoundingBox box, double margin)
+        {
+            var n = boundary.Count;
+            var ccw = Enumerable.Range(0, n).Sum(i => boundary[i].X * boundary[(i + 1) % n].Y - boundary[(i + 1) % n].X * boundary[i].Y) > 0;
+            var corners = box.GetCorners().Select(c => { position.ClosestParameter(c, out var u, out var v); return new Point2d(u, v); }).ToList();
+            // Unit outward normal and offset of each side i (from vertex i to i + 1).
+            var normals = new Vector2d[n];
+            var offsets = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                var d = boundary[(i + 1) % n] - boundary[i];
+                var normal = ccw ? new Vector2d(d.Y, -d.X) : new Vector2d(-d.Y, d.X);
+                normal.Unitize();
+                normals[i] = normal;
+                var tolerance = 1e-9 * Math.Max(1, box.Diagonal.Length);
+                offsets[i] = corners.All(c => (c - boundary[i]) * normal <= tolerance) ? margin : 0;
+            }
+            var result = new List<Point2d>();
+            for (int i = 0; i < n; i++)
+            {
+                int before = (i + n - 1) % n;
+                Vector2d a = normals[before], b = normals[i];
+                // The corner where the two moved sides meet: p + x with x·a = offset before and x·b = offset after.
+                var det = a.X * b.Y - a.Y * b.X;
+                if (Math.Abs(det) < 1e-12) result.Add(boundary[i] + a * Math.Max(offsets[before], offsets[i]));
+                else result.Add(boundary[i] + new Vector2d((offsets[before] * b.Y - offsets[i] * a.Y) / det, (a.X * offsets[i] - b.X * offsets[before]) / det));
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// A box on the half space's side of the plane, covering <paramref name="box"/> with a margin: the half space as a closed Brep for
+        /// subtracting from what lies in <paramref name="box"/>. Null when the box lies wholly outside the half space.
+        /// </summary>
+        private static Brep HalfSpaceBox(Plane plane, bool agreementFlag, BoundingBox box)
+        {
+            var corners = box.GetCorners();
+            var local = corners.Select(c => { plane.ClosestParameter(c, out var u, out var v); return (u, v, z: (c - plane.Origin) * plane.ZAxis); }).ToList();
+            var margin = box.Diagonal.Length * 0.1 + 1e-3;
+            double zIn = agreementFlag ? -local.Min(p => p.z) : local.Max(p => p.z);
+            if (zIn <= 0) return null;
+            var x = new Interval(local.Min(p => p.u) - margin, local.Max(p => p.u) + margin);
+            var y = new Interval(local.Min(p => p.v) - margin, local.Max(p => p.v) + margin);
+            var z = agreementFlag ? new Interval(-zIn - margin, 0) : new Interval(0, zIn + margin);
+            return new Box(plane, x, y, z).ToBrep();
         }
 
         /// <summary>

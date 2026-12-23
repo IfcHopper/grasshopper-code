@@ -31,15 +31,15 @@ namespace IfcHopper.Components
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddTextParameter("Kind", "K", "IFC entity of the solid, e.g. IfcExtrudedAreaSolid; IfcBooleanResult for a cut body.", GH_ParamAccess.item);
+            pManager.AddTextParameter("Kind", "K", "IFC entity of the solid, e.g. IfcExtrudedAreaSolid or IfcBlock; IfcBooleanResult for a cut body, union or intersection; IfcBooleanClippingResult for a clipped swept solid.", GH_ParamAccess.item);
             pManager.AddParameter(new ProfileParam(), "Profile", "Pf", "Profile of a swept solid (the start profile of a tapered one).", GH_ParamAccess.item);
             pManager.AddParameter(new ProfileParam(), "End Profile", "E", "End profile of a tapered solid.", GH_ParamAccess.item);
-            pManager.AddPlaneParameter("Position", "P", "Plane of the profile of a swept solid, in world coordinates.", GH_ParamAccess.item);
+            pManager.AddPlaneParameter("Position", "P", "Plane of the profile of a swept solid, or the position of a CSG primitive, in world coordinates.", GH_ParamAccess.item);
             pManager.AddVectorParameter("Direction", "D", "Unit direction of an extrusion, in world coordinates.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Depth", "H", "Length of an extrusion along Direction.", GH_ParamAccess.item);
             pManager.AddLineParameter("Axis", "A", "Axis of a revolution in world coordinates: from a point of the axis, one document unit long in its direction.", GH_ParamAccess.item);
             pManager.AddNumberParameter("Angle", "θ", "Angle of a revolution, in radians.", GH_ParamAccess.item);
-            pManager.AddGeometryParameter("Body", "B", "The uncut item of a cut body: a solid, a Brep or a mesh.", GH_ParamAccess.item);
+            pManager.AddGeometryParameter("Body", "B", "The uncut item of a cut body or the unclipped item of a clipped solid: a solid, a Brep or a mesh.", GH_ParamAccess.item);
             pManager.AddGeometryParameter("Cuts", "Cu", "The items subtracted from a cut body (the bodies of the openings, or the voids of a Brep read from a file), in world coordinates.", GH_ParamAccess.list);
             pManager.AddBooleanParameter("Capped", "Cap", "Whether a swept solid has its ends closed (a solid) or open (a surface).", GH_ParamAccess.item);
             pManager.AddCurveParameter("Directrix", "C", "Curve a sweep or swept disk follows, in world coordinates; for a polygonal swept disk, the polyline before its corners are rounded.", GH_ParamAccess.item);
@@ -58,6 +58,12 @@ namespace IfcHopper.Components
             pManager.AddBooleanParameter("Follows Cant", "FC", "Whether a solid along an alignment is raised and tilted with its cant.", GH_ParamAccess.item);
             pManager.AddBooleanParameter("Vertical Sections", "VS",
                 "Whether the sections of a solid along an alignment stand in vertical planes (true) or square to the alignment in 3D (false).", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Dimensions", "Dim",
+                "Dimensions of a CSG primitive in document units: block X, Y, Z lengths; pyramid X, Y lengths and height; cone height and bottom radius; cylinder height and radius; sphere radius.",
+                GH_ParamAccess.list);
+            pManager.AddTextParameter("Operation", "O", "Boolean operation: UNION, INTERSECTION, or DIFFERENCE for a cut body or a clipped solid.", GH_ParamAccess.item);
+            pManager.AddGeometryParameter("Operands", "Op", "Operands of a boolean in order: the two of a union or intersection; the body and its cuts for a cut body; the body for a clipped solid.", GH_ParamAccess.list);
+            pManager.AddParameter(new HalfSpaceParam(), "Half Spaces", "Hs", "Half spaces cut away from a clipped solid, in order.", GH_ParamAccess.list);
         }
 
         protected override void SolveInstance(IGH_DataAccess DA)
@@ -150,8 +156,32 @@ namespace IfcHopper.Components
                     DA.SetData(0, "IfcBooleanResult");
                     DA.SetData(8, ComponentGeometry.ToGoo(cut.Body, units));
                     DA.SetDataList(9, cut.Cuts.Select(c => ComponentGeometry.ToGoo(c, units)));
+                    DA.SetData(25, "DIFFERENCE");
+                    DA.SetDataList(26, new[] { cut.Body }.Concat(cut.Cuts).Select(c => ComponentGeometry.ToGoo(c, units)));
                     if (CutBody.MeshDifference == null || cut.IsUncut)
                         AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "The cuts could not be subtracted from this body, so it previews uncut.");
+                    break;
+                case CsgPrimitive primitive:
+                    DA.SetData(0, primitive.Kind);
+                    var q = primitive.Position;
+                    DA.SetData(3, new Plane(Point(q.Origin, units), Vector(q.X), Vector(q.Y)));
+                    DA.SetData(10, true);
+                    DA.SetDataList(24, primitive.Dimensions.Select(units.FromMetres));
+                    break;
+                case BooleanResult boolean:
+                    DA.SetData(0, "IfcBooleanResult");
+                    DA.SetData(25, boolean.Operation == BooleanOperation.Union ? "UNION" : "INTERSECTION");
+                    DA.SetDataList(26, new[] { boolean.First, boolean.Second }.Select(o => ComponentGeometry.ToGoo(o, units)));
+                    if (BooleanResult.MeshBoolean == null || boolean.IsUnresolved)
+                        AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "The operands could not be combined, so this solid previews approximately.");
+                    break;
+                case ClippedSolid clipped:
+                    var swept = clipped.Body is SweptAreaSolid || clipped.Body is SweptDiskSolid;
+                    DA.SetData(0, swept ? "IfcBooleanClippingResult" : "IfcBooleanResult");
+                    DA.SetData(8, ComponentGeometry.ToGoo(clipped.Body, units));
+                    DA.SetData(25, "DIFFERENCE");
+                    DA.SetDataList(26, new[] { ComponentGeometry.ToGoo(clipped.Body, units) });
+                    DA.SetDataList(27, clipped.HalfSpaces.Select(h => new HalfSpaceGoo(h)));
                     break;
                 default:
                     DA.SetData(0, item.GetType().Name);

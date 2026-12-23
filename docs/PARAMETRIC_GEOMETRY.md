@@ -180,7 +180,7 @@ Each step can be merged separately.
 5. (Done) Advanced Breps: Rhino Breps written as `IfcAdvancedBrep`, read back as Breps; IFC2X3 faceted. See [below](#advanced-breps-step-5).
 6. (Done) Sweeps: fixed reference, surface curve, swept disks. See [below](#sweeps-step-6).
 7. (Done) Along alignments: Sectioned Solid and Alignment Sweep. See [below](#solids-along-alignments-step-7).
-8. CSG: primitives, booleans, half spaces and clippings, read as parametric values.
+8. (Done) CSG: primitives, booleans, half spaces and clippings, read as parametric values. See [below](#csg-step-8).
 9. Axis, Footprint and Box; Meshes Only on Write IFC.
 10. Sample 20 (parametric geometry), documentation, release notes; written files checked in IfcOpenShell and the ifclite viewer.
 
@@ -318,10 +318,10 @@ Checked by SolidTests (saved solids of each kind read back, crane rails, refused
   | Cut body whose body or a cut is an open mesh (IFC booleans take only closed operands) | all | its body, uncut |
   | Open meshes with any solid or cut body in one Body | IFC2X3 | the whole Body as a faceted `SurfaceModel` (as in step 3) |
 
-- **Reading:** an `IfcBooleanResult` with DIFFERENCE whose second operand is not a half space is read as a cut body, also inside an `IfcCsgSolid`. Nested differences are flattened into one cut body with several cuts. Operands are read as solids (in metres), cut bodies or meshes, and the colour is read from the outer item. Half space clippings stay as in 1.1 (faceted and capped in Core). `IfcCsgSolid`s around a clipping are faceted too.
+- **Reading:** an `IfcBooleanResult` with DIFFERENCE whose second operand is not a half space is read as a cut body, also inside an `IfcCsgSolid`. Nested differences are flattened into one cut body with several cuts. Operands are read as solids (in metres), cut bodies or meshes, and the colour is read from the outer item. Half space clippings stayed as in 1.1 (faceted and capped in Core) until step 8, which reads them as clipped solids ([below](#csg-step-8)).
 - **In place:** an unchanged cut body keeps its entities when other items of the Body change. It is unchanged when it has the same entity and colour and its body is unmoved relative to the placement. The in-place editor deletes the items of a replaced Body but not the operands below a boolean, which stay orphaned, as for other deep data.
 - **Core API:** `ProductDefinition.Geometry` is marked `[Obsolete]`, pointing to Body (decision 7). The plugin and SampleBuilder use Body. Tests that cover the mesh view disable CS0618 per file, with a comment.
-- **Not in this step:** block definitions baked from types (`DocumentBlocks`) and the old components still facet solids into meshes. Breps in Geometry stay faceted until step 5 (now done). Cut bodies cannot be internalised in a Solid parameter (the warning of other unsaveable goo); keep them connected.
+- **Not in this step:** block definitions baked from types (`DocumentBlocks`) and the old components still facet solids into meshes. Breps in Geometry stay faceted until step 5 (now done). Cut bodies could not be internalised in a Solid parameter until step 8, which saves those of swept solids, swept disks and CSG items; keep others connected.
 - **Cost:** the element preview keeps its shared cut meshes (#55). The cut bodies of the 1.2 Deconstruct Object are separate values: each runs its own Rhino boolean when it is first previewed or cast, keeps the result, and runs it again after the next solve. `--check-cut-bodies` measures the volume of their meshes.
 
 Checked by CutBodyTests: cut bodies written as `CSG` differences in IFC4X3, IFC4 and IFC2X3 (in millimetres) and read back with their body, cut, colour and placement; two cuts as nested results, read back as one cut body; `SurfaceOrSolidModel` and `SolidModel` with `IfcCsgSolid` in mixed Bodies; the open-mesh fallback; faceting without a host; moving, recolouring and uniform scaling; in place, an unchanged cut body keeping its entity. IfcOpenShell 0.9 validates the written files without schema or rule errors. It draws the differences with the expected volumes: 3 m³ for a 4 m³ box less a 1 m³ cube in all three schemas, and 2.7 m³ with a second, overlapping cut. In headless Rhino 8 (8.38, .NET 8, Windows x64), SampleBuilder `--check-geometry` checks two things:
@@ -453,6 +453,90 @@ Limits:
 - between vertical sections whose cant differs, IfcOpenShell does not tilt with the cant (above);
 - uncapped solids are written faceted;
 - the Brep smooths the kink where the cross sections change rate.
+
+## CSG (step 8)
+
+- **Core:**
+  - **Primitives:** `CsgPrimitive` is the base of `Block`, `RectangularPyramid`, `RightCircularCone`, `RightCircularCylinder` and `CsgSphere` (named so as not to clash with `Rhino.Geometry.Sphere` in scripts). Each has a rigid `Position` and its dimensions in metres, also as `Dimensions` in IFC order, and its IFC entity as `Kind`.
+    - A block runs from the origin along X, Y and Z. A cone and a cylinder stand on their base, centred on the origin, with their axis along Z, as IFC 4.3 places them. A sphere is centred on the origin.
+    - A pyramid's base runs from the origin along X and Y, with the apex above its middle. This follows IfcOpenShell 0.9, which builds it that way; the IFC 4.3 working draft (IFC4X3_ADD2_DEV) describes the origin as the centre of the base.
+    - Dimensions that are not positive and finite, and positions that are not rigid, are refused.
+    - Curved faces are faceted with 24 segments a turn.
+  - **Unions and intersections:** `BooleanResult` has an `Operation` (Union or Intersection) and two operands; differences stay `CutBody` items. Without a host, `ToMesh` gives both meshes together for a union and the first operand for an intersection, and `IsUnresolved` says so. The plugin sets `BooleanResult.MeshBoolean` to Rhino's mesh booleans. Rhino's mesh booleans can give a wrong volume where vertices of one mesh lie exactly on faces of the other, so the plugin checks the result's volume and retries once with the second mesh moved by a hundred-thousandth of its size.
+  - **Half spaces:** `HalfSpace` has a plane (a point and its normal as Z) and IFC's `AgreementFlag`. `BoxedHalfSpace` adds an axis-aligned enclosure. `PolygonalBoundedHalfSpace` adds a position and a closed 2D boundary; boundaries of fewer than three points or with no area are refused, and so is a plane parallel to the position's Z axis. A half space is not a body item: it only clips one.
+  - **Clipping:** `ClippedSolid` has a body and the half spaces cut away from it, in order. It is faceted in Core without a host. Plain and boxed half spaces are cut by the plane and capped. A polygonal bounded half space is cut away triangle by triangle of its boundary. The mesh is split into its parts that lie outside the half space, or outside a side of a triangle's prism. Together these parts make up the difference, also where the prism is flush with faces of the body. The resulting mesh is closed, but its parts meet along inner faces.
+  - **Transforms:** rigid and uniform scaling keep all these items parametric, with half spaces moved alike. A rotated enclosure becomes the axis-aligned box around it, which still encloses the result.
+- **The AgreementFlag** follows IFC 4.3 IfcHalfSpaceSolid: when true, the half space is the side the normal points away from; when false, the side it points into. A clipping keeps the other side. IfcOpenShell 0.9 draws it so: a unit block clipped at 0.25 m keeps 0.75 m³ above with true and 0.25 m³ below with false. **Changed from 1.1** (for the 1.2 release notes): the reader kept the wrong side of every half-space clipping, so walls and members clipped by roof planes came in cut on the wrong side. They now keep the side IFC and IfcOpenShell keep.
+- **Writing** (`XbimEntityBuilder.Csg.cs`); all of this exists in IFC2X3, IFC4 and IFC4X3:
+  - Primitives are written as `IfcBlock`, `IfcRectangularPyramid`, `IfcRightCircularCone`, `IfcRightCircularCylinder` and `IfcSphere`.
+  - Unions and intersections are written as `IfcBooleanResult`.
+  - A clipping is written as nested differences with `IfcHalfSpaceSolid`, `IfcBoxedHalfSpace` (with its `IfcBoundingBox`) or `IfcPolygonalBoundedHalfSpace` (with a closed `IfcPolyline`).
+    - It is an `IfcBooleanClippingResult` where IFC allows one: its first operand is a swept area solid, a swept disk (not in IFC2X3) or another clipping result.
+    - Otherwise, a clipped primitive or mesh is an `IfcBooleanResult` with DIFFERENCE.
+  - Operands are written as for cut bodies; an open mesh cannot be one, and the item is then written as a mesh, with a warning.
+  - **Representation types:**
+    - A Body of only clipping results is `Clipping`.
+    - A Body of only booleans and primitives is `CSG`.
+    - With other items, each boolean or primitive goes into an `IfcCsgSolid`, and the type is `SolidModel` or `SurfaceOrSolidModel`.
+    - IFC2X3's `CSG` type takes only boolean results, so there primitives always go into `IfcCsgSolid`s, a `SolidModel`.
+- **Reading** (`XbimGeometryReader.Csg.cs`):
+  - Primitives are read with their position, also alone in an `IfcCsgSolid` and in a type's map.
+  - UNION and INTERSECTION are read as `BooleanResult`, also in an `IfcCsgSolid`.
+  - A DIFFERENCE with a half space, also an `IfcBooleanClippingResult`, is read as a `ClippedSolid`. Nested clippings are flattened into one with several half spaces.
+  - Operands are read as for cut bodies.
+  - A half space on a surface other than a plane, a boundary with arcs, or a transform that is not a similarity is faceted as in 1.1, now with the AgreementFlag as above. A polygonal bounded half space read that way is still listed as skipped.
+- **In place:** a primitive keeps its entity when unmoved relative to the element. A union, an intersection or a clipping keeps its entity when its operands, and the planes of its half spaces, are unmoved.
+- **Saved text:** a Solid parameter internalises primitives, and unions, intersections, cut bodies and clippings whose operands are capped swept solids, swept disks or such items, in format 2 of `XbimSolidText`. Meshes and Breps are not saved as text: keep such solids connected. A Half Space parameter internalises its half spaces, as text in metres.
+- **Components** (panel 6):
+  - **Tertiary:** Block, Pyramid, Cone, Cylinder and Sphere. Each takes Position (a plane, World XY by default) and its dimensions in document units, and gives Solid and Brep. The Breps are Rhino's box, cone, cylinder and sphere, and a pyramid of planar faces.
+  - **Quaternary:**
+    - **Solid Boolean:** A, B, and Operation (0 union, 1 difference, 2 intersection). A difference is a cut body. The operands are IfcHopper solids, closed Breps (kept as advanced Breps) or closed meshes. The Brep is Rhino's Brep boolean of the operands' Breps.
+    - **Half Space:** Plane, Flip, and an optional Boundary (a closed planar polyline) or Box (written as its world-aligned bounds). The half space is the side the plane's Z axis points into, AgreementFlag false. Flip takes the other side.
+    - **Clip:** Solid and Half Spaces, giving Solid and Brep. The Brep is the body's Brep minus, for each half space, a box on its side of the plane that covers the body; for a polygonal bounded half space, that box intersected with the boundary's prism. Sides of the prism that the body lies wholly inside are first moved out, which leaves the result unchanged and keeps the prism off the body's faces, where Rhino's Brep booleans fail.
+    - Where Rhino's Brep booleans fail, unions, intersections and clippings fall back to the Brep of the faceted solid, which is exact when every face is flat.
+  - **Half Space parameter** (9 - Params, quaternary): previews a 1 m square of the plane with an arrow into the half space, and the boundary or enclosure. It casts to its plane.
+  - **Deconstruct Solid** gets these outputs at the end:
+    - Dimensions, of a primitive;
+    - Operation: UNION, INTERSECTION or DIFFERENCE, for cut bodies too;
+    - Operands: the two of a union or intersection, the body and cuts of a cut body, the body of a clipping;
+    - Half Spaces.
+
+    Kind is the primitive's entity, `IfcBooleanResult`, or `IfcBooleanClippingResult` for a clipped swept solid. Position is a primitive's position, and Body is a clipping's body.
+
+**Checked by CsgTests:**
+- volumes and bounds of each primitive: exact for the block and pyramid, the 24-gon for the others;
+- refused values;
+- rigid, uniform and other transforms;
+- the five primitives in IFC4X3, IFC4 and IFC2X3, in millimetres, read back with their kinds, dimensions, positions and colour;
+- primitives with a mesh as `IfcCsgSolid`s, `SurfaceOrSolidModel` or `SolidModel`;
+- unions and intersections written and read back; their faceting without a host;
+- clipping on both sides of the AgreementFlag, boxed, and two half spaces in turn;
+- a polygonal bounded half space flush with the block's faces (0.9375 m³), on the other side (0.8125 m³), and an L-shaped, clockwise boundary under a slanted plane, matching its integral;
+- a clipped extrusion with all three kinds of half space as nested `IfcBooleanClippingResult`s in three schemas, read back as one clipped solid; a clipped block as an `IfcBooleanResult`;
+- moving, scaling and recolouring; saved text; in place, an unchanged block and clipping keeping their entities and a moved block written again.
+- GeometryReadTests now expects the side IFC keeps for a clipping with AgreementFlag true, and lists an `IfcSectionedSpine` as skipped where it used to list an `IfcSphere`.
+
+**In headless Rhino 8** (8.38, .NET 8, Windows x64), SampleBuilder `--check-csg`, in a millimetre document:
+- Each primitive gives a closed Brep of the exact volume, and its faceting is within 3 %: a 24-gon has 1.1 % less area than its circle, and a faceted sphere 2.8 % less volume.
+- Solid Boolean gives the union of a cube and a sphere (11.6652 m³), a slab less a cylinder (a cut body) and the intersection of a cube and a sphere. Their Breps have the exact volumes, and Rhino's mesh booleans resolve their faceting within 3 %.
+- Clip gives a plain clip, a boxed clip, a polygonal clip inside the block and a notch flush with two of its faces. All have exact Breps, and the faceting is exact (0.25, 0.75, 0.9375 and 0.9375 m³).
+- Deconstruct Solid gives the kinds, dimensions, position, operations, operands and half spaces.
+- Internalised half spaces read back with the same values.
+- Five refused inputs give errors.
+- All three schemas are written without warnings and read back as the same kinds and volumes. Five runs in a row passed after the volume check of Rhino's mesh booleans was added; before it, about one run in three gave a union of 13.11 m³.
+- The other host checks pass; `--check-added-parameters` covers 114 components.
+
+**IfcOpenShell 0.9.0.post1** (2026-12-23) finds no schema or rule errors in the files of CsgTests' cases and of `--check-csg`, in IFC4X3, IFC4 and IFC2X3.
+- It draws the block, pyramid and sphere where Core does, and the union, intersection and all clippings with Core's volumes and bounds, including the polygonal bounded half spaces (0.9375 m³) and the AgreementFlag sides.
+- It cannot draw `IfcRightCircularCone` or `IfcRightCircularCylinder` ("Failed to convert"), alone, in an `IfcCsgSolid` or as an operand, in any schema or with any of its geometry libraries. This happens even for a file IfcOpenShell builds itself, so the difference with a cylinder draws uncut there.
+
+Not checked: the ifclite viewer, Rhino 9, macOS, and net48 in Rhino.
+
+Limits:
+- polygonal bounded boundaries with arcs, and half spaces on surfaces other than planes, are read faceted;
+- a clipping's mesh has inner faces where its parts meet;
+- unions and intersections need Rhino to facet exactly;
+- IfcOpenShell 0.9 does not draw cones and cylinders.
 
 ## Tests
 

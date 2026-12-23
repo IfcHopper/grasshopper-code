@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Half Space: a plane as a perspective quad with its origin dot; a red arrow from it points into the half space, which is shaded above. -->
+  <path d="M1.5,10 L8,4 H22.5 L16,10 Z" fill="#F7A3A8" fill-opacity="0.6"/>
+  <path d="M1.5,18 L8,12 H22.5 L16,18 Z" fill="#E8E8E8" stroke="#454545" stroke-linejoin="round"/>
+  <path d="M12,15 V5.5" stroke="#DE2633" stroke-width="2" fill="none"/>
+  <path d="M8.5,7 L12,2 L15.5,7 Z" fill="#DE2633" stroke="#6E0A12" stroke-linejoin="round"/>
+  <circle cx="12" cy="15" r="1.5" fill="#FFFFFF" stroke="#454545"/>
+</svg>

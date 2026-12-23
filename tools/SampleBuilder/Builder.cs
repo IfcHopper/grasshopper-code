@@ -140,6 +140,12 @@ namespace SampleBuilder
                     return 0;
                 }
 
+                if (args.Contains("--check-csg"))
+                {
+                    CsgChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
                 if (args.Contains("--check-alignment-solids"))
                 {
                     AlignmentSolidChecks.Run(objectProxy.CreateInstance().GetType().Assembly);

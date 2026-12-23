@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Sphere: a red ball lit from the top left, an equator arc, a white centre dot. -->
+  <defs>
+    <radialGradient id="ball" cx="0.35" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="#F7A3A8"/>
+      <stop offset="0.45" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#C01E2A"/>
+    </radialGradient>
+  </defs>
+  <circle cx="12" cy="12" r="9.5" fill="url(#ball)" stroke="#6E0A12"/>
+  <path d="M2.5,12 A9.5,3.5 0 0 0 21.5,12" fill="none" stroke="#6E0A12" stroke-opacity="0.6"/>
+  <circle cx="12" cy="12" r="1.5" fill="#FFFFFF" stroke="#6E0A12"/>
+</svg>

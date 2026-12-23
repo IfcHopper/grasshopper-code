@@ -23,6 +23,8 @@ namespace IfcHopper
             Instances.ComponentServer.AddCategoryIcon(ComponentCategory.Tab, Properties.Resources.IfcHopperTab);
             // Core cannot subtract meshes; cut bodies facet with Rhino's mesh booleans.
             Core.Model.CutBody.MeshDifference = DocumentOpenings.Difference;
+            // Core cannot unite or intersect meshes; unions and intersections facet with Rhino's mesh booleans.
+            Core.Model.BooleanResult.MeshBoolean = DocumentOpenings.Boolean;
             // Core cannot facet trimmed surfaces; Breps facet with Rhino.
             Core.Model.BrepGeometry.Mesher = DocumentBreps.Facet;
             return GH_LoadingInstruction.Proceed;

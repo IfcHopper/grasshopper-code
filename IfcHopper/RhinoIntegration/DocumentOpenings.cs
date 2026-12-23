@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using IfcHopper.Core.Geometry;
@@ -43,6 +44,82 @@ namespace IfcHopper
             {
                 foreach (var cutter in cutters) cutter.Dispose();
             }
+        }
+
+        /// <summary>
+        /// <see cref="BooleanResult.MeshBoolean"/> with Rhino's mesh booleans: the union or intersection of two closed meshes, in metres. Null
+        /// when the boolean fails; an empty mesh when an intersection is empty.
+        /// </summary>
+        /// <remarks>
+        /// Rhino's mesh booleans are unstable where vertices of one mesh lie exactly on faces of the other (a sphere centred on a corner of a
+        /// box): they may give a mesh of the wrong volume. A result whose volume a union or intersection cannot have is tried once more with the
+        /// second mesh moved by a hundred-thousandth of its size, and refused if still wrong.
+        /// </remarks>
+        public static MeshGeometry Boolean(BooleanOperation operation, MeshGeometry first, MeshGeometry second)
+        {
+            var units = DocumentUnits.Fallback;
+            using var a = DocumentGeometry.Welded(first, units);
+            using var b = DocumentGeometry.Welded(second, units);
+            if (a.Faces.Count == 0 || b.Faces.Count == 0) return null;
+            var apart = !BoundingBox.Intersection(a.GetBoundingBox(false), b.GetBoundingBox(false)).IsValid;
+            if (apart && operation == BooleanOperation.Intersection) return new MeshGeometry(new double[0][], new int[0][], true);
+            if (apart) return Joined(new[] { a.DuplicateMesh(), b.DuplicateMesh() }, units);
+
+            double va = Math.Abs(a.Volume()), vb = Math.Abs(b.Volume());
+            bool Plausible(Mesh m)
+            {
+                if (m == null || !m.IsClosed) return false;
+                var v = Math.Abs(m.Volume());
+                var slack = 1e-3 * (va + vb);
+                return operation == BooleanOperation.Union ? v >= Math.Max(va, vb) - slack && v <= va + vb + slack : v <= Math.Min(va, vb) + slack;
+            }
+            Mesh Try(Mesh other)
+            {
+                var pieces = operation == BooleanOperation.Union ? Mesh.CreateBooleanUnion(new[] { a, other }) : Mesh.CreateBooleanIntersection(new[] { a }, new[] { other });
+                if (pieces == null || pieces.Length == 0) return null;
+                var joined = new Mesh();
+                joined.Vertices.UseDoublePrecisionVertices = true;
+                foreach (var piece in pieces)
+                {
+                    joined.Append(piece);
+                    piece.Dispose();
+                }
+                return joined;
+            }
+
+            var result = Try(b);
+            if (!Plausible(result))
+            {
+                result?.Dispose();
+                using var moved = b.DuplicateMesh();
+                var shift = 1e-5 * b.GetBoundingBox(false).Diagonal.Length;
+                moved.Translate(new Vector3d(shift, 0.7 * shift, 0.3 * shift));
+                result = Try(moved);
+                if (!Plausible(result))
+                {
+                    result?.Dispose();
+                    return null;
+                }
+            }
+            using (result)
+            {
+                var mesh = DocumentGeometry.ToMesh(result, units);
+                return mesh == null ? null : new MeshGeometry(mesh.Vertices, mesh.Faces, result.IsClosed);
+            }
+        }
+
+        /// <summary>Separate closed meshes as one mesh in metres; disposes them.</summary>
+        private static MeshGeometry Joined(Mesh[] pieces, DocumentUnits units)
+        {
+            using var joined = new Mesh();
+            joined.Vertices.UseDoublePrecisionVertices = true;
+            foreach (var piece in pieces)
+            {
+                joined.Append(piece);
+                piece.Dispose();
+            }
+            var result = DocumentGeometry.ToMesh(joined, units);
+            return result == null ? null : new MeshGeometry(result.Vertices, result.Faces, joined.IsClosed);
         }
 
         /// <summary>

@@ -8,7 +8,7 @@ namespace IfcHopper.Core.IO
     /// </summary>
     public interface ISolidText
     {
-        /// <summary>Whether <see cref="Write"/> takes items of this kind: <see cref="SweptAreaSolid"/>s and <see cref="SweptDiskSolid"/>s.</summary>
+        /// <summary>Whether <see cref="Write"/> takes items of this kind: <see cref="SweptAreaSolid"/>s, <see cref="SweptDiskSolid"/>s, <see cref="CsgPrimitive"/>s, and unions, intersections, cut bodies and clippings of such solids.</summary>
         bool CanWrite(BodyItem solid);
 
         /// <summary>The solid as text (with its profiles and colour), or null when it cannot be saved (see <paramref name="changes"/>).</summary>

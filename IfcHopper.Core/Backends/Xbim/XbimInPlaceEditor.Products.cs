@@ -268,15 +268,23 @@ namespace IfcHopper.Core.Backends.Xbim
                     return baseline is AlignmentSolid a && along.Capped == a.Capped && along.FollowsCant == a.FollowsCant && along.VerticalSections == a.VerticalSections && along.AlignmentId == a.AlignmentId
                         && SameVertices(new[] { placement.Origin, placement.XAxis, placement.ZAxis }, Placement.World, new[] { baselinePlacement.Origin, baselinePlacement.XAxis, baselinePlacement.ZAxis }, Placement.World);
                 case CutBody cut: return baseline is CutBody c && Unmoved(cut.Body, placement, c.Body, baselinePlacement);
+                case CsgPrimitive primitive: return baseline is CsgPrimitive p && SameAffine(primitive.Position, placement, p.Position, baselinePlacement);
+                case BooleanResult boolean:
+                    return baseline is BooleanResult r && Unmoved(boolean.First, placement, r.First, baselinePlacement) && Unmoved(boolean.Second, placement, r.Second, baselinePlacement);
+                case ClippedSolid clipped:
+                    return baseline is ClippedSolid c2 && c2.HalfSpaces.Count == clipped.HalfSpaces.Count && Unmoved(clipped.Body, placement, c2.Body, baselinePlacement)
+                        && clipped.HalfSpaces.Zip(c2.HalfSpaces, (h, k) => SameAffine(h.Plane, placement, k.Plane, baselinePlacement)).All(same => same);
                 case BrepGeometry brep: return baseline is BrepGeometry other && SameVertices(brep.Vertices, placement, other.Vertices, baselinePlacement);
                 case MeshGeometry mesh: return baseline is MeshGeometry n && SameMesh(mesh.WithColour(n.Colour), placement, n, baselinePlacement);
                 default: return false;
             }
         }
 
-        private static bool SamePosition(SweptAreaSolid solid, Placement placement, SweptAreaSolid baseline, Placement baselinePlacement)
+        private static bool SamePosition(SweptAreaSolid solid, Placement placement, SweptAreaSolid baseline, Placement baselinePlacement) =>
+            SameAffine(solid.Position, placement, baseline.Position, baselinePlacement);
+
+        private static bool SameAffine(Affine p, Placement placement, Affine q, Placement baselinePlacement)
         {
-            Affine p = solid.Position, q = baseline.Position;
             double[] Local(Placement frame, double[] origin, double[] axis) => frame.PointToLocal(origin.Zip(axis, (o, v) => o + v).ToArray());
             return Close(placement.PointToLocal(p.Origin), baselinePlacement.PointToLocal(q.Origin), LengthTolerance) &&
                 new[] { (p.X, q.X), (p.Z, q.Z) }.All(axes => Close(Local(placement, p.Origin, axes.Item1), Local(baselinePlacement, q.Origin, axes.Item2), LengthTolerance));

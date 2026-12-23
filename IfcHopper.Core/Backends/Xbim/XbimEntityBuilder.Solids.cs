@@ -105,10 +105,11 @@ namespace IfcHopper.Core.Backends.Xbim
         /// <summary>An uncapped sweep as its IFC surface with its colour (check <see cref="SurfaceWritable"/>); for saved solids.</summary>
         internal IIfcRepresentationItem NewStyledSurface(SweptAreaSolid solid) => Styled(NewSurface(solid), solid.Colour);
 
-        /// <summary>The solid (a swept area solid or a swept disk) with its colour as an IfcStyledItem, or null when it would be faceted (with a warning); for saved solids.</summary>
+        /// <summary>The solid (a swept area solid, a swept disk, a CSG primitive, a boolean or a clipping) with its colour as an IfcStyledItem, or null when it would be faceted (with a warning); for saved solids.</summary>
         internal IIfcRepresentationItem NewStyledSolid(BodyItem solid)
         {
-            var item = solid is SweptAreaSolid swept ? NewSolid(swept) : solid is SweptDiskSolid disk ? NewSweptDisk(disk) : null;
+            var item = solid is SweptAreaSolid swept ? NewSolid(swept) : solid is SweptDiskSolid disk ? NewSweptDisk(disk)
+                : solid is CsgPrimitive || solid is BooleanResult || solid is ClippedSolid || solid is CutBody ? NewOperand(solid) : null;
             return item == null ? null : Styled(item, solid.Colour);
         }
 

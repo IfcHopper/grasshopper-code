@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Block: a red box seen from a corner (three faces, isometric), a white origin dot at its lowest front corner. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M12,2.5 L21,7 L12,11.5 L3,7 Z" fill="#F7A3A8" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M3,7 L12,11.5 V21.5 L3,17 Z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M12,11.5 L21,7 V17 L12,21.5 Z" fill="#C01E2A" stroke="#6E0A12" stroke-linejoin="round"/>
+  <circle cx="12" cy="21" r="1.5" fill="#FFFFFF" stroke="#6E0A12"/>
+</svg>
