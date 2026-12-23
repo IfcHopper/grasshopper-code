@@ -42,6 +42,7 @@ dotnet run --project tools/SampleBuilder -f net8.0-windows -- 7 11      # sample
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --describe     # inputs and outputs of the IfcHopper components
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --docs ../grasshopper-documentation   # component pages of the docs site
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --guide-images ../grasshopper-documentation   # definitions, IFC file and canvas images of the Work with alignments guide; its view images then come from tools/SampleBuilder/GuideViewCapture.csx in Rhino 9 (docs/RELEASING.md)
+dotnet run --project tools/SampleBuilder -f net8.0-windows -- --guide-files ../grasshopper-documentation   # upgrades the getting-started definitions and writes their IFC files (docs/RELEASING.md)
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --find Block   # Grasshopper components by name
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-inputs # compact input layout, persistence and undo regressions
 dotnet run --project tools/SampleBuilder -f net8.0-windows -- --check-goo # goo duplication, archive roundtrips and bake document units

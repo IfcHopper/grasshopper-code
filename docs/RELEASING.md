@@ -77,6 +77,13 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
 - When 1.1 development starts, freeze 1.0 in the docs with `npm run docusaurus docs:version 1.0`.
 - From 1.0 on, component inputs and outputs follow [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10).
 
+## Release 1.2
+
+- Version `1.2.0`; [release notes](RELEASE_NOTES.md#120), whose Validation section is completed with the release checks.
+- The version in `IfcHopper/IfcHopper.csproj` is still 1.1.0, so the packages are named after it (`IfcHopper-1.1.0.zip`): set it first.
+- Docs: 1.2 is developed in `docs/` (labelled Unreleased) on a branch of the docs site; at release, freeze it with `npm run docusaurus docs:version 1.2` and make it `lastVersion`. The samples download becomes `ifchopper-samples-1.2.0.zip`, with sample 20.
+- Getting-started guides: `--guide-files ../grasshopper-documentation` upgrades the old components in `static/files/getting-started-{create,edit,delete}.gh` (it writes back only the files it changed). It also writes the create guide's file after each of its steps 1 to 9, then the edit and delete files, to `%TEMP%\ifchopper-guide-files\` and copies the last create file to `static/files/getting-started.ifc`. The listings in the three guides are copied from those files by hand, shortened where the guides say so.
+
 ## Release 1.1
 
 - Version `1.1.0`, a normal GitHub Release; [release notes](RELEASE_NOTES.md#110).

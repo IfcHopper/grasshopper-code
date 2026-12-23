@@ -11,6 +11,7 @@
 - **Update** existing files in place: edit names, types, placements, geometry, properties, materials and more; everything IfcHopper does not touch stays as it was, matched by GlobalId.
 - **Delete** objects with everything under them.
 - **Write** IFC4X3_ADD2, IFC4 or IFC2X3, with clear warnings for what an older schema cannot hold.
+- **Parametric geometry** (1.2, in development): IFC solids instead of meshes, read and written. That covers extrusions, revolutions and sweeps of every IFC profile type, swept disks, solids along alignments, CSG primitives, booleans and clippings, and Rhino Breps as advanced Breps. Objects also get Axis, FootPrint and Box representations. See the [design notes](docs/PARAMETRIC_GEOMETRY.md).
 - **Find** objects by class, name, GlobalId or property values, and summarise models.
 
 What IFC 4.3 covers and IfcHopper does not yet is listed in [IFC 4.3 coverage](docs/DEVELOPMENT.md#ifc-43-coverage) and scheduled in the [Release plan](docs/DEVELOPMENT.md#release-plan).

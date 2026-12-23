@@ -236,6 +236,8 @@ namespace SampleBuilder
                 }
                 var guide = Array.IndexOf(args, "--guide-images");
                 if (guide >= 0 && guide + 1 < args.Length) return GuideImages.Run(Path.GetFullPath(args[guide + 1]));
+                var guideFiles = Array.IndexOf(args, "--guide-files");
+                if (guideFiles >= 0 && guideFiles + 1 < args.Length) return GuideFiles.Run(Path.GetFullPath(args[guideFiles + 1]));
                 var docs = Array.IndexOf(args, "--docs");
                 if (docs >= 0)
                 {

@@ -1,5 +1,116 @@
 # Release notes
 
+## 1.2.0
+
+Not released yet: these notes describe the `feature/parametric-geometry` branch and are completed at release.
+
+Parametric geometry: IfcHopper writes and reads the solid geometry of IFC, not only meshes. That covers:
+
+- extruded, revolved and swept solids of every IFC profile type;
+- swept disks and solids along alignments;
+- CSG primitives, booleans and half-space clippings;
+- Rhino Breps, written as advanced Breps.
+
+A file written by IfcHopper reads back as it was written. Objects also get Axis, FootPrint and Box representations. Requirements are unchanged from 1.1.0. See the [design notes](PARAMETRIC_GEOMETRY.md) for the details and the checks of each kind.
+
+### Upgrading from 1.1
+
+**Saved definitions** from 1.1 and 1.0 open with their wires and values.
+
+**New component versions.** Geometry now means meshes, Breps and solids. Seven components therefore have new versions with new GUIDs: Object, Modify Object, Element Type, Modify Element Type, Opening, Deconstruct Object and Deconstruct Element Type. Saved definitions keep the old versions, which are hidden from the toolbar. These still facet Breps and solids into meshes and give meshes, as in 1.1. Grasshopper's **Upgrade Components...** command replaces them with the new versions, keeping values, wires and shown inputs. Upgraded components keep Rhino Breps as Breps and IfcHopper solids as solids, so the file they write changes.
+
+**New inputs and outputs** were added at the end of components, as described in [Compatibility after 1.0](DEVELOPMENT.md#compatibility-after-10):
+
+- Axis and Footprint on the new **Object** and **Modify Object**, and as outputs of the new **Deconstruct Object**;
+- Meshes Only on **Write IFC**;
+- Length In and Length Out on **Vertical Layout from Vertices**.
+
+**Toolbar:** the new components are in a new panel, **6 - Geometry**. Alignment is now panel 7, Utilities 8 and Params 9. **Read IFC Header** moved from File to Utilities.
+
+**Changed: Box representation.** Every element with a Body is now written with a Box representation (an `IfcBoundingBox` in a `Box` subcontext), also by the old component versions. Files written from a 1.1 definition therefore differ from those written by 1.1 by these entities.
+
+**Changed: half-space clippings.** The reader kept the wrong side of every half-space clipping (`IfcBooleanClippingResult`), so walls and members clipped by roof planes were cut on the wrong side. They now keep the side IFC 4.3 defines by the AgreementFlag, which is also how IfcOpenShell draws them.
+
+**Changed: sections along alignments.** Sectioned solids (`IfcSectionedSolidHorizontal`) and derived reference sweeps read from files were faceted with vertical sections. Their sections now lie square to the alignment in 3D, as IFC 4.3 and IfcOpenShell place them. The difference grows with the gradient: at 2 % a section leans 1.1°.
+
+**Changed: profiles read from files.** Profiles keep their fillet and edge radii and flange slopes. Rounded rectangles, trapeziums, asymmetric I, Z, centre line, mirrored and crane rail profiles are now drawn. Before, radii and slopes were ignored and those types were skipped.
+
+**Changed for scripts:** `ProductDefinition.Geometry` is obsolete: use `Body`, the list of body items (meshes, solids and Breps). `Geometry` still gives the Body faceted, and setting it replaces the Body with those meshes.
+
+### Profiles and solids
+
+- **Profile** makes any parameterised IFC profile. You choose the type from the component menu: rectangle, rounded and hollow rectangles, circle and hollow circle, ellipse, trapezium, I and asymmetric I, L, T, U, C, Z and the IFC2X3 crane rails. Its inputs are that type's dimensions, in document units.
+- **Curve Profile** makes a profile from planar Rhino curves:
+  - an outer curve, with optional holes, gives an arbitrary profile;
+  - an open curve gives an open profile;
+  - a curve with a thickness gives a centre-line profile.
+
+  Lines, arcs and ellipses stay exact; other curves are kept as NURBS.
+- **Composite Profile**, **Derived Profile** and **Mirrored Profile** are the IFC profile operators. **Deconstruct Profile** gives a profile's type, dimensions and exact curves.
+- **Extrusion**, **Tapered Extrusion**, **Revolution** and **Tapered Revolution** make IFC swept area solids. Their Cap input, true by default, can be set to false to leave the ends open. An uncapped plain extrusion or whole revolution is written as an IFC surface (`IfcSurfaceOfLinearExtrusion`, `IfcSurfaceOfRevolution`).
+- **Sweep** sweeps a profile along a curve: with a fixed reference direction (`IfcFixedReferenceSweptAreaSolid`), or on a plane, cylinder, sphere or torus (`IfcSurfaceCurveSweptAreaSolid`). **Swept Disk** makes pipes and bars (`IfcSweptDiskSolid`); along a polyline, with an optional fillet radius, it makes an `IfcSweptDiskSolidPolygonal`.
+- **Sectioned Solid** (`IfcSectionedSolidHorizontal`) and **Alignment Sweep** (`IfcDirectrixDerivedReferenceSweptAreaSolid`) follow an alignment:
+  - optionally they follow its cant;
+  - a sectioned solid can also have vertical sections, for walls that stay plumb.
+
+  They are written as such in IFC4X3, and faceted with a warning in IFC4 and IFC2X3.
+- **Block**, **Pyramid**, **Cone**, **Cylinder** and **Sphere** are the IFC CSG primitives. Each has defaults of about a metre in the document units, so it shows a solid as soon as it is placed. Block takes X, Y and Z intervals, and Pyramid X and Y intervals and a Height. By default both are centred on the origin and stand on the XY plane.
+- **Solid Boolean** gives the union, difference or intersection of two solids, closed Breps or closed meshes.
+- **Half Space** makes a half space: plain, boxed, or bounded by a polygon. **Clip** cuts solids with half spaces (`IfcBooleanClippingResult`).
+- **Deconstruct Solid** gives the kind of any solid and its values: profile, position, depth, axis, directrix, radii, alignment and cross sections, primitive dimensions, boolean operands and half spaces. For an element with openings, it gives the uncut body and the cutting solids.
+- Each geometry component gives the IfcHopper **Solid** and its Rhino **Brep**. The Brep is built only when something is connected to it. Solids preview as Breps, cast to Breps and meshes, and can be internalised in the new **Solid** parameter. Solids along alignments, and booleans of meshes or Breps, cannot be internalised: keep them connected. **Profile** and **Half Space** parameters can be internalised too.
+
+### Breps, bodies and representations
+
+- **Rhino Breps** in the Geometry input of the new components are written as `IfcAdvancedBrep`s: B-spline and elementary surfaces, with their trimming edges and voids. Open Breps are written as surface models of advanced faces. Advanced Breps in files are read back as Rhino Breps. IFC2X3 has no advanced Breps, so they are faceted there, with a warning. SubDs are still faceted.
+- **Mixed bodies:** a Body can hold meshes, solids and Breps together, in elements and in types. It is written with the most specific IFC representation type.
+- **Openings:** the new Deconstruct Object gives a cut body for each item an opening reaches. It previews and casts as the body less the openings. Connected to another Geometry input, a cut body is written as an `IfcBooleanResult` difference.
+- **Reading:** every kind above is read back as the solid it was written as, with its profile, position and values, in the file's units and angles. A file written by IfcHopper reads back unchanged. The new Deconstruct Object gives solids and Breps; the old one still gives meshes.
+- **In place:** unchanged solids keep their entities when a file is written back. When a Body changes, its unchanged items are kept and only the changed ones are written anew. A replaced item, and every item of a deleted object, is deleted with what nothing else uses: its faces and edges, profiles, positions and boolean operands.
+- **Axis and Footprint:** curves on the new Object and Modify Object are written as the Axis (`Curve2D` or `Curve3D`) and FootPrint (`Curve2D` or `GeometricCurveSet`) representations. Deconstruct Object reads them back. A footprint must lie in the XY plane of the object's placement.
+- **Box:** a bounding box of the Body is written in object coordinates. It is written again when the Body changes in place.
+- **Meshes Only** on Write IFC writes every body faceted, as 1.1 did, for viewers that read solids badly. Axis, FootPrint and Box are still written. It applies to that write only.
+- **IFC2X3 composite curves** are now written with `SelfIntersect` `.F.` instead of `$`, which IFC2X3 refuses. This affected open profiles and directrices with arcs.
+- **Reading fix:** non-uniformly scaled derived profiles and mapped items in IFC4X3 files are read with their correct second scale. xBIM 6.1.605 derives it as 1.
+
+### Other changes
+
+- **Vertical Layout from Vertices** can set out a parabola by its horizontal lengths in and out, through the new last inputs Length In and Length Out. Unequal lengths give an unsymmetrical curve: two parabolas meeting at the vertex station.
+- Solid and Brep previews draw their edges 1 pixel wide.
+- New sample **20 Parametric geometry**: a pavilion built only from IFC solids, written once with solids and once with Meshes Only.
+
+### Known issues
+
+- IfcOpenShell 0.9.0.post1 validates the files IfcHopper writes. A few valid entities it draws differently, or not at all:
+  - it does not draw `IfcRightCircularCone` and `IfcRightCircularCylinder`, so a difference with a cylinder is drawn uncut;
+  - it does not draw an `IfcSweptDiskSolidPolygonal` with a fillet radius;
+  - it does not draw a fixed reference sweep along a B-spline;
+  - it turns the profile of a fixed reference sweep a quarter turn from IFC 4.3, which puts the profile's x-axis along the reference;
+  - it applies the operator of derived and mirrored profiles twice, also at the end of tapered extrusions;
+  - it ignores the end profile of tapered revolutions;
+  - it ignores StartParam and EndParam of alignment sweeps;
+  - it reports `IfcSurfaceWeightsPositive` for every rational B-spline surface, including one it builds itself.
+
+  Sample 20 shows several of these. The Meshes Only file draws the same everywhere.
+- **Not read** (reported as skipped or faceted):
+  - sweeps whose StartParam and EndParam trim the directrix;
+  - positions along an alignment with axes other than those of vertical sections;
+  - `IfcSectionedSolid` and `IfcSectionedSurface`;
+  - half spaces on surfaces other than planes, and polygonal boundaries with arcs.
+- **Cut bodies and booleans** need Rhino to compute their meshes, and Rhino's mesh booleans can fail. Breps from other software whose faces are bounded only by seams have not been tried.
+- The issues of 1.1.0 remain.
+
+### Validation
+
+To be completed at release. On the branch so far (2026-12-23, Windows x64, SDK 10.0.405):
+
+- all 1209 Core tests pass on .NET 8, .NET 10 and .NET Framework 4.8, with no skips;
+- the plugin builds without warnings;
+- the SampleBuilder host checks pass in headless Rhino 8.27.26019.16021 (.NET 8), and all 20 samples were built;
+- the maintainer tested alpha builds by hand in the Rhino 8 window.
+
+Not yet verified: Rhino 9, the ifclite viewer, Rhino 8 in .NET Framework mode (`net48/`), macOS, and installation from the Package Manager.
+
 ## 1.1.0
 
 Alignments and linear referencing for IFC 4.3: read, create and edit `IfcAlignment` with its layouts and referents, place objects along an alignment with `IfcLinearPlacement`, and draw alignments in plan, profile and 3D. Requirements are unchanged from 1.0.0.

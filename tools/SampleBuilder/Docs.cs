@@ -28,7 +28,10 @@ namespace SampleBuilder
             var docsDir = Path.Combine(site, "docs", "components");
             var iconDir = Path.Combine(site, "static", "img", "components");
             const string iconUrl = "/img/components";
-            var proxies = Instances.ComponentServer.ObjectProxies.Where(p => p.Desc.Category == "IfcHopper" && !p.Obsolete).ToList();
+            // Hidden components are the old versions kept for saved definitions (e.g. the 1.1 Object): not on the toolbar, and
+            // named like their new versions, whose pages they would overwrite.
+            var proxies = Instances.ComponentServer.ObjectProxies
+                .Where(p => p.Desc.Category == "IfcHopper" && !p.Obsolete && p.Exposure != GH_Exposure.hidden).ToList();
             foreach (var dir in new[] { docsDir, iconDir }) if (Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.CreateDirectory(docsDir);
             Directory.CreateDirectory(iconDir);
