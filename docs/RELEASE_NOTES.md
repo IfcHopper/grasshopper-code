@@ -80,6 +80,7 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 - Solid and Brep previews draw their edges 1 pixel wide.
 - The **Half Space** Boundary input takes any closed planar curve, not only polylines; its arcs are written exact. An internalised half space saves its boundary as a polygon, with a warning.
 - **Writing to one file twice at once**, for example from two Write IFC components given the same path, could fail with "Access to the path is denied" on Rhino 8 and Rhino 9. The writes now replace the file in turn, and a file another program holds for a moment, such as a virus scanner, is tried again a few times.
+- **Rhino 8 in .NET Framework mode:** the `net48/` folder of the ZIP and Yak no longer carries its own copies of libraries Rhino 8 provides (System.Memory, System.Buffers, System.Runtime.CompilerServices.Unsafe, System.Numerics.Vectors, System.Threading.Tasks.Extensions and Microsoft.Bcl.AsyncInterfaces). The build left them out, but the packages since 1.0.0-beta.5 put them back. In this mode a second copy of such a library can break type identity, depending on which plugin loads first; see [.NET Framework mode](BUILDING.md#net-framework-mode-rhino-8-on-windows).
 - New sample **20 Parametric geometry**: a pavilion built only from IFC solids, written once with solids and once with Meshes Only.
 
 ### Known issues
