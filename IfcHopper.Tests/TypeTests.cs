@@ -16,6 +16,8 @@ using Xbim.Ifc4x3.SharedBldgElements;
 using Xbim.IO.Memory;
 using Xunit;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     public class TypeTests
@@ -378,7 +380,7 @@ namespace IfcHopper.Tests
                 using (var txn = ifc.BeginTransaction("types"))
                 {
                     var byName = ifc.Instances.OfType<IfcElement>().ToDictionary(e => (string)e.Name);
-                    IfcShapeRepresentation Body(IfcElement element) => element.Representation.Representations.OfType<IfcShapeRepresentation>().Single();
+                    IfcShapeRepresentation Body(IfcElement element) => element.Representation.Representations.OfType<IfcShapeRepresentation>().Single(r => r.RepresentationIdentifier == "Body");
                     IfcCartesianPoint Point(double x) => ifc.Instances.New<IfcCartesianPoint>(p => p.Coordinates.AddRange(new IfcLengthMeasure[] { x, 0, 0 }));
 
                     var cube = Body(byName["Beam A"]);

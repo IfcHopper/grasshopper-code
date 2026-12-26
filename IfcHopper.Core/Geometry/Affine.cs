@@ -1,3 +1,4 @@
+using System;
 using static IfcHopper.Core.Geometry.Vector3;
 
 namespace IfcHopper.Core.Geometry
@@ -47,6 +48,36 @@ namespace IfcHopper.Core.Geometry
         public Affine Compose(Affine inner) => new Affine(Apply(inner._origin), ApplyVector(inner._x), ApplyVector(inner._y), ApplyVector(inner._z));
 
         /// <summary>True when the transform flips handedness, so face windings must be reversed.</summary>
+        /// <summary>The inverse transform.</summary>
+        /// <exception cref="InvalidOperationException">The axes do not span 3D space, so there is no inverse.</exception>
+        public Affine Inverse()
+        {
+            // Rows of the inverse of the column matrix [x y z]: cross products divided by the determinant.
+            double[] a = Cross(_y, _z), b = Cross(_z, _x), c = Cross(_x, _y);
+            var determinant = Dot(_x, a);
+            if (!(Math.Abs(determinant) > 1e-300)) throw new InvalidOperationException("The transform has no inverse.");
+            double[] Column(int i) => new[] { a[i] / determinant, b[i] / determinant, c[i] / determinant };
+            var inverse = new Affine(new[] { 0.0, 0, 0 }, Column(0), Column(1), Column(2));
+            return new Affine(Scale(inverse.ApplyVector(_origin), -1), inverse._x, inverse._y, inverse._z);
+        }
+
+        /// <summary>The uniform scale of a rotation times a positive scale (a similarity, not mirrored); null for other transforms.</summary>
+        internal double? UniformScale
+        {
+            get
+            {
+                var s = Math.Sqrt(Dot(_x, _x));
+                const double tolerance = 1e-9;
+                if (!(s > 0) || IsMirrored) return null;
+                return Math.Abs(Dot(_y, _y) - s * s) <= tolerance * s * s && Math.Abs(Dot(_z, _z) - s * s) <= tolerance * s * s &&
+                    Math.Abs(Dot(_x, _y)) <= tolerance * s * s && Math.Abs(Dot(_y, _z)) <= tolerance * s * s && Math.Abs(Dot(_z, _x)) <= tolerance * s * s
+                    ? s : (double?)null;
+            }
+        }
+
+        /// <summary>A uniform scale about the origin.</summary>
+        internal static Affine Scaling(double factor) => new Affine(new[] { 0.0, 0, 0 }, new[] { factor, 0, 0 }, new[] { 0, factor, 0 }, new[] { 0, 0, factor });
+
         public bool IsMirrored =>
             _x[0] * (_y[1] * _z[2] - _y[2] * _z[1]) - _x[1] * (_y[0] * _z[2] - _y[2] * _z[0]) + _x[2] * (_y[0] * _z[1] - _y[1] * _z[0]) < 0;
 

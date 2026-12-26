@@ -91,7 +91,7 @@ namespace SampleBuilder
             // Inspect source style data independently of the colour-free display mesh.
             // The runner loads the selected GHA at runtime, so unwrap its public typed Value.
             var element = (Element)goo.GetType().GetProperty("Value").GetValue(goo);
-            foreach (var body in element.Geometry)
+            foreach (var body in element.Body.Select(item => item.ToMesh()))
             {
                 var colour = element.DisplayColour(body);
                 if (expected.HasValue ? colour == null

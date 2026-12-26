@@ -74,7 +74,7 @@ namespace SampleBuilder
                             // The runner deliberately loads the selected GHA at runtime; read its
                             // public typed Value without taking a build-time plugin dependency.
                             var value = (Element)goo.GetType().GetProperty("Value").GetValue(goo);
-                            var body = value.Geometry.Single();
+                            var body = value.Body.Single().ToMesh();
                             if (Math.Abs(body.Vertices.Max(p => p[1]) - body.Vertices.Min(p => p[1]) - 0.02) > 1e-8)
                                 throw new InvalidOperationException("Rhino-to-Core conversion rounded the wall thickness.");
                             GH_Mesh cast = null;

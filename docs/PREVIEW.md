@@ -9,7 +9,7 @@ IfcHopper uses Grasshopper's standard preview and selection colours by default. 
 - Each mesh is drawn in its own surface style (IfcStyledItem), else in the colour of its element's material (assigned or inherited from the type), with transparency. Meshes with neither take the **Fallback** colour, or Grasshopper's standard preview colour when Fallback is empty.
 - Elements show with their parts. A spatial object or the project shows every element below it, loading them. Each element is drawn once, also when it is connected twice or reached through more than one input. Element types are not previewed: preview their occurrences.
 - It draws the same opening-cut meshes as the standard previews (see [Preview cost](#preview-cost)): they are computed once per element and shared, so showing colours copies no geometry, and a model whose standard preview was already computed shows its colours without new work. With its preview off, Colour Preview computes nothing.
-- When selected, it draws in Grasshopper's selection colour. Baking it bakes each element as an Element parameter does: one mesh object per element (or a block instance for type geometry), named after it, with its IFC colours, class and GlobalId.
+- When selected, it draws in Grasshopper's selection colour. Baking it bakes each element as an Element parameter does: a Brep for each solid and one mesh of its other items, grouped per element (or a block instance for type geometry), named after it, with its IFC colours, class and GlobalId.
 - Elements whose geometry cannot be read are reported in one warning, with the first one named.
 
 Sample **06 Geometry and colour** shows coloured, transparent and uncoloured objects and an assembly through Colour Preview.

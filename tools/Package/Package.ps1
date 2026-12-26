@@ -22,6 +22,15 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Build failed for $framework." }
         if (-not (Test-Path -LiteralPath (Join-Path $target 'IfcHopper.gha'))) { throw "Missing $framework build." }
     }
+    # With -o, IfcHopper.Core builds into the same folder and copies its own references there, bypassing
+    # ExcludeRhinoProvidedFrameworkAssemblies in IfcHopper.csproj. Remove them again: in .NET Framework mode a
+    # second copy of a library Rhino 8 provides breaks type identity (docs/BUILDING.md).
+    $provided = ([xml](Get-Content $project)).Project.PropertyGroup.RhinoProvidedFrameworkAssemblies | Where-Object { $_ } | Select-Object -First 1
+    if (-not $provided) { throw 'RhinoProvidedFrameworkAssemblies not found in IfcHopper.csproj.' }
+    foreach ($name in $provided.Split(';') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {
+        $dll = Join-Path $folder "net48\$name.dll"
+        if (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll }
+    }
     Get-ChildItem -LiteralPath $folder -Recurse -File -Filter '*.pdb' | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
     if (Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object { $_.Name -in @('RhinoCommon.dll', 'Grasshopper.dll', 'GH_IO.dll') }) {
         throw 'Package contains host SDK assemblies; do not distribute.'

@@ -36,5 +36,13 @@ namespace IfcHopper.Core.Model
             copy.SetLoader(() => original.Value);
             return copy;
         }
+
+        /// <summary>A list holding the items of <paramref name="original"/> mapped by <paramref name="map"/>, on first access; loaded when the original is.</summary>
+        public static LazyList<T> Mapped(LazyList<T> original, Func<T, T> map)
+        {
+            var copy = new LazyList<T> { _copiedLoaded = original.IsLoaded };
+            copy.SetLoader(() => original.Value.Select(map));
+            return copy;
+        }
     }
 }

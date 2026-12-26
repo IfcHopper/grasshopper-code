@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Curve Profile: a free-form closed curve filled red, with white control points. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M3.5,13.5 C3.5,6.5 9.5,3.5 14.5,4.5 C20.5,5.5 21.5,12.5 18.5,16.5 C15.5,20.5 3.5,21.5 3.5,13.5 Z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <g fill="#FFFFFF" stroke="#6E0A12">
+    <circle cx="14.5" cy="4.5" r="1.5"/>
+    <circle cx="3.5" cy="13.5" r="1.5"/>
+    <circle cx="18.5" cy="16.5" r="1.5"/>
+  </g>
+</svg>

@@ -18,6 +18,8 @@ namespace IfcHopper.Components
             public const int Radii = 2;
             public const int Types = 3;
             public const int StartStation = 4;
+            public const int LengthsIn = 5;
+            public const int LengthsOut = 6;
         }
 
         private static class Output
@@ -30,8 +32,9 @@ namespace IfcHopper.Components
 
         public VerticalLayoutFromVerticesComponent()
           : base("Vertical Layout from Vertices", "VLayoutV",
-              "Heights of an alignment (IfcAlignmentVertical) from the gradients between vertices, given by station and height, and a parabolic or circular " +
-              "vertical curve of the given radius at each vertex. The layout starts at the first vertex and ends at the last; the vertices themselves are not stored in IFC.")
+              "Heights of an alignment (IfcAlignmentVertical) from the gradients between vertices, given by station and height, and a vertical curve at " +
+              "each vertex: a circular arc of the given radius, or a parabola of the given lengths in and out (or radius). Unequal lengths give an " +
+              "unsymmetrical curve, two parabolas. The layout starts at the first vertex and ends at the last; the vertices themselves are not stored in IFC.")
         {
         }
 
@@ -39,11 +42,19 @@ namespace IfcHopper.Components
         {
             pManager.AddNumberParameter("Stations", "St", "Station of each vertex, where two gradients meet, in document units, increasing. At least two.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Heights", "H", "Height of each vertex in document units.", GH_ParamAccess.list);
-            pManager.AddNumberParameter("Radii", "R", "Radius of the vertical curve at each vertex between the first and the last, in document units; of a parabola, at its vertex. " +
-                "The side follows from the gradients. 0 or empty: no curve, the gradient changes abruptly.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Radii", "R", "Radius of the vertical curve at each vertex between the first and the last, in document units: of a circular arc; " +
+                "a parabola is usually set out by Length In and Length Out instead (or by this radius, at its vertex: a symmetrical parabola). " +
+                "The side follows from the gradients. 0 or empty, with no lengths: no curve, the gradient changes abruptly.", GH_ParamAccess.list);
             pManager.AddTextParameter("Types", "T", $"Type of the vertical curves: {string.Join(", ", LayoutDesign.VerticalCurveTypes)}. One item for all vertices, or one per vertex. Empty: PARABOLICARC.", GH_ParamAccess.list);
             pManager.AddNumberParameter("Start Station", "SS", "Station at the start of the horizontal layout, in document units, as given to the Alignment; a vertex is at distance Station - Start Station along it. " +
                 "Stations with jumps are not supported here. Empty: 0, stations are distances.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Length In", "LI",
+                "Length of the parabolic curve at each vertex between the first and the last from its start to the vertex, measured horizontally " +
+                "(along the horizontal layout), in document units; instead of its radius. 0 or empty item: use the radius.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Length Out", "LO",
+                "Length of the parabolic curve at each vertex from the vertex to its end, measured horizontally, in document units. Different from " +
+                "Length In: an unsymmetrical curve, two parabolas meeting at the vertex station. Empty, or an empty or 0 item: the same as Length In.",
+                GH_ParamAccess.list);
             for (int i = 2; i < pManager.ParamCount; i++) pManager[i].Optional = true;
         }
 
@@ -74,8 +85,18 @@ namespace IfcHopper.Components
             var count = stations.Count - 2;
             var radii = ReadValues(DA, Input.Radii, count);
             var types = ReadCurveTypes(DA, count);
+            var lengthsIn = ReadValues(DA, Input.LengthsIn, count);
+            var lengthsOut = ReadValues(DA, Input.LengthsOut, count);
+            for (int i = 0; i < count; i++)
+                if ((lengthsIn[i] ?? 0) == 0 && (lengthsOut[i] ?? 0) != 0)
+                    throw new ArgumentException($"Vertex {i + 1} has a Length Out but no Length In: give both, or only Length In for a symmetrical curve.");
             var design = LayoutDesign.Vertical(stations.Select((s, i) => (units.ToMetres(s - start), units.ToMetres(heights[i]))).ToList(),
-                Enumerable.Range(0, count).Select(i => (units.ToMetres(radii[i] ?? 0), types[i])).ToList());
+                Enumerable.Range(0, count).Select(i =>
+                {
+                    var lengthIn = units.ToMetres(lengthsIn[i] ?? 0);
+                    var lengthOut = (lengthsOut[i] ?? 0) != 0 ? units.ToMetres(lengthsOut[i].Value) : lengthIn;
+                    return (units.ToMetres(radii[i] ?? 0), types[i], lengthIn, lengthOut);
+                }).ToList());
 
             var curves = design.Curves;
             DA.SetDataList(Output.Gradients, stations.Zip(stations.Skip(1), (a, b) => (a, b)).Select((leg, i) => (heights[i + 1] - heights[i]) / (leg.b - leg.a)));
@@ -84,7 +105,7 @@ namespace IfcHopper.Components
             DA.SetDataList(Output.CurveEnds, curves.Select(c => c.Length > 0 ? units.FromMetres(c.EndDistance) + start : (double?)null));
             var abrupt = curves.Select((c, i) => (c, i)).Where(x => x.c.Length == 0 && Math.Abs(x.c.EndGradient - x.c.StartGradient) > 1e-9).Select(x => x.i + 1).ToList();
             if (abrupt.Count > 0)
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Vertex {string.Join(", ", abrupt.Take(10))}{(abrupt.Count > 10 ? ", â€¦" : "")} has no vertical curve: the gradient changes abruptly there. Give a radius.");
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Vertex {string.Join(", ", abrupt.Take(10))}{(abrupt.Count > 10 ? ", …" : "")} has no vertical curve: the gradient changes abruptly there. Give a radius, or lengths in and out.");
             return design.Layout;
         }
 

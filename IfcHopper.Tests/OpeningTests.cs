@@ -6,6 +6,8 @@ using Xbim.Ifc4.Interfaces;
 using Xbim.IO.Memory;
 using Xunit;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     public class OpeningTests

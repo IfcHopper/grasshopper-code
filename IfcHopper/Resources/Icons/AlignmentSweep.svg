@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Alignment Sweep: a red bar following an alignment (its line coloured by segment type, as on the Alignment icon), its near end the square profile. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M5,19 H9 C13,19 17,14 17,5" fill="none" stroke="#6E0A12" stroke-width="8"/>
+  <path d="M5,19 H9 C13,19 17,14 17,5" fill="none" stroke="#DE2633" stroke-width="6"/>
+  <path d="M5,19 H9" fill="none" stroke="#3D7FD0" stroke-width="2"/>
+  <path d="M9,19 C13,19 17,14 17,5" fill="none" stroke="#C468B3" stroke-width="2"/>
+  <path d="M17,6 V1.5" fill="none" stroke="#C468B3" stroke-width="2"/>
+  <rect x="1" y="16.5" width="8" height="6" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="1.5" y="17" width="7" height="1" fill="#F7A3A8"/>
+  <circle cx="5" cy="19.5" r="1.5" fill="#ffffff" stroke="#191919" stroke-width="1"/>
+</svg>

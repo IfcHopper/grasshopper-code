@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Clip: a red prism (Extrusion glyph) cut low by a translucent grey plane; the part above the plane is gone. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M3.5,13.5 L10.5,6.5 H20.5 L13.5,13.5 Z" fill="#F7A3A8" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M13.5,13.5 L20.5,6.5 V13.5 L13.5,20.5 Z" fill="#C01E2A" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="3.5" y="13.5" width="10" height="7" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M0.5,15.5 L10,6 H23.5 L14,15.5 Z" fill="#B4B4B4" fill-opacity="0.55" stroke="#454545" stroke-linejoin="round"/>
+</svg>

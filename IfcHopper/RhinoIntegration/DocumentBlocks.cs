@@ -22,25 +22,29 @@ namespace IfcHopper
         /// named after the type (with a number when the name is taken, never replacing a block). -1 when the type has no geometry
         /// or the definition cannot be added.
         /// </summary>
-        public static int Definition(RhinoDoc doc, ElementType type)
+        /// <remarks>A new definition holds a Brep for each solid body item and a mesh for each other one (and for a solid Rhino cannot
+        /// make a Brep of); with <paramref name="asMeshes"/>, a mesh for each item, as 1.1 baked.</remarks>
+        public static int Definition(RhinoDoc doc, ElementType type, bool asMeshes = false)
         {
             if (!string.IsNullOrEmpty(type.GlobalId))
                 foreach (var existing in doc.InstanceDefinitions)
                     if (existing != null && !existing.IsDeleted && existing.GetUserString(GlobalIdKey) == type.GlobalId) return existing.Index;
-            if (type.Geometry.Count == 0) return -1;
+            if (type.Body.Count == 0) return -1;
 
             var geometry = new List<GeometryBase>();
             var attributes = new List<ObjectAttributes>();
-            foreach (var mesh in type.Geometry)
+            var units = DocumentUnits.ForRhino(doc);
+            foreach (var item in type.Body)
             {
-                // Meshes without a style of their own take the colour of the instance, which carries the element's material colour.
+                // Items without a style of their own take the colour of the instance, which carries the element's material colour.
                 var attribute = new ObjectAttributes { ColorSource = ObjectColorSource.ColorFromParent };
-                if (mesh.Colour != null)
+                if (item.Colour != null)
                 {
-                    attribute.ObjectColor = DocumentGeometry.ToColor(mesh.Colour);
+                    attribute.ObjectColor = DocumentGeometry.ToColor(item.Colour);
                     attribute.ColorSource = ObjectColorSource.ColorFromObject;
                 }
-                geometry.Add(DocumentGeometry.ToRhino(mesh, DocumentUnits.ForRhino(doc), includeIfcColours: true));
+                var brep = asMeshes || item is MeshGeometry ? null : SolidBreps.Of(item, units);
+                geometry.Add(brep != null && brep.IsValid ? (GeometryBase)brep : DocumentGeometry.ToRhino(item.ToMesh(), units, includeIfcColours: true));
                 attributes.Add(attribute);
             }
 
@@ -112,7 +116,7 @@ namespace IfcHopper
 
         private static ElementType WithGeometry(this ElementType type, IEnumerable<MeshGeometry> meshes)
         {
-            type.Geometry.AddRange(meshes);
+            foreach (var mesh in meshes) type.Body.Add(mesh);
             return type;
         }
 

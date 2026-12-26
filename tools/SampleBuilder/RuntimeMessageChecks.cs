@@ -199,7 +199,7 @@ namespace SampleBuilder
             double Extent(IGH_DocumentObject obj)
             {
                 var edited = (IfcHopper.Core.Model.Element)Canvas.Output(obj).VolatileData.AllData(true).Single().ScriptVariable();
-                var x = edited.Geometry.SelectMany(g => g.Vertices).Select(v => v[0]).ToList();
+                var x = edited.Body.SelectMany(g => g.ToMesh().Vertices).Select(v => v[0]).ToList();
                 return x.Max() - x.Min();
             }
             double original = Extent(element), replaced = Extent(modify);

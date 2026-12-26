@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Mirrored Profile: a grey L profile and its red mirror image across a dashed axis. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M3.5,4.5 V19.5 H10.5 V16.5 H6.5 V4.5 Z" fill="#D2D2D2" stroke="#7A7A7A" stroke-linejoin="round"/>
+  <path d="M20.5,4.5 V19.5 H13.5 V16.5 H17.5 V4.5 Z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="18" y="5" width="2" height="1" fill="#F7A3A8"/>
+  <g fill="#454545">
+    <rect x="11" y="2" width="2" height="2"/>
+    <rect x="11" y="6" width="2" height="2"/>
+    <rect x="11" y="10" width="2" height="2"/>
+    <rect x="11" y="14" width="2" height="2"/>
+    <rect x="11" y="18" width="2" height="2"/>
+  </g>
+</svg>

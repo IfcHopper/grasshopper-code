@@ -34,29 +34,51 @@ namespace IfcHopper.Core.Backends.Xbim
         /// nothing else uses. Done once at the end, as later edits may reuse an entity (e.g. a style for a colour). Shared ones stay: a style
         /// or axis placement may be used elsewhere, especially in files written by other tools.
         /// </summary>
+        /// <remarks>
+        /// Deleted in rounds, the entities that refer to others first: xBIM 6.1.605 clears the references to each deleted entity by reading
+        /// every attribute that could hold it, including derived ones such as EdgeStart of an IfcOrientedEdge, which throws once the edge it
+        /// derives from has been cleared. So oriented edges go before their edge curves, and edge curves before their vertices.
+        /// </remarks>
         private void DeleteReleased()
         {
             var candidates = new Dictionary<int, IPersistEntity>();
-            var pending = new Stack<IPersistEntity>(_released.Values);
+            // The candidates that refer to each candidate, as parts.
+            var holders = new Dictionary<int, HashSet<int>>();
+            var pending = new Stack<(IPersistEntity Entity, int Holder)>(_released.Values.Select(e => (e, -1)));
             _released.Clear();
             while (pending.Count > 0)
             {
-                var entity = pending.Pop();
+                var (entity, holder) = pending.Pop();
+                if (holder >= 0)
+                {
+                    if (!holders.TryGetValue(entity.EntityLabel, out var of)) holders[entity.EntityLabel] = of = new HashSet<int>();
+                    of.Add(holder);
+                }
                 // Entities deleted meanwhile (e.g. with their item) are no longer in the file.
                 if (candidates.ContainsKey(entity.EntityLabel) || !ReferenceEquals(_ifc.Instances[entity.EntityLabel], entity)) continue;
                 candidates.Add(entity.EntityLabel, entity);
-                foreach (var part in Parts(entity)) pending.Push(part);
+                foreach (var part in Parts(entity)) pending.Push((part, entity.EntityLabel));
             }
             if (candidates.Count == 0) return;
-            var unused = candidates.Keys.Except(Referenced(candidates)).Select(label => candidates[label]).ToArray();
-            if (unused.Length == 0) return;
-            lock (DeleteLock) _ifc.Delete(unused, noTransaction: false);
+            var unused = new HashSet<int>(candidates.Keys.Except(Referenced(candidates)));
+            while (unused.Count > 0)
+            {
+                var round = unused.Where(label => !holders.TryGetValue(label, out var of) || !of.Overlaps(unused)).ToList();
+                // A cycle of parts cannot happen in valid IFC; delete what is left together rather than loop.
+                if (round.Count == 0) round = unused.ToList();
+                lock (DeleteLock) _ifc.Delete(round.Select(label => candidates[label]).ToArray(), noTransaction: false);
+                unused.ExceptWith(round);
+            }
         }
 
-        /// <summary>The parts of a released entity that may be released in turn.</summary>
+        /// <summary>
+        /// The parts of a released entity that may be released in turn: styles, geometry (points, directions, placements, curves, surfaces,
+        /// solids and other geometric items), topology (vertices, edges, loops, faces, shells) and profiles. Released parts are deleted only
+        /// when nothing else refers to them, so shared profiles and the curves of alignments stay.
+        /// </summary>
         private static IEnumerable<IPersistEntity> Parts(IPersistEntity entity)
         {
-            foreach (var attribute in entity.ExpressType.Properties.Values)
+            foreach (var attribute in Explicit(entity.ExpressType))
             {
                 var value = attribute.PropertyInfo.GetValue(entity);
                 var values = value is System.Collections.IEnumerable list && !(value is string) ? list.Cast<object>() : new[] { value };
@@ -64,8 +86,9 @@ namespace IfcHopper.Core.Backends.Xbim
                     if (part is IIfcPresentationStyle || part is IIfcPresentationStyleAssignment || part is IIfcSurfaceStyleShading ||
                         part is IIfcColourRgb || part is IIfcAxis2Placement || part is IIfcCartesianPoint || part is IIfcDirection ||
                         part is IfcAxis2PlacementLinear || part is IfcPointByDistanceExpression || part is IfcSegment || part is IfcVector ||
+                        part is IIfcTopologicalRepresentationItem || part is IIfcProfileDef ||
                         // Objects placed along an alignment do not own its curve.
-                        part is IfcCurve && !(entity is IfcPointByDistanceExpression))
+                        (part is IIfcGeometricRepresentationItem || part is IfcCurve) && !(part is IfcCurve && entity is IfcPointByDistanceExpression))
                         yield return part;
             }
         }
@@ -111,8 +134,14 @@ namespace IfcHopper.Core.Backends.Xbim
                     type = type.GetGenericArguments()[0];
                 return kinds.Any(type.IsAssignableFrom);
             }
-            return entity.Properties.Values.Where(p => CanHold(p.PropertyInfo.PropertyType)).ToList();
+            return Explicit(entity).Where(p => CanHold(p.PropertyInfo.PropertyType)).ToList();
         }
+
+        /// <summary>
+        /// The attributes an entity stores. Attributes a subtype derives instead (`*` in EXPRESS, e.g. EdgeStart of an IfcOrientedEdge) hold
+        /// nothing, and xBIM throws when they are read.
+        /// </summary>
+        private static IEnumerable<ExpressMetaProperty> Explicit(ExpressType entity) => entity.Properties.Values.Where(p => p.EntityAttribute.State != EntityAttributeState.DerivedOverride);
 
         /// <summary>
         /// Deletes objects with their subtrees (aggregated, nested and contained objects and openings) and what only they used: placements,
@@ -123,8 +152,8 @@ namespace IfcHopper.Core.Backends.Xbim
         /// Elements that filled a deleted opening but are not deleted themselves are kept, with a warning.
         /// </summary>
         /// <remarks>
-        /// Styles and the axis placements of deleted placements are released (see <see cref="DeleteReleased"/>). Geometry below the
-        /// representation items (e.g. profiles and positions of swept solids) is left in the file, as when geometry is replaced. Curves in
+        /// Styles, the axis placements of deleted placements and the geometry below deleted representation items (e.g. Brep topology and the
+        /// profiles and positions of swept solids) are released (see <see cref="DeleteReleased"/>), as when geometry is replaced. Curves in
         /// IFC4X3 files are released as well, since placements, solids and other alignments can refer to the curve of an alignment.
         /// </remarks>
         /// <param name="rewritten">

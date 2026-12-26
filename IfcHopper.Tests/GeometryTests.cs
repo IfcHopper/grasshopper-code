@@ -8,6 +8,8 @@ using Xbim.Ifc4x3.RepresentationResource;
 using Xbim.IO.Memory;
 using Xunit;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     public class GeometryTests
@@ -57,8 +59,7 @@ namespace IfcHopper.Tests
             using (var ifc = MemoryModel.OpenRead(path))
             {
                 var wall = Assert.Single(ifc.Instances.OfType<IfcElement>());
-                var body = Assert.Single(wall.Representation.Representations.OfType<IfcShapeRepresentation>());
-                Assert.Equal("Body", (string)body.RepresentationIdentifier);
+                var body = Assert.Single(wall.Representation.Representations.OfType<IfcShapeRepresentation>(), r => r.RepresentationIdentifier == "Body");
                 Assert.Equal("Tessellation", (string)body.RepresentationType);
                 Assert.Equal("Model", (string)((IfcGeometricRepresentationSubContext)body.ContextOfItems).ParentContext.ContextType);
 
@@ -83,7 +84,7 @@ namespace IfcHopper.Tests
             {
                 var faceSet = Assert.Single(ifc.Instances.OfType<IfcPolygonalFaceSet>());
                 Assert.Equal(new[] { 2.0, 0.0, 0.0 }, faceSet.Coordinates.CoordList[0].Select(v => (double)v.Value));
-                Assert.Single(ifc.Instances.OfType<IfcGeometricRepresentationSubContext>());
+                Assert.Single(ifc.Instances.OfType<IfcGeometricRepresentationSubContext>(), s => s.ContextIdentifier == "Body");
             }
         }
 
@@ -104,7 +105,7 @@ namespace IfcHopper.Tests
             using (var ifc = MemoryModel.OpenRead(edited))
             {
                 Assert.Equal(2, ifc.Instances.OfType<IfcPolygonalFaceSet>().Count());
-                Assert.Single(ifc.Instances.OfType<IfcGeometricRepresentationSubContext>());
+                Assert.Single(ifc.Instances.OfType<IfcGeometricRepresentationSubContext>(), s => s.ContextIdentifier == "Body");
             }
         }
 

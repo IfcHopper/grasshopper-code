@@ -75,18 +75,19 @@ namespace IfcHopper.Core.Model
             var from = Placement.World;
             var to = Placement.Translation(x, y, 0);
             var alignments = new Dictionary<string, Alignment>(StringComparer.Ordinal);
-            // An object along an alignment stays linked to it: the copy of the alignment is looked up on first use, when all are copied.
+            // An object or solid along an alignment stays linked to it: the copy of the alignment is looked up on first use, when all are copied.
+            Alignment Copied(string id, Alignment original)
+            {
+                if (id != null && alignments.TryGetValue(id, out var alignment)) return alignment;
+                var copy = (Alignment)original.Copy();
+                copy.Placement = Translated(copy.Placement ?? Placement.World);
+                return copy;
+            }
             Placement Translated(Placement original)
             {
                 var moved = new Placement(new[] { original.Origin[0] + x, original.Origin[1] + y, original.Origin[2] }, original.XAxis, original.ZAxis);
                 var linear = original.Linear;
-                return linear == null ? moved : moved.WithLinear(linear.On(() =>
-                {
-                    if (linear.AlignmentId != null && alignments.TryGetValue(linear.AlignmentId, out var alignment)) return alignment;
-                    var copy = (Alignment)linear.Alignment.Copy();
-                    copy.Placement = Translated(copy.Placement ?? Placement.World);
-                    return copy;
-                }));
+                return linear == null ? moved : moved.WithLinear(linear.On(() => Copied(linear.AlignmentId, linear.Alignment)));
             }
             ModelObject Visit(ModelObject node, bool projectChild = false)
             {
@@ -120,7 +121,7 @@ namespace IfcHopper.Core.Model
                 }
                 if (copy is Element element && node is Element originalElement)
                 {
-                    element.MoveGeometry(from, to);
+                    element.MoveGeometry(from, to, along => along.On(() => Copied(along.AlignmentId, along.Alignment)));
                     // MoveGeometry handles openings for a single-element edit. Here the
                     // visitor owns that traversal, so replace its loader to avoid moving twice.
                     element.LoadOpenings(() => originalElement.Openings.Select(opening => (Opening)Visit(opening)));

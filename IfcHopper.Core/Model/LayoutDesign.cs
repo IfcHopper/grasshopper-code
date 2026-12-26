@@ -117,7 +117,26 @@ namespace IfcHopper.Core.Model
         /// A value cannot be used, the distances do not increase, or the curves of two vertices need more than the gradient between them; the
         /// message names the vertex, counted from 0.
         /// </exception>
-        public static VerticalDesign Vertical(IReadOnlyList<(double Distance, double Height)> vertices, IReadOnlyList<(double Radius, string Type)> curves)
+        public static VerticalDesign Vertical(IReadOnlyList<(double Distance, double Height)> vertices, IReadOnlyList<(double Radius, string Type)> curves) =>
+            Vertical(vertices, (curves ?? throw new ArgumentNullException(nameof(curves))).Select(c => (c.Radius, c.Type, 0.0, 0.0)).ToList());
+
+        /// <summary>
+        /// Vertical layout from vertices by distance along the horizontal curve and height, and a vertical curve at each vertex between the first
+        /// and the last, given by its radius, or for a parabola by its lengths before and after the vertex, measured along the horizontal curve.
+        /// Unequal lengths give an unsymmetrical vertical curve: two parabolas meeting below (or above) the vertex, with the gradient
+        /// (g1·L1 + g2·L2) / (L1 + L2) there, written as two PARABOLICARC segments.
+        /// </summary>
+        /// <param name="vertices">Distance along the horizontal curve and height, in order of increasing distance; at least two.</param>
+        /// <param name="curves">
+        /// One per vertex between the first and the last: radius, type (<see cref="VerticalCurveTypes"/>) and, for a parabola instead of the
+        /// radius, its length in and length out (both positive; 0 and 0 to use the radius). A radius of 0 with no lengths is no curve.
+        /// </param>
+        /// <exception cref="ArgumentException">
+        /// A value cannot be used, a curve has both a radius and lengths or lengths that are not a parabola's, the distances do not increase, or
+        /// the curves of two vertices need more than the gradient between them; the message names the vertex, counted from 0.
+        /// </exception>
+        public static VerticalDesign Vertical(IReadOnlyList<(double Distance, double Height)> vertices,
+            IReadOnlyList<(double Radius, string Type, double LengthIn, double LengthOut)> curves)
         {
             if (vertices == null) throw new ArgumentNullException(nameof(vertices));
             if (curves == null) throw new ArgumentNullException(nameof(curves));
@@ -150,8 +169,8 @@ namespace IfcHopper.Core.Model
                 var straight = length - before - after;
                 if (straight < -LengthTolerance)
                     throw new ArgumentException(leg == 0 || leg == gradients.Count - 1
-                        ? $"The vertical curve at vertex {(leg == 0 ? 1 : leg)} needs {Text(before + after)} along the gradient from vertex {leg} to vertex {leg + 1}, which is {Text(length)} long: make its radius smaller."
-                        : $"The vertical curves at vertex {leg} and vertex {leg + 1} overlap: they need {Text(before + after)} along the gradient between them, which is {Text(length)} long. Make their radii smaller.");
+                        ? $"The vertical curve at vertex {(leg == 0 ? 1 : leg)} needs {Text(before + after)} along the gradient from vertex {leg} to vertex {leg + 1}, which is {Text(length)} long: make its radius or lengths smaller."
+                        : $"The vertical curves at vertex {leg} and vertex {leg + 1} overlap: they need {Text(before + after)} along the gradient between them, which is {Text(length)} long. Make their radii or lengths smaller.");
                 if (straight > LengthTolerance)
                 {
                     var previous = parts.Count > 0 ? parts[parts.Count - 1] : default;
@@ -160,7 +179,15 @@ namespace IfcHopper.Core.Model
                     else parts.Add(("CONSTANTGRADIENT", straight, gradients[leg], gradients[leg]));
                 }
                 if (leg < shapes.Count && shapes[leg].Length > 0)
-                    parts.Add((shapes[leg].Type, shapes[leg].Length, gradients[leg], gradients[leg + 1]));
+                {
+                    var shape = shapes[leg];
+                    if (shape.IsUnsymmetrical)
+                    {
+                        parts.Add((shape.Type, shape.TangentIn, gradients[leg], shape.MiddleGradient));
+                        parts.Add((shape.Type, shape.TangentOut, shape.MiddleGradient, gradients[leg + 1]));
+                    }
+                    else parts.Add((shape.Type, shape.Length, gradients[leg], gradients[leg + 1]));
+                }
             }
             if (parts.Count == 0) throw new ArgumentException("The vertices give no layout.");
 
@@ -214,12 +241,26 @@ namespace IfcHopper.Core.Model
             return LayoutCurves.Horizontal(segment, null, withoutCant: true).At(length).Angle;
         }
 
-        private static VerticalCurve VerticalCurveAt((double Radius, string Type) spec, double before, double after, (double Distance, double Height) vertex)
+        private static VerticalCurve VerticalCurveAt((double Radius, string Type, double LengthIn, double LengthOut) spec, double before, double after,
+            (double Distance, double Height) vertex)
         {
             if (!Finite(spec.Radius)) throw new ArgumentException("The radius must be a finite number.");
             if (spec.Radius < 0) throw new ArgumentException("The radius cannot be negative: the side follows from the gradients.");
             var type = VerticalCurveTypes.FirstOrDefault(t => t.Equals(spec.Type?.Trim() ?? "PARABOLICARC", StringComparison.OrdinalIgnoreCase)) ??
                 throw new ArgumentException($"'{spec.Type}' is not a vertical curve type that can be used here. Use one of: {string.Join(", ", VerticalCurveTypes)}.");
+            if (spec.LengthIn != 0 || spec.LengthOut != 0)
+            {
+                if (!Finite(spec.LengthIn, spec.LengthOut) || !(spec.LengthIn > 0) || !(spec.LengthOut > 0))
+                    throw new ArgumentException("The lengths in and out of a vertical curve must both be positive.");
+                if (type != "PARABOLICARC") throw new ArgumentException("Lengths in and out set out a parabola: give a circular arc its radius instead.");
+                if (spec.Radius != 0) throw new ArgumentException("Give a parabola either its radius or its lengths in and out, not both.");
+                if (Math.Abs(after - before) <= TurnTolerance) return new VerticalCurve(type, 0, before, after, 0, 0, vertex);
+                // The radius at the vertex of each parabola: its length over the change of gradient along it.
+                var middle = (before * spec.LengthIn + after * spec.LengthOut) / (spec.LengthIn + spec.LengthOut);
+                var sign = Math.Sign(after - before);
+                return new VerticalCurve(type, sign * spec.LengthIn / Math.Abs(middle - before), before, after, spec.LengthIn, spec.LengthOut, vertex,
+                    sign * spec.LengthOut / Math.Abs(after - middle), middle);
+            }
             if (spec.Radius == 0 || Math.Abs(after - before) <= TurnTolerance) return new VerticalCurve(type, 0, before, after, 0, 0, vertex);
 
             double tangentIn, tangentOut;
@@ -340,8 +381,23 @@ namespace IfcHopper.Core.Model
         /// <summary>"PARABOLICARC" or "CIRCULARARC".</summary>
         public string Type { get; }
 
-        /// <summary>Radius, of a parabola at its vertex: positive in sags, negative on crests; 0 where there is no curve.</summary>
+        /// <summary>
+        /// Radius, of a parabola at its vertex: positive in sags, negative on crests; 0 where there is no curve. Of the first parabola of an
+        /// unsymmetrical curve.
+        /// </summary>
         public double Radius { get; }
+
+        /// <summary>Radius of the second parabola of an unsymmetrical curve; otherwise the same as <see cref="Radius"/>.</summary>
+        public double RadiusOut { get; }
+
+        /// <summary>
+        /// Gradient where the two parabolas of an unsymmetrical curve meet, below or above the vertex: (g1·L1 + g2·L2) / (L1 + L2). For other
+        /// curves, the mean of the gradients.
+        /// </summary>
+        public double MiddleGradient { get; }
+
+        /// <summary>True for a parabolic curve with different lengths in and out: two parabolas.</summary>
+        public bool IsUnsymmetrical => Type == "PARABOLICARC" && Length > 0 && Math.Abs(TangentIn - TangentOut) > 1e-9 * Math.Max(1, Length);
 
         /// <summary>Gradient before the vertex, as a ratio.</summary>
         public double StartGradient { get; }
@@ -366,10 +422,13 @@ namespace IfcHopper.Core.Model
         public double StartDistance => VertexDistance - TangentIn;
         public double EndDistance => VertexDistance + TangentOut;
 
-        internal VerticalCurve(string type, double radius, double startGradient, double endGradient, double tangentIn, double tangentOut, (double Distance, double Height) vertex)
+        internal VerticalCurve(string type, double radius, double startGradient, double endGradient, double tangentIn, double tangentOut, (double Distance, double Height) vertex,
+            double? radiusOut = null, double? middleGradient = null)
         {
             Type = type;
             Radius = radius;
+            RadiusOut = radiusOut ?? radius;
+            MiddleGradient = middleGradient ?? (startGradient + endGradient) / 2;
             StartGradient = startGradient;
             EndGradient = endGradient;
             TangentIn = tangentIn;

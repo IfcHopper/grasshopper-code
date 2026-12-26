@@ -16,6 +16,8 @@ using Xbim.Ifc4x3.RepresentationResource;
 using Xbim.IO.Memory;
 using Xunit;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     public class GeometryReadTests
@@ -101,7 +103,7 @@ namespace IfcHopper.Tests
                 {
                     c.Operator = IfcBooleanOperator.DIFFERENCE;
                     c.FirstOperand = Extruded(ifc, profile, 3000);
-                    c.SecondOperand = HalfSpace(2000, true);
+                    c.SecondOperand = HalfSpace(2000, false);
                 });
                 return new IfcRepresentationItem[]
                 {
@@ -109,7 +111,7 @@ namespace IfcHopper.Tests
                     {
                         c.Operator = IfcBooleanOperator.DIFFERENCE;
                         c.FirstOperand = top;
-                        c.SecondOperand = HalfSpace(1000, false);
+                        c.SecondOperand = HalfSpace(1000, true);
                     }),
                 };
             });
@@ -219,8 +221,10 @@ namespace IfcHopper.Tests
             Assert.Empty(element.SkippedGeometry);
             var mesh = Assert.Single(element.Geometry);
             Assert.True(mesh.IsClosed);
-            Assert.Equal(4, mesh.SignedVolume(), 9);
-            Assert.Equal(2, mesh.Vertices.Max(vertex => vertex[2]), 9);
+            // AgreementFlag true: the half space is below the plane (its normal points away from it), so the wall keeps 2 to 3 m.
+            Assert.Equal(2, mesh.SignedVolume(), 9);
+            Assert.Equal(2, mesh.Vertices.Min(vertex => vertex[2]), 9);
+            Assert.Equal(3, mesh.Vertices.Max(vertex => vertex[2]), 9);
         }
 
         [Fact]
@@ -274,7 +278,7 @@ namespace IfcHopper.Tests
             var firstMesh = Assert.Single(first.Read(product));
             var secondMesh = Assert.Single(second.Read(product));
             Assert.NotSame(firstMesh, secondMesh);
-            Assert.Equal(mesh.SignedVolume(), secondMesh.SignedVolume(), 9);
+            Assert.Equal(mesh.SignedVolume(), secondMesh.ToMesh().SignedVolume(), 9);
             Assert.Equal(1, facets.Computations);
         }
 
@@ -283,16 +287,13 @@ namespace IfcHopper.Tests
         {
             var path = WriteWithBody(ifc => new IfcRepresentationItem[]
             {
-                ifc.Instances.New<IfcSphere>(s =>
-                {
-                    s.Radius = 100;
-                    s.Position = ifc.Instances.New<IfcAxis2Placement3D>(a => a.Location = Point(ifc, 0, 0, 0));
-                }),
+                // A plane is not a body; IfcSectionedSpine, used here before step 11b, is now read when a host facets Breps.
+                ifc.Instances.New<IfcPlane>(),
             });
 
             var element = ReadElement(path);
             Assert.Empty(element.Geometry);
-            Assert.Equal(new[] { "IfcSphere" }, element.SkippedGeometry);
+            Assert.Equal(new[] { "IfcPlane" }, element.SkippedGeometry);
         }
 
 

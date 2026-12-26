@@ -160,6 +160,55 @@ namespace IfcHopper.Tests
         }
 
         [Fact]
+        public void VerticalParabolas_FromEqualLengths_AreTheParabolaOfTheirRadius()
+        {
+            var vertices = new[] { (0.0, 10.0), (100.0, 12.0), (200.0, 10.0) };
+            var byRadius = LayoutDesign.Vertical(vertices, new[] { (2500.0, (string)null) });
+            var byLengths = LayoutDesign.Vertical(vertices, new[] { (0.0, (string)null, 50.0, 50.0) });
+
+            Assert.Equal(byRadius.Layout.Segments.Select(s => (s.Type, Math.Round(s.Length, 9), Math.Round(s.StartGradient, 12), Math.Round(s.EndGradient, 12))),
+                byLengths.Layout.Segments.Select(s => (s.Type, Math.Round(s.Length, 9), Math.Round(s.StartGradient, 12), Math.Round(s.EndGradient, 12))));
+            Assert.Equal(-2500, byLengths.Curves[0].Radius, 9);
+            Assert.False(byLengths.Curves[0].IsUnsymmetrical);
+        }
+
+        [Fact]
+        public void VerticalParabolas_WithUnequalLengths_AreTwoParabolasMeetingBelowTheVertex()
+        {
+            // +2 % then -2 %, 60 m in and 100 m out: the parabolas meet at the vertex station with gradient (0.02·60 - 0.02·100) / 160 = -0.005.
+            var vertices = new[] { (0.0, 0.0), (200.0, 4.0), (400.0, 0.0) };
+            var design = LayoutDesign.Vertical(vertices, new[] { (0.0, "parabolicarc", 60.0, 100.0) });
+
+            var curve = design.Curves[0];
+            Assert.True(curve.IsUnsymmetrical);
+            Assert.Equal(140, curve.StartDistance, 9);
+            Assert.Equal(300, curve.EndDistance, 9);
+            Assert.Equal(-0.005, curve.MiddleGradient, 12);
+            // Each radius is its length over its change of gradient: 60 / 0.025 and 100 / 0.015, negative on a crest.
+            Assert.Equal(-2400, curve.Radius, 9);
+            Assert.Equal(-100 / 0.015, curve.RadiusOut, 9);
+            Assert.Equal(new[] { "CONSTANTGRADIENT", "PARABOLICARC", "PARABOLICARC", "CONSTANTGRADIENT" }, design.Layout.Segments.Select(s => s.Type));
+            Assert.Equal(new[] { 140.0, 60, 100, 100 }, design.Layout.Segments.Select(s => Math.Round(s.Length, 9)));
+
+            var alignment = new Alignment("A", LayoutDesign.Horizontal(new[] { (0.0, 0.0), (400.0, 0.0) }, Array.Empty<(double, double, double, string)>()).Layout, design.Layout);
+            // On the gradients at the ends of the curve, 2.8 m and 2 m; 2.8 + 60 · (0.02 - 0.005) / 2 at the vertex station; 0 at the end.
+            Assert.Equal(2.8, Height(alignment, 140), 6);
+            Assert.Equal(3.25, Height(alignment, 200), 6);
+            Assert.Equal(2, Height(alignment, 300), 6);
+            Assert.Equal(0, Height(alignment, 400), 6);
+        }
+
+        [Fact]
+        public void VerticalCurveLengths_AreChecked()
+        {
+            var vertices = new[] { (0.0, 0.0), (200.0, 4.0), (400.0, 0.0) };
+            Assert.Contains("not both", Assert.Throws<ArgumentException>(() => LayoutDesign.Vertical(vertices, new[] { (2500.0, (string)null, 60.0, 60.0) })).Message);
+            Assert.Contains("circular arc its radius", Assert.Throws<ArgumentException>(() => LayoutDesign.Vertical(vertices, new[] { (0.0, "CIRCULARARC", 60.0, 60.0) })).Message);
+            Assert.Contains("both be positive", Assert.Throws<ArgumentException>(() => LayoutDesign.Vertical(vertices, new[] { (0.0, (string)null, 60.0, 0.0) })).Message);
+            Assert.Contains("radius or lengths smaller", Assert.Throws<ArgumentException>(() => LayoutDesign.Vertical(vertices, new[] { (0.0, (string)null, 250.0, 50.0) })).Message);
+        }
+
+        [Fact]
         public void VerticalArcs_TouchTheGradients()
         {
             var vertices = new[] { (20.0, 0.0), (220.0, -8.0), (420.0, 4.0) };

@@ -13,6 +13,8 @@ using Xunit;
 using static IfcHopper.Tests.AlignmentEditTests;
 using static IfcHopper.Tests.AlignmentWriteTests;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     /// <summary>Move Model on models with alignments and objects placed along them.</summary>

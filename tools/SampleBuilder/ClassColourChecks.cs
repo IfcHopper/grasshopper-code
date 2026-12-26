@@ -27,7 +27,7 @@ namespace SampleBuilder
                 wall.Placement = placement;
                 var mesh = new MeshGeometry(new[] { new[] { 0.0, 0.0, 0.0 }, new[] { 1.0, 0.0, 0.0 }, new[] { 0.0, 1.0, 0.0 } },
                     new[] { new[] { 0, 1, 2 } }, colour: storedStyle);
-                wall.Geometry.Add(mesh);
+                wall.Body.Add(mesh);
                 var slab = new Element("Slab", "IfcSlab");
                 var path = new GH_Path(2, 4);
                 source.PersistentData.Append(new GH_ObjectWrapper(wall), path);
@@ -78,7 +78,7 @@ namespace SampleBuilder
                 var reordered = (GH_Structure<GH_Colour>)Canvas.Output(component).VolatileData;
                 Require(reordered.Branches[0][0].Value == automaticSlab && reordered.Branches[0][3].Value == automaticWall,
                     "Reordering objects changed their automatic colours.");
-                Require(wall.IfcClass == "IfcWall" && wall.Geometry.Count == 1 && ReferenceEquals(wall.Geometry[0], mesh)
+                Require(wall.IfcClass == "IfcWall" && wall.Body.Count == 1 && ReferenceEquals(wall.Body[0], mesh)
                     && ReferenceEquals(mesh.Colour, storedStyle) && ReferenceEquals(wall.Material, material)
                     && ReferenceEquals(material.Colour, storedStyle) && ReferenceEquals(wall.Placement, placement), "Palette changed upstream geometry, styles or placement.");
 

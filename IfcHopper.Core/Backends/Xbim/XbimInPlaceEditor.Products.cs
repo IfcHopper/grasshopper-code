@@ -44,7 +44,7 @@ namespace IfcHopper.Core.Backends.Xbim
                 if (type.ClassificationsLoaded) ApplyClassifications(type, entity, baseline);
                 if (type.MaterialLoaded) ApplyMaterial(type.Material, entity, baseline.Material);
                 ApplyAttributes(entity, type.Tag, baseline.Tag, type.AttributesLoaded ? type.Attributes : null, baseline.Attributes);
-                if (type.GeometryLoaded && !SameGeometry(type.Geometry, Placement.World, baseline.Geometry, Placement.World)) ReplaceTypeGeometry(type, entity);
+                if (type.GeometryLoaded && !SameBody(type.Body, Placement.World, baseline.Body, Placement.World)) ReplaceTypeGeometry(type, entity);
             }
         }
 
@@ -57,18 +57,18 @@ namespace IfcHopper.Core.Backends.Xbim
             var maps = XbimGeometryReader.BodyMaps(entity).ToList();
             if (maps.Count == 0)
             {
-                if (type.Geometry.Count > 0) entity.RepresentationMaps.Add(Builder.NewRepresentationMap(type.Geometry));
+                if (type.Body.Count > 0) entity.RepresentationMaps.Add(Builder.NewRepresentationMap(type.Body));
                 return;
             }
 
-            foreach (var map in maps.Skip(type.Geometry.Count > 0 ? 1 : 0)) DeleteMap(map);
-            if (type.Geometry.Count == 0) return;
+            foreach (var map in maps.Skip(type.Body.Count > 0 ? 1 : 0)) DeleteMap(map);
+            if (type.Body.Count == 0) return;
 
             var first = maps[0];
             var axis = XbimGeometryReader.Axis(first.MappingOrigin);
             var origin = new Placement(axis.Origin.Select(v => v * _toMetres).ToArray(), axis.X, axis.Z);
             var old = first.MappedRepresentation;
-            first.MappedRepresentation = Builder.NewBodyRepresentation(type.Geometry, origin);
+            first.MappedRepresentation = Builder.NewBodyRepresentation(type.Body, origin);
             if (!old.RepresentationMap.Any()) DeleteRepresentation(old);
         }
 
@@ -143,36 +143,78 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Replaces the Body representation when the geometry differs from the file's, compared relative to the element placement
-        /// (geometry moved with its element is unchanged). Unchanged geometry keeps the original items, including skipped ones; so does an
-        /// instance still placing the same type in the same way, also when the type's geometry is edited. Instances of a type get mapped items.
+        /// Replaces the representations that differ from the file's, compared relative to the element placement (geometry moved with its
+        /// element is unchanged): the Body and the Box around it when the body differs, the Axis and the FootPrint when their curves do.
+        /// Unchanged geometry keeps the original items, including skipped ones; so does an instance still placing the same type in the same
+        /// way, also when the type's geometry is edited. Instances of a type get mapped items. Other representations are kept.
         /// </summary>
         private void ApplyGeometry(Element element, IIfcElement entity, Element baseline)
         {
             var placement = element.Placement ?? baseline.Placement ?? Placement.World;
             var baselinePlacement = baseline.Placement ?? Placement.World;
-            if (element.TypeTransform != null && baseline.TypeTransform != null && element.Type?.GlobalId != null && element.Type.GlobalId == baseline.Type?.GlobalId &&
-                SameTransform(element.TypeTransform, placement, baseline.TypeTransform, baselinePlacement))
-                return;
-            if (SameGeometry(element.Geometry, placement, baseline.Geometry, baselinePlacement)) return;
+            var sameInstance = element.TypeTransform != null && baseline.TypeTransform != null && element.Type?.GlobalId != null && element.Type.GlobalId == baseline.Type?.GlobalId &&
+                SameTransform(element.TypeTransform, placement, baseline.TypeTransform, baselinePlacement);
+            var bodyChanged = element.GeometryLoaded && !sameInstance && !SameBody(element.Body, placement, baseline.Body, baselinePlacement);
+            var axisChanged = element.AxisLoaded && !SameCurves(element.Axis, placement, baseline.Axis, baselinePlacement);
+            var footprintChanged = element.FootprintLoaded && !SameCurves(element.Footprint, placement, baseline.Footprint, baselinePlacement);
+            if (!bodyChanged && !axisChanged && !footprintChanged) return;
 
             var product = (IIfcProduct)entity;
             var oldShape = product.Representation;
-            var bodies = XbimGeometryReader.BodyRepresentations(entity).Cast<IIfcRepresentation>().ToList();
-            var kept = new List<IIfcRepresentation>();
-
-            // A shape shared with other products is left to them and this element gets its own Body only,
+            // A shape shared with other products is left to them and this element gets its own shape, written anew,
             // since a representation belongs to one product shape.
-            if (oldShape != null && !(oldShape is IIfcProductDefinitionShape shared && shared.ShapeOfProduct.Count() > 1))
+            var ownShape = oldShape != null && !(oldShape is IIfcProductDefinitionShape shared && shared.ShapeOfProduct.Count() > 1);
+            if (oldShape != null && !ownShape) bodyChanged = axisChanged = footprintChanged = true;
+
+            var all = oldShape?.Representations.ToList() ?? new List<IIfcRepresentation>();
+            var bodies = bodyChanged ? XbimGeometryReader.BodyRepresentations(entity).Cast<IIfcRepresentation>().ToList() : new List<IIfcRepresentation>();
+            bool Is(IIfcRepresentation r, string identifier) => string.Equals(r.RepresentationIdentifier?.ToString(), identifier, StringComparison.OrdinalIgnoreCase);
+            var replaced = all.Where(r => bodies.Contains(r) || bodyChanged && Is(r, Builder.BoxIdentifier) || axisChanged && Is(r, Builder.AxisIdentifier)
+                || footprintChanged && Is(r, Builder.FootprintIdentifier)).ToList();
+
+            // Solids and cut bodies unchanged relative to the element keep their entities, moved into the new Body; the rest is written anew.
+            var oldItems = new HashSet<IIfcRepresentationItem>(bodies.SelectMany(b => b.Items));
+            var reused = new HashSet<IIfcRepresentationItem>();
+            IIfcRepresentationItem Reuse(BodyItem item)
             {
-                kept.AddRange(oldShape.Representations.Where(r => !bodies.Contains(r)));
-                foreach (var body in bodies) DeleteRepresentation(body);
+                if (!ownShape || item is MeshGeometry || !(item.Source is IPersistEntity source)) return null;
+                var match = baseline.Body.FirstOrDefault(b => SameItem(item, placement, b, baselinePlacement));
+                if (match == null || !(product.Model.Instances[source.EntityLabel] is IIfcRepresentationItem entityItem) || !oldItems.Contains(entityItem)) return null;
+                return reused.Add(entityItem) ? entityItem : null;
+            }
+            var added = new List<IIfcRepresentation>();
+            if (bodyChanged)
+            {
+                added.Add(Builder.NewInstanceBody(element, placement) ?? (element.Body.Count > 0 ? Builder.NewBodyRepresentation(element.Body, placement, Reuse) : null));
+                added.Add(Builder.NewBoxRepresentation(element.Body, placement));
+            }
+            if (axisChanged) added.Add(Builder.NewAxisRepresentation(element.Axis, placement));
+            if (footprintChanged) added.Add(Builder.NewFootprintRepresentation(element.Footprint, placement, element.Name));
+
+            var kept = new List<IIfcRepresentation>();
+            if (ownShape)
+            {
+                kept.AddRange(all.Where(r => !replaced.Contains(r)));
+                foreach (var representation in replaced) DeleteRepresentation(representation, reused);
                 Delete(oldShape);
             }
-
-            var newBody = Builder.NewInstanceBody(element, placement) ?? (element.Geometry.Count > 0 ? Builder.NewBodyRepresentation(element.Geometry, placement) : null);
-            if (newBody != null) kept.Add(newBody);
+            kept.AddRange(added.Where(r => r != null));
             product.Representation = kept.Count == 0 ? null : Builder.NewShape(kept);
+        }
+
+        /// <summary>True when two lists of curves are the same relative to their placements, segment by segment.</summary>
+        private static bool SameCurves(List<CompositeCurve> curves, Placement placement, List<CompositeCurve> baseline, Placement baselinePlacement)
+        {
+            if (curves.Count != baseline.Count) return false;
+            for (int i = 0; i < curves.Count; i++)
+            {
+                var a = curves[i].Segments;
+                var b = baseline[i].Segments;
+                if (a.Count != b.Count) return false;
+                for (int j = 0; j < a.Count; j++)
+                    if (a[j].GetType() != b[j].GetType() || !SameVertices(a[j].Points(), placement, b[j].Points(), baselinePlacement)) return false;
+            }
+            return true;
         }
 
         /// <summary>True when two type transforms are the same relative to their element placements.</summary>
@@ -184,13 +226,21 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>
-        /// Deletes a representation with its items, their styled items and the point lists and faces of face sets (deeper data is left).
-        /// The styles, and the curves and segments of IFC4X3 files, are released: deleted at the end of the edit if nothing else uses them.
+        /// Deletes a representation with its items, their styled items, the point lists and faces of face sets and the corners of bounding boxes.
+        /// The styles, the curves and segments of IFC4X3 files, and the geometry below the other items (Brep topology, profiles, positions,
+        /// directrices, boolean operands) are released: deleted at the end of the edit if nothing else uses them.
         /// </summary>
-        private void DeleteRepresentation(IIfcRepresentation representation)
+        /// <param name="representation">The representation to delete.</param>
+        /// <param name="keep">Items that live on in another representation (reused solids); they and their styles stay.</param>
+        private void DeleteRepresentation(IIfcRepresentation representation, ICollection<IIfcRepresentationItem> keep = null)
         {
             foreach (var item in representation.Items.ToList())
             {
+                if (keep != null && keep.Contains(item))
+                {
+                    representation.Items.Remove(item);
+                    continue;
+                }
                 foreach (var style in item.StyledByItem.ToList()) DeleteStyledItem(style);
                 if (item is Ifc4x3Curve || item is Ifc4x3Segment)
                 {
@@ -198,7 +248,9 @@ namespace IfcHopper.Core.Backends.Xbim
                     continue;
                 }
                 if (item is IIfcTessellatedFaceSet faceSet) Delete(faceSet.Coordinates);
+                if (item is IIfcBoundingBox box) Delete(box.Corner);
                 if (item is IIfcPolygonalFaceSet polygonal) foreach (var face in polygonal.Faces.ToList()) Delete(face);
+                foreach (var part in Parts(item)) Release(part);
                 Delete(item);
             }
             Delete(representation);
@@ -211,17 +263,76 @@ namespace IfcHopper.Core.Backends.Xbim
             Delete(styled);
         }
 
-        private static bool SameGeometry(List<MeshGeometry> meshes, Placement placement, List<MeshGeometry> baseline, Placement baselinePlacement)
+        /// <summary>
+        /// True when two bodies are the same relative to their placements, item by item (<see cref="SameItem"/>).
+        /// </summary>
+        private static bool SameBody(List<BodyItem> body, Placement placement, List<BodyItem> baseline, Placement baselinePlacement)
         {
-            if (meshes.Count != baseline.Count) return false;
-            for (int i = 0; i < meshes.Count; i++)
+            if (body.Count != baseline.Count) return false;
+            for (int i = 0; i < body.Count; i++)
             {
-                MeshGeometry a = meshes[i], b = baseline[i];
-                if (a.IsClosed != b.IsClosed || !Equals(a.Colour, b.Colour) || a.Vertices.Count != b.Vertices.Count || a.Faces.Count != b.Faces.Count) return false;
-                if (!a.Faces.Zip(b.Faces, (f, g) => f.SequenceEqual(g)).All(same => same)) return false;
-                for (int v = 0; v < a.Vertices.Count; v++)
-                    if (!Close(placement.PointToLocal(a.Vertices[v]), baselinePlacement.PointToLocal(b.Vertices[v]), LengthTolerance)) return false;
+                if (!SameItem(body[i], placement, baseline[i], baselinePlacement)) return false;
             }
+            return true;
+        }
+
+        /// <summary>
+        /// True when an item is the same as a baseline item relative to their placements: meshes vertex by vertex; solids and cut bodies when
+        /// read from the same file entity, with the same colour and not moved relative to the placement. Items are immutable and copies keep
+        /// their source only when moved, scaled or recoloured, so the same source means the same values; an item made in Grasshopper has no
+        /// source and always counts as changed.
+        /// </summary>
+        private static bool SameItem(BodyItem item, Placement placement, BodyItem baseline, Placement baselinePlacement)
+        {
+            if (item is MeshGeometry m) return baseline is MeshGeometry n && SameMesh(m, placement, n, baselinePlacement);
+            if (!(item.Source is IPersistEntity a) || !(baseline.Source is IPersistEntity b) || a.EntityLabel != b.EntityLabel || !Equals(item.Colour, baseline.Colour))
+                return false;
+            return Unmoved(item, placement, baseline, baselinePlacement);
+        }
+
+        /// <summary>Whether an item copied from a baseline item has not moved relative to the placements (operands of cut bodies have no source).</summary>
+        private static bool Unmoved(BodyItem item, Placement placement, BodyItem baseline, Placement baselinePlacement)
+        {
+            switch (item)
+            {
+                case SweptAreaSolid solid: return baseline is SweptAreaSolid b && SamePosition(solid, placement, b, baselinePlacement);
+                case SweptDiskSolid disk: return baseline is SweptDiskSolid d && SameVertices(disk.Path.Points(), placement, d.Path.Points(), baselinePlacement);
+                // In world coordinates on the alignment, written as such only for an element placed where the alignment is: unmoved with the placement.
+                case AlignmentSolid along:
+                    return baseline is AlignmentSolid a && along.Capped == a.Capped && along.FollowsCant == a.FollowsCant && along.VerticalSections == a.VerticalSections && along.AlignmentId == a.AlignmentId
+                        && SameVertices(new[] { placement.Origin, placement.XAxis, placement.ZAxis }, Placement.World, new[] { baselinePlacement.Origin, baselinePlacement.XAxis, baselinePlacement.ZAxis }, Placement.World);
+                case CutBody cut: return baseline is CutBody c && Unmoved(cut.Body, placement, c.Body, baselinePlacement);
+                case CsgPrimitive primitive: return baseline is CsgPrimitive p && SameAffine(primitive.Position, placement, p.Position, baselinePlacement);
+                case BooleanResult boolean:
+                    return baseline is BooleanResult r && Unmoved(boolean.First, placement, r.First, baselinePlacement) && Unmoved(boolean.Second, placement, r.Second, baselinePlacement);
+                case ClippedSolid clipped:
+                    return baseline is ClippedSolid c2 && c2.HalfSpaces.Count == clipped.HalfSpaces.Count && Unmoved(clipped.Body, placement, c2.Body, baselinePlacement)
+                        && clipped.HalfSpaces.Zip(c2.HalfSpaces, (h, k) => SameAffine(h.Plane, placement, k.Plane, baselinePlacement)).All(same => same);
+                case BrepGeometry brep: return baseline is BrepGeometry other && SameVertices(brep.Vertices, placement, other.Vertices, baselinePlacement);
+                case MeshGeometry mesh: return baseline is MeshGeometry n && SameMesh(mesh.WithColour(n.Colour), placement, n, baselinePlacement);
+                default: return false;
+            }
+        }
+
+        private static bool SamePosition(SweptAreaSolid solid, Placement placement, SweptAreaSolid baseline, Placement baselinePlacement) =>
+            SameAffine(solid.Position, placement, baseline.Position, baselinePlacement);
+
+        private static bool SameAffine(Affine p, Placement placement, Affine q, Placement baselinePlacement)
+        {
+            double[] Local(Placement frame, double[] origin, double[] axis) => frame.PointToLocal(origin.Zip(axis, (o, v) => o + v).ToArray());
+            return Close(placement.PointToLocal(p.Origin), baselinePlacement.PointToLocal(q.Origin), LengthTolerance) &&
+                new[] { (p.X, q.X), (p.Z, q.Z) }.All(axes => Close(Local(placement, p.Origin, axes.Item1), Local(baselinePlacement, q.Origin, axes.Item2), LengthTolerance));
+        }
+
+        private static bool SameVertices(IReadOnlyList<double[]> a, Placement placement, IReadOnlyList<double[]> b, Placement baselinePlacement) =>
+            a.Count == b.Count && a.Zip(b, (p, q) => Close(placement.PointToLocal(p), baselinePlacement.PointToLocal(q), LengthTolerance)).All(same => same);
+
+        private static bool SameMesh(MeshGeometry a, Placement placement, MeshGeometry b, Placement baselinePlacement)
+        {
+            if (a.IsClosed != b.IsClosed || !Equals(a.Colour, b.Colour) || a.Vertices.Count != b.Vertices.Count || a.Faces.Count != b.Faces.Count) return false;
+            if (!a.Faces.Zip(b.Faces, (f, g) => f.SequenceEqual(g)).All(same => same)) return false;
+            for (int v = 0; v < a.Vertices.Count; v++)
+                if (!Close(placement.PointToLocal(a.Vertices[v]), baselinePlacement.PointToLocal(b.Vertices[v]), LengthTolerance)) return false;
             return true;
         }
     }

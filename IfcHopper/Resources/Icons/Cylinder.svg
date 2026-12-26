@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Cylinder: a red upright cylinder, its top a light ellipse. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="0.6" stop-color="#DE2633"/>
+      <stop offset="1" stop-color="#C01E2A"/>
+    </linearGradient>
+  </defs>
+  <path d="M4,5.5 V18.5 A8,3 0 0 0 20,18.5 V5.5 Z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <ellipse cx="12" cy="5.5" rx="8" ry="3" fill="#F7A3A8" stroke="#6E0A12"/>
+  <path d="M6,9 V18.5" stroke="#F7A3A8" fill="none" stroke-linecap="round"/>
+</svg>

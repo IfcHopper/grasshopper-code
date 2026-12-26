@@ -9,5 +9,8 @@ namespace IfcHopper
         internal static ISchemaInfo Schema { get; } = new XbimSchemaInfo();
         internal static IIfcReader Reader { get; } = new XbimIfcReader(Schema);
         internal static IIfcWriter Writer { get; } = new XbimIfcWriter(Schema);
+        internal static IProfileText ProfileText { get; } = new XbimProfileText(Schema);
+
+        internal static ISolidText SolidText { get; } = new XbimSolidText(Schema);
     }
 }

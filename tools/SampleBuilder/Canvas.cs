@@ -39,7 +39,7 @@ namespace SampleBuilder
 
         /// <summary>An IfcHopper component or parameter by its name, e.g. "Object" or "Write IFC".</summary>
         public IGH_DocumentObject Ifc(string name, float x, float y, bool parameter = false) =>
-            Add(Find(p => p.Desc.Category == "IfcHopper" && p.Desc.Name == name && (p.Desc.SubCategory == "8 - Params") == parameter, $"IfcHopper '{name}'"), x, y);
+            Add(Find(p => p.Desc.Category == "IfcHopper" && p.Desc.Name == name && (p.Desc.SubCategory == "9 - Params") == parameter, $"IfcHopper '{name}'"), x, y);
 
         /// <summary>A Grasshopper component by its name, e.g. "Center Box".</summary>
         public IGH_DocumentObject Native(string name, float x, float y) =>
@@ -47,7 +47,9 @@ namespace SampleBuilder
 
         private static IGH_ObjectProxy Find(Func<IGH_ObjectProxy, bool> match, string what)
         {
-            var found = Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && match(p)).ToList();
+            // An upgraded component keeps its old version, hidden and with the same name: take the visible one.
+            var found = Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && match(p))
+                .OrderBy(p => p.Exposure == GH_Exposure.hidden).ToList();
             if (found.Count == 0) throw new ArgumentException($"{what} not found.");
             return found[0];
         }
@@ -138,11 +140,27 @@ namespace SampleBuilder
                 case Plane plane: return new GH_Plane(plane);
                 case Point3d point: return new GH_Point(point);
                 case Vector3d vector: return new GH_Vector(vector);
+                case Interval interval: return new GH_Interval(interval);
+                case Line line: return new GH_Line(line);
                 case Curve curve: return new GH_Curve(curve);
                 case Color colour: return new GH_Colour(colour);
                 default: return value;
             }
         }
+
+        /// <summary>Moves an object so that its top-left corner is at (x, y) again, e.g. after it got more parameters (its pivot is its centre).</summary>
+        public static void Anchor(IGH_DocumentObject obj, float x, float y)
+        {
+            obj.Attributes.ExpireLayout();
+            obj.Attributes.PerformLayout();
+            var bounds = obj.Attributes.Bounds;
+            obj.Attributes.Pivot = new PointF(obj.Attributes.Pivot.X + x - bounds.X, obj.Attributes.Pivot.Y + y - bounds.Y);
+            obj.Attributes.ExpireLayout();
+            obj.Attributes.PerformLayout();
+        }
+
+        /// <summary>The y below the lowest of the objects.</summary>
+        public static float Below(IEnumerable<IGH_DocumentObject> objects, float gap = 30) => objects.Max(o => o.Attributes.Bounds.Bottom) + gap;
 
         /// <summary>The y below an object, for stacking objects by their real height.</summary>
         public static float Below(IGH_DocumentObject obj, float gap = 30) => obj.Attributes.Bounds.Bottom + gap;

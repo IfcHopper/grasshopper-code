@@ -5,6 +5,7 @@ using Grasshopper.Kernel;
 using Grasshopper.Kernel.Components;
 using Grasshopper.Kernel.Types;
 using Rhino;
+using Rhino.DocObjects;
 using Rhino.Geometry;
 
 namespace SampleBuilder
@@ -95,24 +96,27 @@ namespace SampleBuilder
                             var bake = (IGH_BakeAwareData)goo;
                             if (!bake.BakeGeometry(doc, doc.CreateDefaultAttributes(), out var id))
                                 throw new InvalidOperationException("The source element could not be baked.");
+                            // The box is a Brep, so it bakes as a Brep: its IFC colour is the object colour.
                             var baked = doc.Objects.FindId(id);
-                            if (!(baked.Geometry is Mesh bakedMesh)) throw new InvalidOperationException("Expected a baked mesh.");
-                            if (expected.HasValue && (baked.Attributes.ObjectColor.ToArgb() != expected.Value.ToArgb()
-                                || bakedMesh.VertexColors.Count != bakedMesh.Vertices.Count
-                                || bakedMesh.VertexColors.Any(c => c.ToArgb() != expected.Value.ToArgb())))
+                            if (!(baked.Geometry is Brep bakedBrep) || !bakedBrep.IsSolid) throw new InvalidOperationException("Expected a baked solid Brep.");
+                            if (expected.HasValue && (baked.Attributes.ColorSource != ObjectColorSource.ColorFromObject || baked.Attributes.ObjectColor.ToArgb() != expected.Value.ToArgb()))
                                 throw new InvalidOperationException("Baking must retain the original IFC colour after Custom Preview conversion.");
-                            if (!expected.HasValue && bakedMesh.VertexColors.Count != 0)
+                            if (!expected.HasValue && baked.Attributes.ColorSource == ObjectColorSource.ColorFromObject)
                                 throw new InvalidOperationException("Baking an unstyled element must not invent a colour.");
                             doc.Objects.Delete(id, true);
                             MaterialPreviewChecks.CheckColour(objects[i], expected);
                         }
-                        foreach (var pair in new[] { (materialPreview, requested), (geometryPreview, requested), (stylePreview, ifcColour), (typePreview, requested) })
+                        foreach (var pair in new[] { ("material", materialPreview, requested), ("geometry", geometryPreview, requested), ("colour", stylePreview, ifcColour), ("type", typePreview, requested) })
                         {
-                            var item = pair.Item1.DisplayItems.Single();
-                            if (!(item.Geometry is GH_Mesh plain) || plain.Value.VertexColors.Count != 0
-                                || item.Shader.Diffuse.ToArgb() != Color.FromArgb(255, pair.Item2).ToArgb()
-                                || Math.Abs(item.Shader.Transparency - (1 - pair.Item2.A / 255.0)) > 1e-6)
-                                throw new InvalidOperationException("Explicit geometry/IFC material/Colour preview must respect the requested shader.");
+                            var item = pair.Item2.DisplayItems.Single();
+                            // A Brep body stays a Brep (an advanced Brep) when deconstructed; objects preview as meshes.
+                            bool plain = item.Geometry is GH_Brep
+                                || (item.Geometry is GH_Mesh mesh && mesh.Value.VertexColors.Count == 0);
+                            if (!plain
+                                || item.Shader.Diffuse.ToArgb() != Color.FromArgb(255, pair.Item3).ToArgb()
+                                || Math.Abs(item.Shader.Transparency - (1 - pair.Item3.A / 255.0)) > 1e-6)
+                                throw new InvalidOperationException("Explicit " + pair.Item1 + " preview must respect the requested shader (got "
+                                    + item.Geometry?.GetType().Name + ", " + item.Shader.Diffuse + ").");
                         }
                     }
                     Console.WriteLine("  Native Custom Preview: colour-free object/type geometry, requested material/transparency, direct IFC materials, explicit Colour, repeated solves and unchanged IFC styles/baking passed.");

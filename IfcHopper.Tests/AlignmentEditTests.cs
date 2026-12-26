@@ -17,6 +17,8 @@ using Xbim.IO.Memory;
 using Xunit;
 using static IfcHopper.Tests.AlignmentWriteTests;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     /// <summary>Alignments of a file that are edited, replaced and deleted in place, and what happens to the objects along them.</summary>
@@ -263,7 +265,7 @@ namespace IfcHopper.Tests
                 {
                     var curve = (IfcCurve)ifc.Instances.OfType<IfcAlignment>().Single().Representation.Representations.First(r => r.RepresentationIdentifier == "Axis").Items[0];
                     var bench = ifc.Instances.OfType<IfcElement>().Single(p => p.Name == "Bench");
-                    var body = bench.Representation.Representations.Single();
+                    var body = bench.Representation.Representations.Single(r => r.RepresentationIdentifier == "Body");
                     body.Items.Clear();
                     body.RepresentationType = "AdvancedSweptSolid";
                     body.Items.Add(ifc.Instances.New<IfcSectionedSolidHorizontal>(s =>

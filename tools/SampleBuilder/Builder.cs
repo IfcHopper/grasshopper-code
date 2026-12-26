@@ -108,9 +108,65 @@ namespace SampleBuilder
                         Path.Combine(root, "artifacts", "profile"));
                 }
 
+                var faceting = Array.IndexOf(args, "--profile-faceting");
+                if (faceting >= 0)
+                {
+                    if (faceting + 1 >= args.Length || !int.TryParse(args[faceting + 1], out var solids) || solids < 1)
+                        throw new ArgumentException("--profile-faceting needs a positive number of solids.");
+                    return FacetingProfile.Run(solids, objectProxy.CreateInstance().GetType().Assembly);
+                }
+
                 if (args.Contains("--check-goo"))
                 {
                     GooChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-geometry"))
+                {
+                    GeometryChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-breps"))
+                {
+                    BrepChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-sweeps"))
+                {
+                    SweepChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-axis-footprint"))
+                {
+                    AxisFootprintChecks.Run();
+                    return 0;
+                }
+
+                if (args.Contains("--check-csg"))
+                {
+                    CsgChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-alignment-solids"))
+                {
+                    AlignmentSolidChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-solids"))
+                {
+                    SolidChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
+                    return 0;
+                }
+
+                if (args.Contains("--check-profiles"))
+                {
+                    ProfileChecks.Run(objectProxy.CreateInstance().GetType().Assembly);
                     return 0;
                 }
 
@@ -180,6 +236,8 @@ namespace SampleBuilder
                 }
                 var guide = Array.IndexOf(args, "--guide-images");
                 if (guide >= 0 && guide + 1 < args.Length) return GuideImages.Run(Path.GetFullPath(args[guide + 1]));
+                var guideFiles = Array.IndexOf(args, "--guide-files");
+                if (guideFiles >= 0 && guideFiles + 1 < args.Length) return GuideFiles.Run(Path.GetFullPath(args[guideFiles + 1]));
                 var docs = Array.IndexOf(args, "--docs");
                 if (docs >= 0)
                 {

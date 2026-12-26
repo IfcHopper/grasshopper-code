@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Sectioned Solid: three red cross sections growing along an alignment (blue line, purple arc), joined by a pale red hull. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="1" stop-color="#DE2633"/>
+    </linearGradient>
+  </defs>
+  <path d="M2,21.5 L3.5,15 L13,9.5 L17,1.5 H23 L22.5,9 L16,17 L7,21.5 Z" fill="#F7A3A8" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M4.5,20.5 H9 C14,20.5 19,13 20,5.5" fill="none" stroke="#3D7FD0" stroke-width="1.5"/>
+  <path d="M9,20.5 C14,20.5 19,13 20,5.5" fill="none" stroke="#C468B3" stroke-width="1.5"/>
+  <rect x="17" y="1.5" width="6" height="7.5" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="10" y="9.5" width="5" height="6" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="2" y="17" width="5" height="4.5" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <rect x="2.5" y="17.5" width="4" height="1" fill="#F7A3A8"/>
+</svg>

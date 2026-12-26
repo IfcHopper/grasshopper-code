@@ -9,6 +9,8 @@ using Xbim.Ifc4x3.RepresentationResource;
 using Xbim.IO.Memory;
 using Xunit;
 
+// These tests also cover ProductDefinition.Geometry, the obsolete mesh view of Body, which scripts written before 1.2 still use.
+#pragma warning disable CS0618
 namespace IfcHopper.Tests
 {
     public class GeometryEditTests
@@ -77,7 +79,7 @@ namespace IfcHopper.Tests
             {
                 Assert.Empty(ifc.Instances.OfType<IfcExtrudedAreaSolid>());
                 Assert.Single(ifc.Instances.OfType<IfcPolygonalFaceSet>());
-                Assert.Single(ifc.Instances.OfType<IfcShapeRepresentation>());
+                Assert.Single(ifc.Instances.OfType<IfcShapeRepresentation>(), r => r.RepresentationIdentifier == "Body");
             }
             var mesh = Assert.Single(GeometryReadTests.ReadElement(path).Geometry);
             Assert.Equal(3, mesh.Vertices.Min(v => v[0]), 9);

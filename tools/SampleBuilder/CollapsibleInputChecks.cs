@@ -148,7 +148,7 @@ namespace SampleBuilder
                     }
                 }
             }
-            foreach (var proxy in Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && p.Desc.Category == "IfcHopper" && p.Desc.SubCategory != "8 - Params"))
+            foreach (var proxy in Instances.ComponentServer.ObjectProxies.Where(p => !p.Obsolete && p.Desc.Category == "IfcHopper" && p.Desc.SubCategory != "9 - Params"))
             {
                 var family = new Canvas(expandAdvancedInputs: false);
                 using (family.Document)

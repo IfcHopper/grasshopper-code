@@ -9,7 +9,6 @@ using Xbim.Common;
 using Xbim.Ifc.Extensions;
 using Xbim.Ifc4.Interfaces;
 using static IfcHopper.Core.Geometry.Vector3;
-using static IfcHopper.Core.Geometry.ProfileOutlines;
 
 namespace IfcHopper.Core.Backends.Xbim
 {
@@ -36,15 +35,19 @@ namespace IfcHopper.Core.Backends.Xbim
         private readonly FacetCache _mappedFacets;
         private readonly StyleIndex _styles;
         private readonly XbimRawEntities _raw;
+        private readonly Func<global::Xbim.Ifc4x3.GeometryResource.IfcCurve, AlignmentLink> _alignmentOf;
         private readonly HashSet<IIfcMappedItem> _mapping = new HashSet<IIfcMappedItem>();
 
         /// <param name="raw">The point lists the model was parsed without (<see cref="XbimDocumentCache.RawEntitiesOf"/>); null for a full model.</param>
+        /// <param name="alignmentOf">The alignment a directrix belongs to, so that solids along it are read as such; null to facet them.</param>
         /// <remarks>
         /// With <paramref name="raw"/>, reading face sets and indexed poly curves reads the file; a changed source file then throws
         /// <see cref="XbimSourceChangedException"/> from <see cref="Read(IIfcProduct)"/> and <see cref="Read(IIfcTypeProduct)"/>.
         /// </remarks>
-        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles, XbimRawEntities raw = null)
+        public XbimGeometryReader(double toMetres, XbimAlignments alignments, ICollection<string> skipped, FacetCache mappedFacets, StyleIndex styles, XbimRawEntities raw = null,
+            Func<global::Xbim.Ifc4x3.GeometryResource.IfcCurve, AlignmentLink> alignmentOf = null)
         {
+            _alignmentOf = alignmentOf;
             _toMetres = toMetres;
             _alignments = alignments;
             _skipped = skipped;
@@ -53,9 +56,13 @@ namespace IfcHopper.Core.Backends.Xbim
             _raw = raw;
         }
 
-        public List<MeshGeometry> Read(IIfcProduct product)
+        /// <summary>
+        /// Items of the Body of a product in world coordinates (metres): extruded and revolved solids (plain and tapered) as solids, other
+        /// items faceted. Items that cannot be read are listed in the skipped collection.
+        /// </summary>
+        public List<BodyItem> Read(IIfcProduct product)
         {
-            var meshes = new List<MeshGeometry>();
+            var meshes = new List<BodyItem>();
             var items = BodyRepresentations(product).SelectMany(r => r.Items).ToList();
             if (items.Count == 0) return meshes;
 
@@ -79,10 +86,10 @@ namespace IfcHopper.Core.Backends.Xbim
             return meshes;
         }
 
-        /// <summary>Meshes of the Body representation maps of a type, in type coordinates (metres).</summary>
-        public List<MeshGeometry> Read(IIfcTypeProduct type)
+        /// <summary>Items of the Body representation maps of a type, in type coordinates (metres), as for products.</summary>
+        public List<BodyItem> Read(IIfcTypeProduct type)
         {
-            var meshes = new List<MeshGeometry>();
+            var meshes = new List<BodyItem>();
             foreach (var map in BodyMaps(type))
             {
                 Affine origin;
@@ -138,6 +145,9 @@ namespace IfcHopper.Core.Backends.Xbim
 
         private Colour StyleColour(IIfcRepresentationItem item) => SurfaceColour(_styles.Of(item));
 
+        /// <summary>The colour of the item's own style, or null.</summary>
+        internal Colour StyleColourOf(IIfcRepresentationItem item) => StyleColour(item);
+
         /// <summary>Colour of the first surface style of styled items (IFC4 styles or IFC2X3 style assignments), or null.</summary>
         internal static Colour SurfaceColour(IEnumerable<IIfcStyledItem> styledItems)
         {
@@ -169,7 +179,7 @@ namespace IfcHopper.Core.Backends.Xbim
         }
 
         /// <summary>Adds the meshes of an item; its own style wins over <paramref name="inherited"/> (the style of an enclosing mapped item).</summary>
-        private void AddItem(IIfcRepresentationItem item, Affine transform, Colour inherited, List<MeshGeometry> meshes, bool isMappedSource = false)
+        private void AddItem(IIfcRepresentationItem item, Affine transform, Colour inherited, List<BodyItem> meshes, bool isMappedSource = false)
         {
             try
             {
@@ -184,6 +194,44 @@ namespace IfcHopper.Core.Backends.Xbim
                         foreach (var inner in source.MappedRepresentation.Items) AddItem(inner, mappedTransform, colour, meshes, isMappedSource: true);
                     }
                     finally { _mapping.Remove(mapped); }
+                    return;
+                }
+
+                // Differences of solids (what IfcHopper writes for cut bodies) are cut bodies; differences with half spaces stay clipped meshes.
+                if (CutRoot(item) is IIfcBooleanResult difference)
+                {
+                    var cut = Cut(difference, transform).WithColour(colour);
+                    if (!isMappedSource) cut.Source = item;
+                    meshes.Add(cut);
+                    return;
+                }
+
+                // Unions, intersections and clippings by half spaces stay parametric, built in world metres like cut bodies.
+                if (Combined(item, transform) is BodyItem combined)
+                {
+                    var placedCombined = combined.WithColour(colour);
+                    if (!isMappedSource) placedCombined.Source = item;
+                    meshes.Add(placedCombined);
+                    return;
+                }
+
+                // Solids along an alignment are built in world metres, tied to the alignment, when the product is placed where the alignment is.
+                if (!isMappedSource && AlongAlignment(item, transform) is BodyItem along)
+                {
+                    var placedAlong = along.WithColour(colour);
+                    placedAlong.Source = item;
+                    meshes.Add(placedAlong);
+                    return;
+                }
+
+                // Solids and Breps stay parametric: built in file units, moved, then scaled to metres. One of a type's map is built once and shared.
+                var solid = isMappedSource ? _mappedFacets.GetSolid(item, Parametric) : Parametric(item);
+                if (solid != null)
+                {
+                    var placed = Placed(solid, transform).WithColour(colour);
+                    // The entity is kept for in-place edits only for the product's own items, not for those of a type's map.
+                    if (!isMappedSource) placed.Source = item;
+                    meshes.Add(placed);
                     return;
                 }
 
@@ -209,7 +257,19 @@ namespace IfcHopper.Core.Backends.Xbim
         internal sealed class FacetCache
         {
             private readonly Dictionary<int, LocalMesh> _facets = new Dictionary<int, LocalMesh>();
+            private readonly Dictionary<int, BodyItem> _solids = new Dictionary<int, BodyItem>();
+
+            /// <summary>Facets and solids built for mapped source items.</summary>
             internal int Computations { get; private set; }
+
+            /// <summary>The solid or Brep of a mapped source item, built once (null when the item is not one IfcHopper keeps).</summary>
+            internal BodyItem GetSolid(IIfcRepresentationItem item, Func<IIfcRepresentationItem, BodyItem> build)
+            {
+                if (_solids.TryGetValue(item.EntityLabel, out var cached)) return cached;
+                var solid = build(item);
+                if (solid != null) Computations++;
+                return _solids[item.EntityLabel] = solid;
+            }
 
             internal LocalMesh Get(IIfcRepresentationItem item, Func<IIfcRepresentationItem, LocalMesh> facet)
             {
@@ -266,14 +326,67 @@ namespace IfcHopper.Core.Backends.Xbim
                 case IIfcFacetedBrep brep: return Faces(brep.Outer.CfsFaces, true);
                 case IIfcShellBasedSurfaceModel model: return Faces(model.SbsmBoundary.OfType<IIfcConnectedFaceSet>().SelectMany(s => s.CfsFaces), false);
                 case IIfcFaceBasedSurfaceModel model: return Faces(model.FbsmFaces.SelectMany(s => s.CfsFaces), false);
-                case IIfcExtrudedAreaSolid solid: return Extrusion(solid);
+                case IIfcExtrudedAreaSolid _:
+                case IIfcRevolvedAreaSolid _:
+                case IIfcSurfaceOfLinearExtrusion _:
+                case IIfcSurfaceOfRevolution _:
+                    return Solid(item).FacetLocal();
+                case global::Xbim.Ifc4x3.GeometricModelResource.IfcDirectrixDerivedReferenceSweptAreaSolid derived: return DerivedSweep(derived);
+                case IIfcFixedReferenceSweptAreaSolid _:
+                case IIfcSurfaceCurveSweptAreaSolid _:
+                case IIfcSweptDiskSolid _:
+                    switch (Sweep(item))
+                    {
+                        case SweptAreaSolid sweep: return sweep.FacetLocal();
+                        case SweptDiskSolid disk: return disk.FacetLocal();
+                        default: throw Unsupported(item);
+                    }
                 case global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid: return SectionedSolid(solid);
+                case IIfcCsgPrimitive3D _: return Primitive(item).FacetLocal();
+                case IIfcCsgSolid csg when csg.TreeRootExpression is IIfcCsgPrimitive3D: return Primitive(item).FacetLocal();
                 case IIfcBooleanResult boolean: return Clipping(boolean);
+                case IIfcCsgSolid csg when csg.TreeRootExpression is IIfcBooleanResult boolean: return Clipping(boolean);
                 default: throw Unsupported(item);
             }
         }
 
-        /// <summary>A solid minus a plain half space (IfcBooleanClippingResult, or an IfcBooleanResult of that form).</summary>
+        /// <summary>The boolean of an item when it is a difference of solids (not a half space clipping), also inside an IfcCsgSolid; else null.</summary>
+        private static IIfcBooleanResult CutRoot(IIfcRepresentationItem item)
+        {
+            var boolean = item is IIfcCsgSolid csg ? csg.TreeRootExpression as IIfcBooleanResult : item as IIfcBooleanResult;
+            return boolean != null && boolean.Operator == IfcBooleanOperator.DIFFERENCE && !(boolean.SecondOperand is IIfcHalfSpaceSolid) ? boolean : null;
+        }
+
+        /// <summary>A difference as a cut body in metres; nested differences of its first operand become cuts of one body.</summary>
+        private CutBody Cut(IIfcBooleanResult difference, Affine transform)
+        {
+            var cuts = new List<BodyItem>();
+            var first = difference.FirstOperand;
+            cuts.Add(Operand(difference.SecondOperand, transform));
+            while (first is IIfcBooleanResult nested && CutRoot(nested) != null)
+            {
+                cuts.Insert(0, Operand(nested.SecondOperand, transform));
+                first = nested.FirstOperand;
+            }
+            return new CutBody(Operand(first, transform), cuts);
+        }
+
+        /// <summary>An operand of a boolean as a body item in metres: a solid, a cut body, or a mesh (clippings by half spaces included).</summary>
+        private BodyItem Operand(IIfcBooleanOperand operand, Affine transform)
+        {
+            if (!(operand is IIfcRepresentationItem item)) throw Unsupported(operand as IPersistEntity);
+            if (CutRoot(item) is IIfcBooleanResult difference) return Cut(difference, transform).WithColour(StyleColour(item));
+            if (Combined(item, transform) is BodyItem combined) return combined.WithColour(StyleColour(item));
+            var solid = Parametric(item);
+            if (solid != null) return Placed(solid, transform).WithColour(StyleColour(item));
+            return ToWorld(Facet(item), transform).WithColour(StyleColour(item));
+        }
+
+        /// <summary>
+        /// A solid minus a plain half space (IfcBooleanClippingResult, or an IfcBooleanResult of that form), faceted: for clippings that
+        /// <see cref="Combined"/> does not keep. IFC 4.3 IfcHalfSpaceSolid: with AgreementFlag true the half space is the side the plane's
+        /// normal points away from, so the solid keeps the side it points into.
+        /// </summary>
         private LocalMesh Clipping(IIfcBooleanResult boolean)
         {
             if (boolean.Operator != IfcBooleanOperator.DIFFERENCE) throw new NotSupportedException(boolean.Operator.ToString());
@@ -285,7 +398,7 @@ namespace IfcHopper.Core.Backends.Xbim
             var solid = Facet(first);
             if (solid.Closed && new MeshGeometry(solid.Vertices, solid.Faces, true).SignedVolume() < 0) solid.Faces.ForEach(Array.Reverse);
             var position = Axis(plane.Position);
-            return MeshClipper.Clip(solid, position.Origin, halfSpace.AgreementFlag ? position.Z : Scale(position.Z, -1));
+            return MeshClipper.Clip(solid, position.Origin, halfSpace.AgreementFlag ? Scale(position.Z, -1) : position.Z);
         }
 
         /// <summary>World mesh in metres; closed meshes are turned outwards, also when the file has them inside out.</summary>
@@ -365,89 +478,73 @@ namespace IfcHopper.Core.Backends.Xbim
             return points;
         }
 
-        /// <summary>Profile extruded along its direction: caps keep the profile holes, side faces point outwards.</summary>
-        private LocalMesh Extrusion(IIfcExtrudedAreaSolid solid)
+        /// <summary>
+        /// The Core extrusion of an IFC one, in file units (converted to metres with the rest of the mesh by <see cref="ToWorld"/>).
+        /// </summary>
+        /// <exception cref="NotSupportedException">The profile is not supported.</exception>
+        /// <exception cref="ArgumentException">The extrusion is invalid, e.g. a direction in the profile plane.</exception>
+        internal ExtrudedAreaSolid Extrusion(IIfcExtrudedAreaSolid solid) => (ExtrudedAreaSolid)Solid(solid);
+
+        /// <summary>
+        /// The Core solid of an extruded or revolved area solid, plain or tapered, in file units and the coordinates of its representation;
+        /// null for other items. Angles are converted to radians with the file's angle unit. Surfaces of linear extrusion and of revolution
+        /// are read as uncapped sweeps (a surface of revolution turns all the way round), their axis in the coordinates of Position as
+        /// IfcHopper writes them.
+        /// </summary>
+        /// <exception cref="NotSupportedException">A profile is not supported.</exception>
+        /// <exception cref="ArgumentException">The solid is invalid, e.g. a direction in the profile plane or an axis across the profile.</exception>
+        internal SweptAreaSolid Solid(IIfcRepresentationItem item)
         {
-            var offset = Scale(Normalize(Direction(solid.ExtrudedDirection)), Double(solid.Depth));
-            var mesh = new LocalMesh { Closed = true };
-            foreach (var region in Profile(solid.SweptArea))
+            if (item is IIfcSweptSurface sweptSurface && (item is IIfcSurfaceOfLinearExtrusion || item is IIfcSurfaceOfRevolution))
             {
-                var loops = new[] { Oriented(region.Outer, true) }.Concat(region.Holes.Select(h => Oriented(h, false))).ToList();
-                var bottom = loops.Select(l => mesh.AddLoop(l)).ToList();
-                var top = loops.Select(l => mesh.AddLoop(l.Select(p => Add(p, offset)))).ToList();
-
-                mesh.AddFace(top[0], top.Skip(1).ToList());
-                mesh.AddFace(Enumerable.Reverse(bottom[0]).ToList(), bottom.Skip(1).ToList());
-                for (int k = 0; k < loops.Count; k++)
-                    for (int i = 0, n = bottom[k].Count; i < n; i++)
-                        mesh.Faces.Add(new[] { bottom[k][i], bottom[k][(i + 1) % n], top[k][(i + 1) % n], top[k][i] });
+                var at = sweptSurface.Position != null ? Axis(sweptSurface.Position) : Affine.Identity;
+                var curve = ProfileOf(sweptSurface.SweptCurve);
+                if (item is IIfcSurfaceOfLinearExtrusion linear)
+                    return new ExtrudedAreaSolid(curve, at, Direction(linear.ExtrudedDirection), Double(linear.Depth), capped: false);
+                var revolution = (IIfcSurfaceOfRevolution)item;
+                var axis = revolution.AxisPosition ?? throw new InvalidDataException("A surface of revolution has no axis.");
+                return new RevolvedAreaSolid(curve, at, Point(axis.Location), axis.Axis != null ? Direction(axis.Axis) : new[] { 0.0, 0, 1 }, 2 * Math.PI, capped: false);
             }
-
-            if (offset[2] < 0) mesh.Faces.ForEach(Array.Reverse);
-            if (solid.Position != null)
+            if (!(item is IIfcSweptAreaSolid swept) || !(item is IIfcExtrudedAreaSolid || item is IIfcRevolvedAreaSolid)) return null;
+            var position = swept.Position != null ? Axis(swept.Position) : Affine.Identity;
+            var area = ProfileOf(swept.SweptArea);
+            switch (item)
             {
-                var position = Axis(solid.Position);
-                for (int i = 0; i < mesh.Vertices.Count; i++) mesh.Vertices[i] = position.Apply(mesh.Vertices[i]);
+                case IIfcExtrudedAreaSolidTapered tapered:
+                    return new ExtrudedAreaSolidTapered(area, ProfileOf(tapered.EndSweptArea), position, Direction(tapered.ExtrudedDirection), Double(tapered.Depth));
+                case IIfcExtrudedAreaSolid extruded:
+                    return new ExtrudedAreaSolid(area, position, Direction(extruded.ExtrudedDirection), Double(extruded.Depth));
+                case IIfcRevolvedAreaSolid revolved:
+                    {
+                        var axis = revolved.Axis ?? throw new InvalidDataException("A revolved solid has no axis.");
+                        var origin = Point(axis.Location);
+                        // IfcAxis1Placement.Axis defaults to Z, which IfcRevolvedAreaSolid.AxisDirectionInXY refuses.
+                        var direction = axis.Axis != null ? Direction(axis.Axis) : new[] { 0.0, 0, 1 };
+                        var angle = Double(revolved.Angle) * item.Model.ModelFactors.AngleToRadiansConversionFactor;
+                        return revolved is IIfcRevolvedAreaSolidTapered tapered
+                            ? new RevolvedAreaSolidTapered(area, ProfileOf(tapered.EndSweptArea), position, origin, direction, angle)
+                            : new RevolvedAreaSolid(area, position, origin, direction, angle);
+                    }
+                default:
+                    return null;
             }
-            return mesh;
         }
 
         /// <summary>
-        /// Cross sections swept along the directrix: each profile lies in the vertical plane across the horizontal tangent
-        /// (profile X to the left, Y up, tilted by cant), and consecutive profiles with the same structure are interpolated linearly.
+        /// Cross sections swept along the directrix: each profile lies across the tangent of the directrix in 3D, or in the vertical plane across
+        /// its horizontal tangent when the positions have the axes of vertical sections (profile X to the left, Y up, tilted by cant), or as other
+        /// axes turn it (<see cref="SectionAxes"/>). Consecutive profiles with the same structure are interpolated linearly.
         /// </summary>
         private LocalMesh SectionedSolid(global::Xbim.Ifc4x3.GeometricModelResource.IfcSectionedSolidHorizontal solid)
         {
             var curve = _alignments.Curve(solid.Directrix);
             // A longitudinal offset moves a cross section along the directrix; vertical offsets are perpendicular to it, as IFC 4.3 measures them.
             var positions = solid.CrossSectionPositions.Select(_alignments.Expression).Select(e => (Distance: e.Distance + e.Longitudinal, e.Lateral, e.Vertical)).ToList();
-            var sections = solid.CrossSections.Select(p => Profile(p).ToList()).ToList();
-            if (positions.Count < 2 || positions.Count != sections.Count) throw new NotSupportedException("cross sections and positions do not match");
-            if (sections.Any(s => !SameStructure(s, sections[0]))) throw new NotSupportedException("cross sections with different point counts");
-
-            // Orient every section like the first one, so interpolated loops keep their correspondence.
-            var reverse = sections[0].Select(r => (Outer: Area(r.Outer) < 0, Holes: r.Holes.Select(h => Area(h) > 0).ToList())).ToList();
-            sections = sections.Select(s => s.Select((r, i) => new Region
-            {
-                Outer = reverse[i].Outer ? Enumerable.Reverse(r.Outer).ToList() : r.Outer,
-                Holes = r.Holes.Select((h, j) => reverse[i].Holes[j] ? Enumerable.Reverse(h).ToList() : h).ToList(),
-            }).ToList()).ToList();
-
-            var mesh = new LocalMesh { Closed = true };
-            var rings = new List<List<(List<int> Outer, List<List<int>> Holes)>>();
-            var reach = sections.SelectMany(s => s).SelectMany(r => r.Outer).Max(p => Math.Sqrt(p[0] * p[0] + p[1] * p[1]));
-            foreach (var s in curve.Stations(positions[0].Distance, positions[positions.Count - 1].Distance, ChordTolerance / _toMetres, reach))
-            {
-                var span = 0;
-                while (span < positions.Count - 2 && positions[span + 1].Distance <= s) span++;
-                var (a, b) = (positions[span], positions[span + 1]);
-                var f = b.Distance > a.Distance ? Math.Max(0, Math.Min(1, (s - a.Distance) / (b.Distance - a.Distance))) : 0;
-                var frame = XbimAlignments.CurveFrame(curve, s, a.Lateral + f * (b.Lateral - a.Lateral), a.Vertical + f * (b.Vertical - a.Vertical));
-
-                List<int> Ring(List<double[]> from, List<double[]> to) =>
-                    mesh.AddLoop(from.Select((p, i) => frame.Apply(new[] { 0, p[0] + f * (to[i][0] - p[0]), p[1] + f * (to[i][1] - p[1]) })));
-                rings.Add(sections[span].Select((r, i) => (Ring(r.Outer, sections[span + 1][i].Outer),
-                    r.Holes.Select((h, j) => Ring(h, sections[span + 1][i].Holes[j])).ToList())).ToList());
-            }
-
-            var first = rings[0];
-            var last = rings[rings.Count - 1];
-            for (int r = 0; r < first.Count; r++)
-            {
-                mesh.AddFace(Enumerable.Reverse(first[r].Outer).ToList(), first[r].Holes);
-                mesh.AddFace(last[r].Outer, last[r].Holes);
-            }
-            for (int k = 0; k + 1 < rings.Count; k++)
-                for (int r = 0; r < rings[k].Count; r++)
-                    foreach (var (loop, next) in new[] { (rings[k][r].Outer, rings[k + 1][r].Outer) }.Concat(rings[k][r].Holes.Zip(rings[k + 1][r].Holes, (h, n) => (h, n))))
-                        for (int i = 0, n = loop.Count; i < n; i++)
-                            mesh.Faces.Add(new[] { loop[i], loop[(i + 1) % n], next[(i + 1) % n], next[i] });
-            return mesh;
+            var sections = solid.CrossSections.Select(p => ProfileOf(p).Regions()).ToList();
+            var vertical = VerticalSections(solid);
+            var axes = vertical == null ? SectionAxes(solid.Directrix, solid.CrossSectionPositions) : null;
+            return SolidFaceting.Sectioned(curve, positions, sections, ChordTolerance / _toMetres, perpendicular: vertical != true, axes: axes);
         }
-
-        private static bool SameStructure(List<Region> a, List<Region> b) =>
-            a.Count == b.Count && a.Zip(b, (x, y) => x.Outer.Count == y.Outer.Count && x.Holes.Count == y.Holes.Count &&
-                x.Holes.Zip(y.Holes, (h, k) => h.Count == k.Count).All(same => same)).All(same => same);
 
         internal static Affine FromMatrix(global::Xbim.Common.Geometry.XbimMatrix3D m) =>
             new Affine(new[] { m.OffsetX, m.OffsetY, m.OffsetZ }, new[] { m.M11, m.M12, m.M13 }, new[] { m.M21, m.M22, m.M23 }, new[] { m.M31, m.M32, m.M33 });
@@ -481,10 +578,12 @@ namespace IfcHopper.Core.Backends.Xbim
             var y = op.Axis2 != null ? Direction(op.Axis2) : Cross(z, x);
             y = Normalize(Subtract(Subtract(y, Scale(x, Dot(y, x))), Scale(z, Dot(y, z))));
 
+            // Scl2 = NVL(Scale2, Scl) and Scl3 = NVL(Scale3, Scl), computed here: xBIM 6.1.605 derives Scl2 as 1 for IFC4X3
+            // IfcCartesianTransformationOperator2DnonUniform even when Scale2 is set (ProfileWriteTests). Keep this while that release is used.
             var scale = Double(op.Scl);
-            var scaleY = op is IIfcCartesianTransformationOperator3DnonUniform n3 ? Double(n3.Scl2)
-                : op is IIfcCartesianTransformationOperator2DnonUniform n2 ? Double(n2.Scl2) : scale;
-            var scaleZ = op is IIfcCartesianTransformationOperator3DnonUniform n3z ? Double(n3z.Scl3) : scale;
+            var scaleY = op is IIfcCartesianTransformationOperator3DnonUniform n3 ? Optional(n3.Scale2) ?? scale
+                : op is IIfcCartesianTransformationOperator2DnonUniform n2 ? Optional(n2.Scale2) ?? scale : scale;
+            var scaleZ = op is IIfcCartesianTransformationOperator3DnonUniform n3z ? Optional(n3z.Scale3) ?? scale : scale;
             return new Affine(op.LocalOrigin != null ? Point(op.LocalOrigin) : new[] { 0.0, 0, 0 }, Scale(x, scale), Scale(y, scaleY), Scale(z, scaleZ));
         }
 

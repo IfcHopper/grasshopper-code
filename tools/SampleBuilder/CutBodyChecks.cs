@@ -125,7 +125,12 @@ namespace SampleBuilder
             return () => (long)property.GetValue(null);
         }
 
+        /// <summary>The volume of what Deconstruct Object gives, in document units: meshes, or the cut bodies of its 1.2 version cast to their meshes.</summary>
         private static double Volume(GH_Component deconstruct) =>
-            Canvas.Output(deconstruct, "Geometry").VolatileData.AllData(true).OfType<GH_Mesh>().Sum(m => m.Value.Volume());
+            Canvas.Output(deconstruct, "Geometry").VolatileData.AllData(true).Sum(g =>
+            {
+                if (g is GH_Mesh plain) return plain.Value.Volume();
+                return g.CastTo(out Mesh mesh) && mesh != null ? mesh.Volume() : 0;
+            });
     }
 }

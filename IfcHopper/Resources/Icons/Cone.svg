@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Cone: a red cone standing on its base, the base an ellipse. -->
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F2626B"/>
+      <stop offset="0.6" stop-color="#DE2633"/>
+      <stop offset="1" stop-color="#C01E2A"/>
+    </linearGradient>
+  </defs>
+  <path d="M12,2.5 L3,18 A9,3.5 0 0 0 21,18 Z" fill="url(#red)" stroke="#6E0A12" stroke-linejoin="round"/>
+  <path d="M11.4,5 L5.5,15.5" stroke="#F7A3A8" fill="none" stroke-linecap="round"/>
+</svg>

@@ -73,13 +73,16 @@ namespace IfcHopper.Types
 
         public void BakeGeometry(RhinoDoc doc, List<Guid> obj_ids) => BakeGeometry(doc, null, obj_ids);
 
-        /// <summary>Bakes elements that place their type's geometry as block instances; off bakes every element as a mesh.</summary>
+        /// <summary>Bakes elements that place their type's geometry as block instances; off bakes every element as its own geometry.</summary>
         public bool BakeAsBlocks { get; set; } = true;
+
+        /// <summary>Bakes solids as meshes, one joined mesh per element, as 1.1 did; off (the default) bakes solids as Breps.</summary>
+        public bool BakeAsMeshes { get; set; }
 
         public void BakeGeometry(RhinoDoc doc, ObjectAttributes att, List<Guid> obj_ids)
         {
             foreach (var goo in m_data.AllData(true))
-                if (goo is ElementGoo element && element.BakeGeometry(doc, att, BakeAsBlocks, out var id)) obj_ids.Add(id);
+                (goo as ElementGoo)?.Bake(doc, att, BakeAsBlocks, BakeAsMeshes, obj_ids);
         }
 
         public override void AppendAdditionalMenuItems(ToolStripDropDown menu)
@@ -90,6 +93,11 @@ namespace IfcHopper.Types
                 RecordUndoEvent("Bake as blocks");
                 BakeAsBlocks = !BakeAsBlocks;
             }, true, BakeAsBlocks).ToolTipText = "Bake elements that place their type's geometry as instances of a block definition per type.";
+            Menu_AppendItem(menu, "Bake as meshes", (s, e) =>
+            {
+                RecordUndoEvent("Bake as meshes");
+                BakeAsMeshes = !BakeAsMeshes;
+            }, true, BakeAsMeshes).ToolTipText = "Bake solids and Breps as meshes, one mesh per element, as IfcHopper 1.1 did. Off: solids bake as Breps, grouped per element.";
         }
 
         public override bool Write(GH_IWriter writer)
@@ -98,6 +106,7 @@ namespace IfcHopper.Types
             // "Item with this name already exists", and Grasshopper then left the whole owning object out of the saved
             // file (#40). Older files may contain "Hidden" = false written by this class; Read accepts both.
             writer.SetBoolean("BakeAsBlocks", BakeAsBlocks);
+            writer.SetBoolean("BakeAsMeshes", BakeAsMeshes);
             return base.Write(writer);
         }
 
@@ -105,6 +114,7 @@ namespace IfcHopper.Types
         {
             Hidden = reader.ItemExists("Hidden") && reader.GetBoolean("Hidden");
             BakeAsBlocks = !reader.ItemExists("BakeAsBlocks") || reader.GetBoolean("BakeAsBlocks");
+            BakeAsMeshes = reader.ItemExists("BakeAsMeshes") && reader.GetBoolean("BakeAsMeshes");
             return base.Read(reader);
         }
 

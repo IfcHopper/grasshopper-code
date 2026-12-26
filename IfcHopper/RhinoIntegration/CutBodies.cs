@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -11,7 +12,8 @@ namespace IfcHopper
 {
     /// <summary>
     /// Cut body meshes (<see cref="DocumentOpenings.CutBody"/>) computed once per Core element and document unit scale, and shared
-    /// by every wrapper of the element: previews, bakes and Deconstruct Object (#55).
+    /// by every wrapper of the element: previews, bakes and Deconstruct Object (#55). Previews draw solid body items as Breps
+    /// (<see cref="CutBody.Preview"/>), made on first use from the same cut.
     /// </summary>
     /// <remarks>
     /// <para>Computing a cut body loads lazy geometry from the source file and runs Rhino mesh booleans for openings, so it can
@@ -47,12 +49,12 @@ namespace IfcHopper
                     Interlocked.Increment(ref _computations);
                     try
                     {
-                        var body = DocumentOpenings.CutBody(element, units, out var failed);
-                        slot.Value = new CutBody(units, body, failed, null);
+                        var body = DocumentOpenings.CutBody(element, units, out var failed, out var items);
+                        slot.Value = new CutBody(units, body, failed, null, items);
                     }
                     catch (Exception e) when (IsReadFailure(e))
                     {
-                        slot.Value = new CutBody(units, Array.Empty<(Mesh, Colour)>(), false, ExceptionDispatchInfo.Capture(e));
+                        slot.Value = new CutBody(units, Array.Empty<(Mesh, Colour)>(), false, ExceptionDispatchInfo.Capture(e), new List<DocumentOpenings.ItemCut>());
                     }
                 }
                 slot.Value.Error?.Throw();
@@ -84,8 +86,50 @@ namespace IfcHopper
 
             internal ExceptionDispatchInfo Error { get; }
 
-            public CutBody(DocumentUnits units, IReadOnlyList<(Mesh Mesh, Colour Colour)> body, bool failed, ExceptionDispatchInfo error)
+            private readonly DocumentUnits _units;
+            private readonly IReadOnlyList<DocumentOpenings.ItemCut> _items;
+            private IReadOnlyList<PreviewPart> _preview;
+            private BoundingBox _previewBounds;
+
+            /// <summary>
+            /// What previews draw: each solid body item as its Brep (cut by the openings when Rhino can), other items as their cut meshes
+            /// (<see cref="DocumentOpenings.Preview"/>). Made on first use, so bakes and the 1.0 Deconstruct Object do not pay for Breps;
+            /// element parameters ask for it at the end of a solve. Shared: never change the parts. Thread-safe.
+            /// </summary>
+            public IReadOnlyList<PreviewPart> Preview
             {
+                get
+                {
+                    lock (_items)
+                    {
+                        if (_preview == null)
+                        {
+                            var parts = _items.SelectMany(i => DocumentOpenings.Preview(i, _units)).ToList();
+                            var bounds = Bounds;
+                            foreach (var part in parts) bounds.Union(part.Bounds);
+                            _previewBounds = bounds;
+                            _preview = parts;
+                        }
+                        return _preview;
+                    }
+                }
+            }
+
+            /// <summary>The bounds of <see cref="Preview"/> and of the meshes: a Brep's curved faces reach beyond its facets.</summary>
+            public BoundingBox PreviewBounds
+            {
+                get
+                {
+                    _ = Preview;
+                    return _previewBounds;
+                }
+            }
+
+            public CutBody(DocumentUnits units, IReadOnlyList<(Mesh Mesh, Colour Colour)> body, bool failed, ExceptionDispatchInfo error,
+                IReadOnlyList<DocumentOpenings.ItemCut> items)
+            {
+                _units = units;
+                _items = items;
                 MetresPerUnit = units.MetresPerUnit;
                 ToleranceMetres = units.ToleranceMetres;
                 Body = body;

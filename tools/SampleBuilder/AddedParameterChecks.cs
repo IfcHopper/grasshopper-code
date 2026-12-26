@@ -38,7 +38,11 @@ namespace SampleBuilder
             var archive = new GH_Archive();
             Require(archive.AppendObject(saved, "Component"), $"{proxy.Desc.Name}: could not be saved.");
             var chunk = archive.GetRootNode.FindChunk("Component");
-            int inputs = RemoveLast(chunk, InputChunk, saved.Params.Input.Count), outputs = RemoveLast(chunk, OutputChunk, saved.Params.Output.Count);
+            // A variable-parameter component (Profile) saves its parameters whole (ParameterData) and recreates them from the file, so
+            // there are no appended parameters to drop: it must reopen with the same ones. ProfileChecks covers its type and wires.
+            var variable = saved is IGH_VariableParameterComponent;
+            int inputs = variable ? saved.Params.Input.Count : RemoveLast(chunk, InputChunk, saved.Params.Input.Count);
+            int outputs = variable ? saved.Params.Output.Count : RemoveLast(chunk, OutputChunk, saved.Params.Output.Count);
 
             var read = Create(proxy);
             var reopened = Reopen(archive);

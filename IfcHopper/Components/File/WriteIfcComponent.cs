@@ -41,6 +41,9 @@ namespace IfcHopper.Components
             pManager[1].Optional = true;
             pManager[2].Optional = true;
             pManager[4].Optional = true;
+            pManager.AddBooleanParameter("Meshes Only", "MO",
+                "Writes every body item faceted, as meshes, for viewers that draw nothing else; the box, axis and footprint are written as usual. " +
+                "Written back into the source file, it applies to the bodies written anew: unchanged bodies keep their entities.", GH_ParamAccess.item, false);
         }
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
@@ -59,6 +62,8 @@ namespace IfcHopper.Components
             DA.GetData(3, ref write);
             string schemaText = null;
             DA.GetData(4, ref schemaText);
+            var meshesOnly = false;
+            DA.GetData(5, ref meshesOnly);
             var schema = IfcSchemas.Parse(schemaText);
             if (!string.IsNullOrWhiteSpace(schemaText) && schema == null)
             {
@@ -92,7 +97,15 @@ namespace IfcHopper.Components
             try
             {
                 var remarks = new List<string>();
-                var warnings = PluginBackend.Writer.Write(model.Value, path, schema, remarks);
+                // The model is shared with other components: the setting applies to this write only.
+                var shared = model.Value.MeshesOnly;
+                IReadOnlyList<string> warnings;
+                try
+                {
+                    model.Value.MeshesOnly = meshesOnly;
+                    warnings = PluginBackend.Writer.Write(model.Value, path, schema, remarks);
+                }
+                finally { model.Value.MeshesOnly = shared; }
                 _hasSuccessfulResults = true;
                 foreach (var warning in warnings) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, warning);
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Written {DateTime.Now:T}");

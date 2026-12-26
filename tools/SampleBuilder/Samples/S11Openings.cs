@@ -64,19 +64,23 @@ namespace SampleBuilder.Samples
         {
             // 6 x 0.2 x 3 wall, less door, window and the 0.08 m deep part of the recess inside the wall.
             const double expectedVolume = 3.6 - 0.42 - 0.36 - 0.0288;
-            var geometry = Canvas.Output(deconstruct, "Geometry").VolatileData.AllData(true).OfType<GH_Mesh>().ToList();
-            var volume = geometry.Sum(g => g.Value.Volume());
+            var geometry = Canvas.Output(deconstruct, "Geometry").VolatileData.AllData(true).ToList();
+            var volume = geometry.Sum(Volume);
             Console.WriteLine($"  Opening check: deconstructed wall volume = {volume:R} m3 (expected {expectedVolume:R})");
-            if (geometry.Count == 0 || Math.Abs(volume - expectedVolume) > 1e-6)
+            if (geometry.Count == 0 || !(Math.Abs(volume - expectedVolume) <= 1e-6))
                 throw new InvalidOperationException("The wall geometry must subtract the door, window and recess volumes.");
 
-            GH_Mesh preview = null;
             var element = Canvas.Output(wall).VolatileData.AllData(true).Single();
-            if (!element.CastTo(out preview) || preview?.Value == null)
+            if (!(Math.Abs(Volume(element) - expectedVolume) <= 1e-6))
                 throw new InvalidOperationException("The wall preview/cast must use the same cut body as Deconstruct Object.");
-            using (preview.Value)
-                if (Math.Abs(preview.Value.Volume() - expectedVolume) > 1e-6)
-                    throw new InvalidOperationException("The wall preview/cast must use the same cut body as Deconstruct Object.");
+        }
+
+        /// <summary>The volume of what a geometry casts to, a Brep first, else a mesh; NaN when it casts to neither, so the check fails.</summary>
+        private static double Volume(IGH_Goo goo)
+        {
+            if (goo.CastTo(out GH_Brep brep) && brep?.Value != null) return brep.Value.GetVolume();
+            if (goo.CastTo(out GH_Mesh mesh) && mesh?.Value != null) return mesh.Value.Volume();
+            return double.NaN;
         }
 
         private static IGH_DocumentObject Opening(Canvas c, float x, float y, IGH_DocumentObject geometry, string name, string type, IGH_DocumentObject fill)
