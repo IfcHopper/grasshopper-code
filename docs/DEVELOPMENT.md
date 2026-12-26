@@ -98,13 +98,13 @@ The gaps are scheduled in the [Release plan](#release-plan).
 
 ## Release plan
 
-**1.1** is the current release; **1.2** (parametric geometry) is complete on the `feature/parametric-geometry` branch and described in [Data flow](#data-flow) and [IFC 4.3 coverage](#ifc-43-coverage). Later releases close the gaps in this order, most important for IFC 4.3 first:
+**1.2** is the current feature set (see [Data flow](#data-flow) and [IFC 4.3 coverage](#ifc-43-coverage)). Later releases close the gaps in this order, most important for IFC 4.3 first:
 
 | Release | Theme | Scope |
 | --- | --- | --- |
 | 1.0 | First stable release | Everything listed as implemented in [IFC 4.3 coverage](#ifc-43-coverage) |
-| 1.1 | Current release: alignment and linear referencing | `IfcAlignment` as objects (horizontal, vertical, cant layouts and segments, `IfcRelNests`), read and authored from Rhino curves; writing `IfcLinearPlacement`; referents and stationing (`IfcReferent`, `IfcRelPositions`); cant; cosine, sine and polynomial spirals; facilities that reference alignments; offset alignments (`IfcOffsetCurveByDistances`); width and superelevation events; layouts fitted to freeform curves |
-| 1.2 | Parametric geometry | All IFC solid geometry, read and written: extruded, revolved and swept solids (also tapered, along curves and along alignments), swept disks, `IfcSectionedSolidHorizontal`, CSG primitives, booleans and half spaces, faceted and advanced Breps (NURBS), all profile types with fillet radii, `IfcIndexedPolyCurve`; meshes and solids in one Body; Axis, FootPrint and Box representations. See the [design draft](PARAMETRIC_GEOMETRY.md) |
+| 1.1 | Alignment and linear referencing | `IfcAlignment` as objects (horizontal, vertical, cant layouts and segments, `IfcRelNests`), read and authored from Rhino curves; writing `IfcLinearPlacement`; referents and stationing (`IfcReferent`, `IfcRelPositions`); cant; cosine, sine and polynomial spirals; facilities that reference alignments; offset alignments (`IfcOffsetCurveByDistances`); width and superelevation events; layouts fitted to freeform curves |
+| 1.2 | Current release: parametric geometry | All IFC solid geometry, read and written: extruded, revolved and swept solids (also tapered, along curves and along alignments), swept disks, `IfcSectionedSolidHorizontal`, CSG primitives, booleans and half spaces, faceted and advanced Breps (NURBS), all profile types with fillet radii, `IfcIndexedPolyCurve`; meshes and solids in one Body; Axis, FootPrint and Box representations. See the [design draft](PARAMETRIC_GEOMETRY.md) |
 | 1.3 | Presentation | Transparency, presentation layers, curve and fill styles |
 | 1.4 | Groups, systems and connectivity | `IfcGroup`, `IfcZone`, `IfcSystem`, `IfcDistributionSystem`, `IfcBuildingSystem` (`IfcRelAssignsToGroup`, `IfcRelServicesBuildings`); `IfcRelConnectsElements`, `IfcRelConnectsPathElements`, `IfcRelSpaceBoundary`, ports; `IfcRelProjectsElement`, `IfcRelInterferesElements`, `IfcRelAdheresToElement` |
 | 1.5 | Validation | IDS checking as a Utilities component; schema WHERE rules; Reference View and Alignment-based Reference View checks |

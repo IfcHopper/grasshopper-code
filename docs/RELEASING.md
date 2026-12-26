@@ -79,10 +79,10 @@ The [docs site](https://github.com/IfcHopper/grasshopper-documentation) is a Doc
 
 ## Release 1.2
 
-- Version `1.2.0`; [release notes](RELEASE_NOTES.md#120), whose Validation section is completed with the release checks.
-- The version in `IfcHopper/IfcHopper.csproj` is still 1.1.0, so the packages are named after it (`IfcHopper-1.1.0.zip`): set it first.
-- Docs: 1.2 is developed in `docs/` (labelled Unreleased) on a branch of the docs site; at release, freeze it with `npm run docusaurus docs:version 1.2` and make it `lastVersion`. The samples download becomes `ifchopper-samples-1.2.0.zip`, with sample 20.
+- Version `1.2.0`, a normal GitHub Release; [release notes](RELEASE_NOTES.md#120).
+- Docs: the `docs/parametric-geometry` branch of the docs site holds the 1.2 pages. 1.2 is frozen with `npm run docusaurus docs:version 1.2`, added to `versions` and made `lastVersion` in `docusaurus.config.js`; the samples download is `ifchopper-samples-1.2.0.zip`, with sample 20.
 - Getting-started guides: `--guide-files ../grasshopper-documentation` upgrades the old components in `static/files/getting-started-{create,edit,delete}.gh` (it writes back only the files it changed). It also writes the create guide's file after each of its steps 1 to 9, then the edit and delete files, to `%TEMP%\ifchopper-guide-files\` and copies the last create file to `static/files/getting-started.ifc`. The listings in the three guides are copied from those files by hand, shortened where the guides say so.
+- Patch releases of 1.2 update `versioned_docs/version-1.2` (generate the component pages into `docs/` and copy the changed ones).
 
 ## Release 1.1
 
