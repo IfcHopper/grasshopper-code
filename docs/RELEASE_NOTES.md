@@ -2,8 +2,6 @@
 
 ## 1.2.0
 
-Not released yet: these notes describe the `feature/parametric-geometry` branch and are completed at release.
-
 Parametric geometry: IfcHopper writes and reads the solid geometry of IFC, not only meshes. That covers:
 
 - extruded, revolved and swept solids of every IFC profile type;
@@ -109,14 +107,9 @@ A file written by IfcHopper reads back as it was written. Objects also get Axis,
 
 ### Validation
 
-To be completed at release. On the branch so far (2026-12-23, Windows x64, SDK 10.0.405):
-
-- all 1228 Core tests pass on .NET 8, .NET 10 and .NET Framework 4.8, with no skips;
-- the plugin builds without warnings;
-- the SampleBuilder host checks pass in headless Rhino 8.27.26019.16021 (.NET 8), and all 20 samples were built;
-- the maintainer tested alpha builds by hand in the Rhino 8 window.
-
-Not yet verified: Rhino 9, Rhino 8 in .NET Framework mode (`net48/`), macOS, and installation from the Package Manager.
+- Release (2026-12-26), Windows x64, SDK 10.0.401: the Release build had no warnings; all 1228 Core tests passed on .NET 8, .NET 10 and .NET Framework 4.8, with no skips. All 20 samples were regenerated against the Release build in headless Rhino 8.38.26343.13001 (.NET 8) with only their expected messages; the IFC files changed only in their time stamps. All 20 SampleBuilder host checks (added-parameter, alignment, alignment-solid, alignment-view, axis-footprint, Brep, class-colour, colour-preview, CSG, custom-preview, cut-body, geometry, goo, input, large-coordinate, profile, runtime-message, saved-sample, solid and sweep) passed in headless Rhino 8.38.26343.13001 (.NET 8) and Rhino 9.2.26342.13001 (.NET 10), against the Release build and against the `net8.0/` (Rhino 8) and `net10.0/` (Rhino 9) folders of the extracted release ZIP. The cut-body check skips one step in both: headless Rhino raises no event when the document units change.
+- The maintainer tested alpha builds of 1.2 by hand in the Rhino 8 window.
+- Not verified: macOS, Rhino 8.20, Rhino 8 in .NET Framework mode (`net48/`) for this release, use by hand in the Rhino 9 window, clean installation, update and uninstall from the Package Manager, and Tekla Live Link.
 
 ## 1.1.0
 
